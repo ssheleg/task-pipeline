@@ -137,6 +137,9 @@ def suite(checker, label):
         for stage in ("brainstorm", "spec", "plan"):
             code, out, err = run(root, "enter", "--stage", stage, checker=checker)
             ok(code == 0 and out.get("verdict") == "fits", f"[{label}] {stage} enters on a fitting change ({code} {out} {err})")
+            ok(("handoffTier" in out) == (stage == "spec"),
+               f"[{label}] the handoff tier is named at spec only, among these ({stage}: {out.get('handoffTier')})")
+            ok(out.get("newestVersionFrom") == "placement file", f"[{label}] the version's source is disclosed ({out})")
         ok([r["stage"] for r in rereads(root)] == ["brainstorm", "spec", "plan"],
            f"[{label}] rereads holds one line per stage entered ({rereads(root)})")
         code, out, err = run(root, "enter", "--stage", "dev", checker=checker)
@@ -148,6 +151,17 @@ def suite(checker, label):
         code, out, err = run(root, "enter", "--stage", "dev", checker=checker)
         ok(code == 0, f"[{label}] a change inside where.paths enters the build stage ({code} {out} {err})")
         ok(len(rereads(root)) == 5, f"[{label}] five stage entries, five rereads ({len(rereads(root))})")
+
+    # 3b. Rule 1: a newer version in the order's ledger (the evidence) is drift on part version.
+    with tempfile.TemporaryDirectory() as t2:
+        root = project(t2, place=placement(stores=("tasks-table",)), stores_written=("tasks-table",))
+        ev = root / ".task-pipeline/placement-change.json"
+        doc = json.loads(ev.read_text())
+        doc["newestVersion"] = 2
+        ev.write_text(json.dumps(doc))
+        code, out, err = run(root, "enter", "--stage", "spec", checker=checker)
+        ok(code == 1 and (out.get("refusal") or {}).get("part") == "version",
+           f"[{label}] a placement older than the ledger's newest version is drift ({code} {out} {err})")
 
     # 4. Three returns of one order (V-G5.5): exactly one signal to the CEO, none to the owner.
     with tempfile.TemporaryDirectory() as t:

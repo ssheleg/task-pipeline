@@ -37,6 +37,11 @@ What it decides:
 - `placement-drift` or `structure-break`: refused and RETURNED to the designer; the
   checker's `rereads` array is written into the placement file (the caller's writer), and
   a `reread:` line goes to the ledger. Returns are counted per order over the whole ledger.
+- at the spec and acceptance entries a `fits` also names the handoff tier: one reading by
+  a model of another family (the run's judge) on whether the stage's text keeps the
+  placement's `expected`; that reading is the run's act, not this script's.
+- the newest version is the evidence file's `newestVersion` when the build has it from
+  the order's ledger, else the placement file's own; the output says which it was.
 - the third return gives exactly one signal to the CEO (an `event: placement` line keeps it
   from repeating); nothing is ever addressed to the person who gave the order.
 - no checker reachable: `checker-unavailable`, refused and not a return. An improvement
@@ -71,6 +76,11 @@ CHANGE_COPY = ".task-pipeline/placement-stage-change.json"
 CHECKER_ENV = "TASK_PIPELINE_PLACEMENT_CHECKER"
 CHECKER_SECONDS = 60
 SIGNAL_AT = 3  # three returns of one order give one signal to the CEO (the release rule D-63)
+# At these entries the mechanical re-read is not the whole check: one reading by a model of
+# another family also asks whether the stage's text keeps the placement's expected behaviour.
+HANDOFF_TIER = ("spec", "acceptance")
+HANDOFF_ASK = ("one reading by a model of another family before the stage's first act: does this "
+               "stage's text keep the placement's expected behaviour? A no is a return to the designer")
 ORDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 ORDER_LINE = re.compile(r"^order:\s*(\S+)\s+—\s+class\s+(improvement|errand)\s+—\s+placement\s+(\S+)"
                         r"\s+—\s+base\s+(\S+)\s+—\s+\S+\s*$")
@@ -258,7 +268,8 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
         raise Invalid("the repository has no origin remote and the evidence names no repo")
     change = {
         "orderId": oid,
-        "newestVersion": evidence.get("newestVersion", (placement or {}).get("version", 1)),
+        "newestVersion": evidence["newestVersion"] if "newestVersion" in evidence
+        else (placement or {}).get("version", 1),
         "side": evidence.get("side", (placement or {}).get("side", "unknown")),
         "repo": repo,
         "paths": _paths(root, order["base"], order["placement"]) if index >= _build_index(states) else [],
@@ -294,7 +305,11 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
     if r.returncode == 0 and result.get("verdict") == "fits":
         _append(ledger, f"reread: {stage} — fits — placement {placement.get('placementId')} "
                         f"v{placement.get('version')} — order {oid} — {when}")
-        return 0, {**base, "entered": True, "verdict": "fits", "returns": _returns(ledger, oid)}
+        out = {**base, "entered": True, "verdict": "fits", "returns": _returns(ledger, oid),
+               "newestVersionFrom": "evidence" if "newestVersion" in evidence else "placement file"}
+        if stage in HANDOFF_TIER:
+            out["handoffTier"] = {"required": True, "ask": HANDOFF_ASK}
+        return 0, out
 
     code = result.get("code")
     if code == "placement-missing":
