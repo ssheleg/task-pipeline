@@ -19,6 +19,9 @@ major release (vision part G, section 15; statements V-G5.3 and V-G5.5).
   At the spec and acceptance entries a `fits` also names the handoff tier (one reading by a model of another family on
   whether the stage's text keeps the placement's expected behaviour), and every `fits` says where the newest version
   came from (the order's ledger through the evidence file, or the placement file itself).
+  An errand is not placed, but an errand whose work touches a system path is returned for a placement (section 12):
+  its evidence names a store, a concept or a door, or, from the build stage on, a changed path matches the project's
+  `docs/placements/system-paths.txt`.
 - **`references/placement.md`** (new): the two commands and what each verdict asks of the run; the full contract is the
   script's docstring, outside the prompt corpus. Routed from `SKILL.md`, `references/stages.md` and `loop-guard.md`.
 - The prompt-lint word ratchet holds at 195,100: three incident narrations were cut to their rule (`loop-guard.md`

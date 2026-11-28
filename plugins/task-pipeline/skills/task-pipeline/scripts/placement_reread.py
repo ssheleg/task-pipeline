@@ -30,8 +30,14 @@ What `enter` reads, and from whom:
 
 What it decides:
 
-- no `order:` line, the intake stage, or an errand: `not-applicable`, exit 0, nothing
-  written. A run that is not an improvement order enters exactly as it did before.
+- no `order:` line, or the intake stage: `not-applicable`, exit 0, nothing written. A run
+  that is not an order enters exactly as it did before.
+- an errand is not placed, but an errand whose work touches a system path is RETURNED for
+  a placement (`placement-missing`, reason `errand-touches-system`): the evidence names a
+  store written, a new concept or a door called, or, from the build stage on, a changed
+  path matches a glob of the project's `docs/placements/system-paths.txt` (one per line,
+  `**` spans directories). With no such file only the evidence is read, and the output
+  says `systemPaths: undeclared`. Otherwise `not-applicable`.
 - `placement-missing`: the placement is absent or not `placed`. This is the declared wait
   `placement` while the designer writes it, so it is refused but never counted as a return.
 - `placement-drift` or `structure-break`: refused and RETURNED to the designer; the
@@ -61,6 +67,7 @@ Ledger lines it appends:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import pathlib
@@ -72,6 +79,7 @@ from datetime import datetime, timezone
 
 DEFAULT_LEDGER = ".task-pipeline/run.md"
 DEFAULT_EVIDENCE = ".task-pipeline/placement-change.json"
+SYSTEM_PATHS = "docs/placements/system-paths.txt"
 CHANGE_COPY = ".task-pipeline/placement-stage-change.json"
 CHECKER_ENV = "TASK_PIPELINE_PLACEMENT_CHECKER"
 CHECKER_SECONDS = 60
@@ -211,6 +219,47 @@ def _signalled(ledger: pathlib.Path, order_id: str) -> bool:
     return any(pat.match(line.strip()) for line in ledger.read_text(encoding="utf-8").splitlines())
 
 
+def _glob(path: str, glob: str) -> bool:
+    """Repository-relative POSIX globs; `**` spans directory levels, `*` stays in one."""
+    parts, pat = path.split("/"), glob.strip("/").split("/")
+
+    def match(i: int, j: int) -> bool:
+        if j == len(pat):
+            return i == len(parts)
+        if pat[j] == "**":
+            return match(i, j + 1) or (i < len(parts) and match(i + 1, j))
+        return i < len(parts) and fnmatch.fnmatchcase(parts[i], pat[j]) and match(i + 1, j + 1)
+
+    return match(0, 0)
+
+
+def _system_globs(root: pathlib.Path) -> list[str] | None:
+    path = root / SYSTEM_PATHS
+    if not path.is_file():
+        return None
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def _send_back(ledger: pathlib.Path, base: dict, stage: str, oid: str, when: str, code: str,
+               detail: str, refusal: dict, placement: dict | None, answer: str) -> tuple[int, dict]:
+    """A return to the designer, counted per order; the third gives the CEO one signal."""
+    _append(ledger, f"reread: {stage} — returned — {code} {detail} — order {oid} — {when}")
+    count = _returns(ledger, oid)
+    out = {**base, "verdict": "returned", "refusal": refusal, "returns": count,
+           "return": {"to": "designer", "orderId": oid, "stage": stage, "refusal": refusal, "returns": count,
+                      "placementId": (placement or {}).get("placementId"),
+                      "version": (placement or {}).get("version"),
+                      "answer": answer, "within": "2h",
+                      "via": "a board request to the project that filed the order"}}
+    if count >= SIGNAL_AT and not _signalled(ledger, oid):
+        _append(ledger, f"event: placement — signalled ceo — order {oid} — returns {count} — {when}")
+        out["signal"] = {"to": "ceo", "kind": "placement-returns", "orderId": oid, "returns": count,
+                         "stage": stage, "refusal": refusal,
+                         "via": "a board request to the Fabric CEO's project"}
+    return 1, out
+
+
 def declare(ledger: pathlib.Path, order_id: str, klass: str, placement: str | None) -> dict:
     if not ORDER_ID.match(order_id or ""):
         raise Invalid("the order id must be 1 to 128 letters, digits, dot, colon, underscore or hyphen")
@@ -242,13 +291,28 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
     order = _order(ledger)
     if order is None:
         return 0, {"entered": True, "stage": stage, "verdict": "not-applicable", "reason": "no order in this run"}
-    if order["class"] == "errand":
-        return 0, {"entered": True, "stage": stage, "verdict": "not-applicable", "reason": "an errand is not placed"}
     if index == 0:
         return 0, {"entered": True, "stage": stage, "verdict": "not-applicable", "reason": "intake precedes the door"}
 
     oid, when = order["orderId"], at or _now()
     base = {"entered": False, "stage": stage, "orderId": oid, "signal": None}
+    evidence = _load_json(pathlib.Path(evidence_arg) if evidence_arg else root / DEFAULT_EVIDENCE) or {}
+    built = index >= _build_index(states)
+
+    if order["class"] == "errand":
+        globs = _system_globs(root)
+        found = [f"{key}: {len(evidence[key])}" for key in ("stores", "concepts", "interactions")
+                 if isinstance(evidence.get(key), list) and evidence[key]]
+        if built and globs:
+            found += [p for p in _paths(root, order["base"], order["placement"]) if any(_glob(p, g) for g in globs)]
+        if not found:
+            return 0, {"entered": True, "stage": stage, "verdict": "not-applicable",
+                       "reason": "an errand that touches no system path",
+                       "systemPaths": "declared" if globs is not None else "undeclared"}
+        refusal = {"code": "placement-missing", "orderId": oid, "reason": "errand-touches-system", "found": found}
+        return _send_back(ledger, base, stage, oid, when, "placement-missing", "errand-touches-system", refusal,
+                          None, "a placement for this order, now an improvement (declare it again), "
+                                "or the system part taken out of the errand")
 
     def refused(code: str, extra: dict) -> tuple[int, dict]:
         _append(ledger, f"reread: {stage} — refused — {code} — order {oid} — {when}")
@@ -262,7 +326,6 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
 
     placement_path = root / order["placement"]
     placement = _load_json(placement_path)
-    evidence = _load_json(pathlib.Path(evidence_arg) if evidence_arg else root / DEFAULT_EVIDENCE) or {}
     repo = _repo(root) or evidence.get("repo")
     if not repo:
         raise Invalid("the repository has no origin remote and the evidence names no repo")
@@ -272,7 +335,7 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
         else (placement or {}).get("version", 1),
         "side": evidence.get("side", (placement or {}).get("side", "unknown")),
         "repo": repo,
-        "paths": _paths(root, order["base"], order["placement"]) if index >= _build_index(states) else [],
+        "paths": _paths(root, order["base"], order["placement"]) if built else [],
         "at": when,
     }
     for key in EVIDENCE_LISTS:
@@ -319,21 +382,9 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
 
     detail = result.get("part") or result.get("kind") or "unknown"
     refusal = {k: v for k, v in result.items() if k != "rereads"}
-    _append(ledger, f"reread: {stage} — returned — {code} {detail} — order {oid} — {when}")
-    count = _returns(ledger, oid)
-    out = {**base, "verdict": "returned", "refusal": refusal, "returns": count,
-           "return": {"to": "designer", "orderId": oid, "stage": stage, "refusal": refusal, "returns": count,
-                      "placementId": (placement or {}).get("placementId"),
-                      "version": (placement or {}).get("version"),
-                      "answer": "a new placement version that accepts the drift with its reason, "
-                                "or the work sent back to the stage before",
-                      "within": "2h", "via": "a board request to the project that filed the order"}}
-    if count >= SIGNAL_AT and not _signalled(ledger, oid):
-        _append(ledger, f"event: placement — signalled ceo — order {oid} — returns {count} — {when}")
-        out["signal"] = {"to": "ceo", "kind": "placement-returns", "orderId": oid, "returns": count,
-                         "stage": stage, "refusal": refusal,
-                         "via": "a board request to the Fabric CEO's project"}
-    return 1, out
+    return _send_back(ledger, base, stage, oid, when, code, detail, refusal, placement,
+                      "a new placement version that accepts the drift with its reason, "
+                      "or the work sent back to the stage before")
 
 
 def main(argv: list[str]) -> int:

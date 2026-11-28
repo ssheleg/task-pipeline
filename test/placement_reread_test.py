@@ -51,7 +51,8 @@ def placement(stores=("tasks-table",), paths=("src/**", "docs/**"), state="place
     }
 
 
-def project(tmp, *, order_line=True, klass="improvement", place=None, stores_written=()):
+def project(tmp, *, order_line=True, klass="improvement", place=None, stores_written=(), writer="fixture-writer",
+            system_paths=None):
     root = pathlib.Path(tmp) / "proj"
     (root / ".task-pipeline").mkdir(parents=True)
     (root / "src").mkdir()
@@ -68,10 +69,15 @@ def project(tmp, *, order_line=True, klass="improvement", place=None, stores_wri
         (root / "docs/placements").mkdir(parents=True)
         (root / f"docs/placements/{ORDER}.json").write_text(json.dumps(place, indent=2))
     if stores_written:
-        evidence = {"stores": [{"id": s, "kind": "table", "writer": "fixture-writer"} for s in stores_written],
-                    "storeMap": [{"id": s, "kind": "table", "writer": "fixture-writer", "side": "personal"}
+        evidence = {"stores": [{"id": s, "kind": "table", "writer": writer} for s in stores_written],
+                    "storeMap": [{"id": s, "kind": "table", "writer": writer, "side": "personal"}
                                  for s in stores_written]}
         (root / ".task-pipeline/placement-change.json").write_text(json.dumps(evidence))
+    if system_paths is not None:
+        (root / "docs/placements").mkdir(parents=True, exist_ok=True)
+        (root / "docs/placements/system-paths.txt").write_text("# system paths\n" + "\n".join(system_paths) + "\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "system paths")
     if order_line:
         r = run(root, "declare", "--order", ORDER, "--class", klass)
         ok(r[0] == 0, f"declare writes the order line ({r})")
@@ -151,6 +157,9 @@ def suite(checker, label):
         code, out, err = run(root, "enter", "--stage", "dev", checker=checker)
         ok(code == 0, f"[{label}] a change inside where.paths enters the build stage ({code} {out} {err})")
         ok(len(rereads(root)) == 5, f"[{label}] five stage entries, five rereads ({len(rereads(root))})")
+        code, out, err = run(root, "enter", "--stage", "acceptance", checker=checker)
+        ok(code == 0 and (out.get("handoffTier") or {}).get("required") is True,
+           f"[{label}] the acceptance entry names the handoff tier ({code} {out} {err})")
 
     # 3b. Rule 1: a newer version in the order's ledger (the evidence) is drift on part version.
     with tempfile.TemporaryDirectory() as t2:
@@ -162,6 +171,14 @@ def suite(checker, label):
         code, out, err = run(root, "enter", "--stage", "spec", checker=checker)
         ok(code == 1 and (out.get("refusal") or {}).get("part") == "version",
            f"[{label}] a placement older than the ledger's newest version is drift ({code} {out} {err})")
+
+    # 3c. A second writer on a listed store is a structure break, returned like drift.
+    with tempfile.TemporaryDirectory() as t3:
+        root = project(t3, place=placement(stores=("tasks-table",)), stores_written=("tasks-table",), writer="other-writer")
+        code, out, err = run(root, "enter", "--stage", "spec", checker=checker)
+        ok(code == 1 and (out.get("refusal") or {}).get("code") == "structure-break"
+           and (out.get("refusal") or {}).get("kind") == "second-writer" and (out.get("return") or {}).get("to") == "designer",
+           f"[{label}] a second writer is structure-break, returned to the designer ({code} {out} {err})")
 
     # 4. Three returns of one order (V-G5.5): exactly one signal to the CEO, none to the owner.
     with tempfile.TemporaryDirectory() as t:
@@ -200,7 +217,33 @@ def suite(checker, label):
     with tempfile.TemporaryDirectory() as t:
         root = project(t, klass="errand", place=None)
         code, out, _ = run(root, "enter", "--stage", "dev", checker=checker)
-        ok(code == 0 and out.get("verdict") == "not-applicable", f"[{label}] an errand enters without a placement ({code} {out})")
+        ok(code == 0 and out.get("verdict") == "not-applicable" and out.get("systemPaths") == "undeclared",
+           f"[{label}] an errand touching nothing enters without a placement ({code} {out})")
+
+    # 6b. An errand whose work touches a system path is returned for a placement (section 12).
+    with tempfile.TemporaryDirectory() as t:
+        root = project(t, klass="errand", place=None, stores_written=("tasks-table",))
+        code, out, err = run(root, "enter", "--stage", "spec", checker=checker)
+        ref = out.get("refusal") or {}
+        ok(code == 1 and ref.get("code") == "placement-missing" and ref.get("reason") == "errand-touches-system"
+           and (out.get("return") or {}).get("to") == "designer" and out.get("returns") == 1,
+           f"[{label}] an errand writing a store is returned for a placement ({code} {out} {err})")
+    with tempfile.TemporaryDirectory() as t:
+        root = project(t, klass="errand", place=None, system_paths=["src/agents/**"])
+        (root / "docs/notes.md").write_text("an errand's note\n")
+        code, out, err = run(root, "enter", "--stage", "dev", checker=checker)
+        ok(code == 0 and out.get("systemPaths") == "declared", f"[{label}] an errand outside the system paths enters ({code} {out} {err})")
+        (root / "src/agents").mkdir()
+        (root / "src/agents/router.py").write_text("x = 1\n")
+        code, out, err = run(root, "enter", "--stage", "spec", checker=checker)
+        ok(code == 0, f"[{label}] before the build stage, paths are not compared for an errand either ({code} {out})")
+        code, out, err = run(root, "enter", "--stage", "dev", checker=checker)
+        ok(code == 1 and "src/agents/router.py" in (out.get("refusal") or {}).get("found", []),
+           f"[{label}] from the build stage on, an errand touching a system path is returned ({code} {out} {err})")
+        run(root, "declare", "--order", ORDER, "--class", "improvement")
+        code, out, _ = run(root, "enter", "--stage", "dev", checker=checker)
+        ok(code == 1 and (out.get("refusal") or {}).get("code") == "placement-missing" and out.get("wait") == "placement",
+           f"[{label}] re-declared an improvement, the order waits for its placement ({code} {out})")
 
 
 suite(STUB, "stand-in")
