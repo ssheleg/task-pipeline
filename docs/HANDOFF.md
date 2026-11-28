@@ -1,3 +1,24 @@
+## Row G-19: the placement re-read at every stage entry (2026-11-28, v1.118.0 candidate)
+
+- **Objective.** Row G-19 of the Fabric major release (queue item rel-g19): the pipeline's stage entry runs the
+  placement re-read and returns drift to the designer; three returns signal the CEO (statements V-G5.3, V-G5.5).
+  Authority: fabric-workspace `main`, `docs/programs/2026-11-28-fabric-major-release/vision/g-watchers-and-intake.md`
+  sections 12 to 15 and 35. Engine: the placement tool of row G-17 (fabric-workspace `tools/placement/placement.py`).
+- **Done.** `scripts/placement_reread.py` (`declare`, `enter`), `references/placement.md`, ledger shapes in
+  `templates/run.md`, `test/placement_reread_test.py` with the stand-in checker `test/fixtures/placement/checker_stub.py`
+  (in `npm test`). TDD: the suite failed 32 of 37 before the script existed. Checker verdicts:
+  [docs/reviews/2026-11-28-g19-placement-reread/](reviews/2026-11-28-g19-placement-reread/README.md).
+- **Decisions.** One engine (G-17 is called, never re-implemented); repository and paths read from git, paths only
+  from the build stage on; `placement-missing` is the intake's declared wait and `checker-unavailable` fails closed,
+  neither a return; returns counted per order over the whole ledger; an errand touching a system path (its evidence
+  names a store, concept or door, or a path matches `docs/placements/system-paths.txt`) is returned for a placement.
+  Prompt-lint words held at 195,100 by cutting three incident narrations to their rule.
+- **Open.** The handoff tier at spec and acceptance is named in the output; the cross-family reading itself is the
+  run's act. A project declares its system paths in `docs/placements/system-paths.txt`; none does yet. The PR is not
+  merged (the queue item's rule), and v1.118.0 is not tagged.
+- **Next task.** The release lead merges the PR (version re-checked against the remote tags first: open PRs claim
+  1.115.0 to 1.117.0), then the tag, the release run and npm `task-pipeline-skill@1.118.0`.
+
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 
 - **Objective.** Land the project brain report of 2026-11-21 (owner's order 481968d0, board request 0b6bfd75) in
