@@ -190,7 +190,7 @@
    "em_dash": 11,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2454
+   "words": 2449
   },
   "plugins/task-pipeline/skills/task-pipeline/assets/verifier-agent.md": {
    "bold": 0,
@@ -326,7 +326,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 414
+   "words": 416
   },
   "plugins/task-pipeline/skills/task-pipeline/references/continuity.md": {
    "bold": 72,
@@ -481,12 +481,12 @@
    "words": 2114
   },
   "plugins/task-pipeline/skills/task-pipeline/references/model-tiering.md": {
-   "bold": 17,
-   "caps": 3,
-   "em_dash": 8,
+   "bold": 8,
+   "caps": 2,
+   "em_dash": 5,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 931
+   "words": 850
   },
   "plugins/task-pipeline/skills/task-pipeline/references/planning.md": {
    "bold": 44,
@@ -574,7 +574,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 859
+   "words": 878
   },
   "plugins/task-pipeline/skills/task-pipeline/references/spec.md": {
    "bold": 71,
@@ -606,7 +606,7 @@
    "em_dash": 7,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 568
+   "words": 575
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stage-03-spec.md": {
    "bold": 13,
@@ -614,7 +614,7 @@
    "em_dash": 3,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 469
+   "words": 503
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stage-04-plan.md": {
    "bold": 2,
@@ -622,7 +622,7 @@
    "em_dash": 2,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 98
+   "words": 111
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stage-05-dev.md": {
    "bold": 10,
@@ -630,7 +630,7 @@
    "em_dash": 12,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 721
+   "words": 730
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stage-06-tests.md": {
    "bold": 3,
@@ -858,11 +858,11 @@
   }
  },
  "total": {
-  "bold": 3273,
-  "caps": 256,
-  "em_dash": 2274,
+  "bold": 3264,
+  "caps": 255,
+  "em_dash": 2271,
   "unwanted_stop": 14,
   "version_history": 11,
-  "words": 195100
+  "words": 195098
  }
 }

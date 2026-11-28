@@ -1,3 +1,33 @@
+## v1.117.0: the spec-only tier for one step, the session on the main tier, and the check that holds it
+
+Guards: 539 → **539**.
+
+The owner's order of 2026-11-28 (~20:48 to 21:05 UTC, the Fabric CEO window; host instructions, *Model and token
+budget by role*, "Sharpened 2026-11-28"): every session runs on Opus; Fable writes specs and analyses and checks final
+specs (and adjudicates judges, and runs an audit the owner ordered). «когда я говорю сделать что-то фейблом ... после
+этого сессия переключится на опус. Это должно быть у нас прошито, проверено в наших пайплайнах». Until now the
+pipeline recorded one model at preflight and nothing about which model a step really ran on, so a session left on the
+expensive tier for the whole run passed every gate.
+
+- **`scripts/model_policy.py`** (new, standard library): `record` books one `model:` line per step in the run ledger,
+  read from what ran (a subagent's transcript, every assistant message's model; an API answer's `served_by`), a
+  `--model` declaration booked as `source=declared`; `stage-entry` books the session's own model at each boundary
+  (found by `$CLAUDE_CODE_SESSION_ID`) and warns from stage 5 when the session sits on the spec-only tier; `check`
+  exits 1 when the last record of a step puts that tier on a role other than `spec`, `spec-review`, `adjudicate`,
+  `audit`, or on the session at all. No `model:` line is reported as unmeasured, never as a pass. A re-run under the
+  same step name replaces the verdict; the ledger keeps both lines. A host renames the tier in
+  `~/.config/task-pipeline/models.json`; the built-in tier word is `fable` (a tier name, not a vendor id).
+- **`graph.py certify`** runs the same check first and refuses before anything is written (`--ledger`, default the
+  `run.md` beside the graph).
+- **`plan_audit.py --models`** refuses a stage map naming the spec-only tier: a stage map moves the session.
+- **`meanings.py write`** books the served model in the run ledger when one exists (`--ledger`).
+- Doctrine: `references/model-tiering.md` *One step on the spec-only tier*; the default is the main tier, not "the
+  most capable model"; the plan-then-execute profile never names the spec-only tier. `SKILL.md` *Model*, stages 2 to 5,
+  `spec-protocol.md` (steps 2 and 5) and `consilium.md` (the judge's role) follow. The prompt-lint word ratchet fell
+  from 195,100 to 195,098.
+- Tests: `test/model_policy_test.py` (15 cases), `test/graph_test.py` three certify cases, `test/spend_test.py` the
+  ledger line of `meanings.py write`, `plan_audit.py --self-test` the stage-map case.
+
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
 Guards: 539 → **539**.

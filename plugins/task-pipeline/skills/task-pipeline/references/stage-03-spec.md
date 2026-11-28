@@ -6,6 +6,9 @@ The full gate and freedom level remain in [stages.md](stages.md).
 - **The mechanical gate:** `spec_protocol.py check <spec>` passes (sections owed by
   its size, the classed question ledger, the research, no open decision in prose):
   [`spec-protocol.md`](spec-protocol.md).
+- Model: the meanings and the final spec's review run on the spec-only tier as a
+  subagent or one API call, booked by `model_policy.py record` (roles `spec`,
+  `spec-review`); the session stays on the main tier ([`model-tiering.md`](model-tiering.md)).
 - Who does what ([`spec-protocol.md`](spec-protocol.md) → *The loop*): the author defines
   the spec and plans the research; other agents research; the author and validators
   of another family verify.

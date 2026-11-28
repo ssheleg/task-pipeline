@@ -4,6 +4,7 @@ The full gate and freedom level remain in [stages.md](stages.md).
 
 ## 2 — Brainstorm + decompose
 - The spec loop starts here ([`spec-protocol.md`](spec-protocol.md) → *The loop*).
+- Model: the session's main tier ([`model-tiering.md`](model-tiering.md)).
 - **Size the spec** with `spec_protocol.py size` from the brief's facts; the size
   sets the sections and the research ([`spec-protocol.md`](spec-protocol.md) → *1*).
 - **How it runs: [`brainstorm.md`](brainstorm.md)**: from the brief, explore,

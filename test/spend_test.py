@@ -173,6 +173,15 @@ def main():
     new = [json.loads(x) for x in LOG.read_text().splitlines()][before:]
     ok(len(new) == 1 and new[0]["route"] == "spec.meanings" and new[0]["usd"] == 0.75 and new[0]["task"] == "T9",
        "the call is in the ledger: %r" % new)
+    # The run ledger, when it exists, books the model the API served (model_policy.py).
+    led = TMP / "led" / "run.md"
+    led.parent.mkdir()
+    led.write_text("stage: 3 spec\n")
+    r = run("meanings.py", ["write", "--brief", str(brief), "--out", str(TMP / "runL" / "m.md"), "--config",
+                            str(TMP / "c.json"), "--endpoint", endpoint, "--key-env", "MEANINGS_TEST_KEY",
+                            "--ledger", str(led)], {"MEANINGS_TEST_KEY": "k"})
+    ok(r.returncode == 0 and "model: step=spec.meanings role=spec model=strong/thinker source=api"
+       in led.read_text(), "the run ledger books the served model: " + led.read_text() + r.stderr)
     cfg.pop("thinker")
     (TMP / "c2.json").write_text(json.dumps(cfg))
     r = run("meanings.py", ["write", "--brief", str(brief), "--out", str(TMP / "run2" / "m.md"), "--config",
