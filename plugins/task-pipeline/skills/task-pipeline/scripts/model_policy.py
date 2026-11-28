@@ -17,7 +17,8 @@ session keeps its model and never switches itself with `/model`. Doctrine:
         `--model` is a declaration and is booked as `source=declared`.
     model_policy.py stage-entry --stage N [--transcript JSONL | --model ID] [--ledger PATH]
         reads the main session's current model (its own transcript, found by
-        $CLAUDE_CODE_SESSION_ID when no path is given), books it as step `main@stage-N`, and
+        $CLAUDE_CODE_SESSION_ID when no path is given), books it as step `main@stage-N` when the
+        ledger exists, and
         warns on stderr when the main session sits on the spec-only tier at stage 5 or later.
         Exit 0: a warning, never a stop; `check` is the stop.
     model_policy.py check [--ledger PATH]
@@ -78,13 +79,15 @@ def clean(v):
 def models_in_transcript(path):
     """Every model a Claude Code transcript's assistant messages name, in first-seen order."""
     seen = []
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         for raw in fh:
             try:
                 d = json.loads(raw)
             except ValueError:
                 continue
-            msg = d.get("message") if isinstance(d, dict) else None
+            if not isinstance(d, dict):
+                continue
+            msg = d.get("message")
             m = msg.get("model") if isinstance(msg, dict) else None
             if d.get("type") == "assistant" and m and not str(m).startswith("<"):
                 seen.append(str(m))
@@ -94,7 +97,7 @@ def models_in_transcript(path):
 def model_of_response(path):
     with open(path, encoding="utf-8") as fh:
         d = json.load(fh)
-    return d.get("served_by") or d.get("model")
+    return (d.get("served_by") or d.get("model")) if isinstance(d, dict) else None
 
 
 def find_transcript(session_id=None):
@@ -122,7 +125,7 @@ def records(ledger):
     out = []
     if not os.path.isfile(ledger):
         return out
-    with open(ledger, encoding="utf-8") as fh:
+    with open(ledger, encoding="utf-8", errors="replace") as fh:
         for n, raw in enumerate(fh, 1):
             m = LINE.match(raw.rstrip("\n"))
             if not m:
@@ -135,15 +138,18 @@ def records(ledger):
 
 def violations(recs, cfg):
     """The last record of every step, judged. Returns (problems, steps judged)."""
-    last = {}
+    last, bad = {}, []
     for r in recs:
-        last[r.get("step", "?")] = r
-    bad = []
+        if not r.get("step") or not r.get("model"):
+            bad.append(f"run.md:{r['_line']}: a `model:` line without step= and model= cannot be judged; "
+                       "write it with model_policy.py record")
+            continue
+        last[r["step"]] = r
     for step, r in last.items():
         tier = spec_only(r.get("model"), cfg)
         if not tier:
             continue
-        role = r.get("role", "")
+        role = r.get("role", "").lower()
         where = f"run.md:{r['_line']}"
         if role == "main" or step == "main" or step.startswith("main@"):
             bad.append(f"{where}: the main session ran on the spec-only tier ({r.get('model')}) at "
@@ -190,7 +196,7 @@ def cmd_record(a, cfg):
     line = append(a.ledger, {"step": a.step, "role": a.role, "model": model, "source": source})
     print(line)
     tier = spec_only(model, cfg)
-    if tier and (a.role == "main" or a.role not in cfg["specRoles"]):
+    if tier and (a.role.lower() == "main" or a.role.lower() not in cfg["specRoles"]):
         print(f"model_policy: off-policy: role {a.role} on the spec-only tier; check will fail",
               file=sys.stderr)
     return 0
@@ -209,7 +215,7 @@ def cmd_stage_entry(a, cfg):
             print(f"models: stage {a.stage}: unmeasured; {path} names no model yet", file=sys.stderr)
             return 0
         model, source = ms[-1], "transcript"
-    if a.ledger:
+    if os.path.isfile(a.ledger):  # a boundary of a run; elsewhere nothing is created
         append(a.ledger, {"step": f"main@stage-{a.stage}", "role": "main", "model": model,
                           "source": source})
     tier = spec_only(model, cfg)

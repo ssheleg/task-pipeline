@@ -25,7 +25,7 @@ expensive tier for the whole run passed every gate.
   most capable model"; the plan-then-execute profile never names the spec-only tier. `SKILL.md` *Model*, stages 2 to 5,
   `spec-protocol.md` (steps 2 and 5) and `consilium.md` (the judge's role) follow. The prompt-lint word ratchet fell
   from 195,100 to 195,098.
-- Tests: `test/model_policy_test.py` (15 cases), `test/graph_test.py` three certify cases, `test/spend_test.py` the
+- Tests: `test/model_policy_test.py` (19 cases), `test/graph_test.py` three certify cases, `test/spend_test.py` the
   ledger line of `meanings.py write`, `plan_audit.py --self-test` the stage-map case.
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum

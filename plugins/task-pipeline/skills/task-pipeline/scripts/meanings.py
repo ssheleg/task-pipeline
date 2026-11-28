@@ -160,7 +160,8 @@ def write(a):
     if os.path.isfile(a.ledger):  # the run ledger books the model the API says it served
         import model_policy
         model_policy.append(a.ledger, {"step": "spec.meanings", "role": "spec",
-                                       "model": res.get("served_by") or t["model"], "source": "api"})
+                                       "model": res.get("served_by") or t["model"],
+                                       "source": "api" if res.get("served_by") else "declared"})
     r = check(out)
     print(json.dumps({"out": str(out), "cost_usd": res.get("cost"), "cost_source": res.get("cost_source"),
                       "check": r}, indent=1))

@@ -113,6 +113,7 @@ def _():
 def _():
     d = fresh("t6")
     L = d / "run.md"
+    L.write_text("")
     run("stage-entry", "--stage", "3", "--model", "claude-fable-5-2", "--ledger", str(L))
     code, out, err = run("check", "--ledger", str(L))
     assert code == 1 and "main session" in err, out + err
@@ -142,6 +143,7 @@ def _():
 def _():
     d = fresh("t9")
     L = d / "run.md"
+    L.write_text("")
     t = transcript(d, "claude-opus-5-5", "claude-fable-5-2", name="main.jsonl")
     code, out, err = run("stage-entry", "--stage", "5", "--transcript", str(t), "--ledger", str(L))
     assert code == 0 and "WARNING" in err and "claude-fable-5-2" in err, out + err
@@ -165,6 +167,7 @@ def _():
     proj = home / "projects" / "-tmp-x"
     proj.mkdir(parents=True)
     transcript(proj, "claude-fable-5-2", name="sid-123.jsonl")
+    (d / "run.md").write_text("")
     code, out, err = run("stage-entry", "--stage", "6", "--ledger", str(d / "run.md"),
                          env={"CLAUDE_CODE_SESSION_ID": "sid-123", "CLAUDE_CONFIG_DIR": str(home)})
     assert code == 0 and "WARNING" in err, out + err
@@ -207,6 +210,47 @@ def _():
     run("record", "--step", "maintenance-audit", "--role", "audit", "--model", "claude-fable-5-2",
         "--ledger", str(L))
     assert run("check", "--ledger", str(L))[0] == 0
+
+
+@case("a hand-written model line without step= or model= fails by line number")
+def _():
+    d = fresh("t16")
+    L = d / "run.md"
+    L.write_text("model: claude-fable-5-2 (main session)\nmodel: role=build model=claude-fable-5-2\n")
+    code, out, err = run("check", "--ledger", str(L))
+    assert code == 1 and "run.md:1" in err and "run.md:2" in err, out + err
+
+
+@case("roles are read without case: Spec is a spec role")
+def _():
+    d = fresh("t17")
+    L = d / "run.md"
+    L.write_text("model: step=s role=Spec model=claude-FABLE-5-2\n")
+    assert run("check", "--ledger", str(L))[0] == 0
+
+
+@case("malformed input never crashes: non-UTF-8 ledger, a JSON null line, a JSON list answer")
+def _():
+    d = fresh("t18")
+    L = d / "run.md"
+    L.write_bytes(b"model: step=b role=build model=claude-opus-5-5\n\xff\xfe\n")
+    code, out, err = run("check", "--ledger", str(L))
+    assert code == 0 and "Traceback" not in err, err
+    t = d / "t.jsonl"
+    t.write_text(json.dumps({"type": "assistant", "message": {"model": "claude-opus-5-5"}}) + "\nnull\n[1]\n")
+    code, out, err = run("record", "--step", "b", "--role", "build", "--from-transcript", str(t), "--ledger", str(L))
+    assert code == 0 and "Traceback" not in err, err
+    r = d / "r.json"
+    r.write_text("[1]")
+    code, out, err = run("record", "--step", "b", "--role", "build", "--from-response", str(r), "--ledger", str(L))
+    assert code == 2 and "Traceback" not in err, err
+
+
+@case("stage-entry outside a run creates no ledger")
+def _():
+    d = fresh("t19")
+    code, out, err = run("stage-entry", "--stage", "2", "--model", "claude-opus-5-5", "--ledger", str(d / "x" / "run.md"))
+    assert code == 0 and not (d / "x").exists(), out + err
 
 
 def main():
