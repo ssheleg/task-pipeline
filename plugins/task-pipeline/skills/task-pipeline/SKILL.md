@@ -156,6 +156,7 @@ one section at a time; never preload all details). The rest loads on its trigger
 | `references/continuity.md` | `run.loop` is armed, a context-budget signal arrives, or a run resumes |
 | `references/model-tiering.md` | the operator overrides the model, or a stage map differs |
 | `references/gates.md` | you write or change a check, a gate's verdict is disputed, or a judgment gate runs |
+| `references/placement.md` | the run builds an improvement order |
 
 ## Stages (gates and routes in `references/stages.md`)
 

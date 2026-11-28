@@ -1,3 +1,33 @@
+## v1.118.0: the placement re-read at every stage entry (row G-19)
+
+Guards: 539 → **539**.
+
+A run that builds an improvement order now re-reads its placement (`placement/1`) before every stage after intake,
+and enters the stage only when the work still fits. Before this release the pipeline entered every stage on its own
+gate alone, so work that drifted from where its designer placed it (a store nobody listed, a path outside the
+placement, a door nobody named) was found at acceptance, after the whole build stood on it. Row G-19 of the Fabric
+major release (vision part G, section 15; statements V-G5.3 and V-G5.5).
+
+- **`scripts/placement_reread.py`** (new): `declare` writes the run's `order:` line (class, placement path, base
+  commit) at intake; `enter --stage` calls the placement tool's `stage-check` (one engine, never re-implemented here)
+  with a change record whose repository and paths it reads from git itself, from the build stage on. `fits` enters;
+  `placement-drift` or `structure-break` refuses and returns the task to the designer, writes the checker's `rereads`
+  into the placement file and a `reread:` line into the ledger; the third return of one order prints exactly one
+  signal to the CEO and none to the person who gave the order. `placement-missing` is the intake's declared wait and
+  `checker-unavailable` fails closed; neither counts as a return. A run with no order, an errand and intake enter
+  exactly as before.
+- **`references/placement.md`** (new): the two commands and what each verdict asks of the run; the full contract is the
+  script's docstring, outside the prompt corpus. Routed from `SKILL.md`, `references/stages.md` and `loop-guard.md`.
+- The prompt-lint word ratchet holds at 195,100: three incident narrations were cut to their rule (`loop-guard.md`
+  on the seeded ledger and the review cap, `artifacts.md` on `docs/superpowers/`), paying for the new doctrine.
+- `test/validate.py`: `order:` and `reread:` join the run-ledger record formats whose em dash separator is code.
+- `templates/run.md` declares the `order:`, `reread:` and `event: placement` line shapes; `references/artifacts.md`
+  names the two git-ignored evidence files and the tracked placement.
+- **`test/placement_reread_test.py`** (new, in `npm test`): the drift fixture refused, one reread per stage entered,
+  paths compared only from the build stage on, three returns giving one signal, the wait and the closed failure not
+  counted. It runs a stand-in of the checker's command line always (`test/fixtures/placement/checker_stub.py`) and the
+  real placement tool as well when `TASK_PIPELINE_PLACEMENT_CHECKER` names it, and prints which ran.
+
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
 Guards: 539 → **539**.

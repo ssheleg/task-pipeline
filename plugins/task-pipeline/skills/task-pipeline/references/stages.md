@@ -4,7 +4,8 @@ For the selected **default profile**, read **one stage section of this file when
 stage starts** (the stage table in `SKILL.md` is the index), then the one detail it
 links, on every entry or resume, including wave iterations and approved short paths
 (the triage approves the short path itself). Never read this file end to
-end. Do not preload all stage details. Missing or unreadable detail means stop that stage and repair its route, never guess. A custom
+end. Do not preload all stage details. Missing or unreadable detail means stop that stage and repair its route, never guess.
+An improvement order re-reads its placement first ([`placement.md`](placement.md)). A custom
 profile uses its own declared doctrine and stages; numeric ids do not select these
 default details, and the kernel still applies.
 

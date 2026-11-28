@@ -7996,7 +7996,7 @@ def check_no_em_dash_in_text_people_read():
                 if D in line:
                     hits.append(f"{rel}:{no}")
     ledger = re.compile(r"^\s*(stage|iter|touch|hand|holds|gate|event|review|finding|"
-                        r"round|agents|finish|read|loop|lesson):")
+                        r"round|agents|finish|read|loop|lesson|order|reread):")
     sdir = os.path.join(_skill_dir, "scripts")
     for name in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
         if not name.endswith(".py"):

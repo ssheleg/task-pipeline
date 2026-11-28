@@ -20,7 +20,7 @@ Run: `<topic>` · started `<YYYY-MM-DD>` · module map: `<path or "none">`
 
 ## `read:`: which doctrine this run actually opened
 
-The bundle is 60 reference files and nothing recorded which of them a run read, so **a
+The bundle is 61 reference files and nothing recorded which of them a run read, so **a
 skipped file and a read one were indistinguishable**: the class every guard in this
 pipeline exists to catch, left standing over the doctrine itself.
 
@@ -48,7 +48,7 @@ same claim one level down.
 |---|---|---|
 | `unmeasured; no run ledger` | there is no ledger | nothing to read from |
 | `unmeasured; the ledger carries no read: lines` | the hook is absent, **or** the run opened no doctrine | two opposite facts, and the ledger cannot separate them, so neither is claimed |
-| `N of 60 reference files read; unattested`, then each unread one | the hook is installed and fired | the count alone says there is a gap, not where, and `unattested` says the ledger cannot name who wrote the lines |
+| `N of 61 reference files read; unattested`, then each unread one | the hook is installed and fired | the count alone says there is a gap, not where, and `unattested` says the ledger cannot name who wrote the lines |
 
 **It is a disclosure: no floor, no direction, never a target.** A run that needs four files
 and reads four is not worse than one that reads thirty; and the moment the number becomes
@@ -71,6 +71,9 @@ holds: <stage id> — <n> (<class: what, owner>; … or "none") — enumerated <
 gate:  <stage id> — command "<cmd>" — exit <N> — <ISO-8601>
 event: <compact|session-end|subagent> - <detail> - <ISO-8601>
 event: memory — <detail> — <ISO-8601>
+event: placement — signalled ceo — order <id> — returns <n> — <ISO-8601>
+order: <id> — class <improvement|errand> — placement <path> — base <sha> — <ISO-8601>
+reread: <stage> — <fits|returned|refused> — <detail> — order <id> — <ISO-8601>
 review: <stage id> — surface <name> — rounds <N> — <returned|approved|unresolved> — <ISO-8601>
 finding: <id> — blocking:B<n> | deferred:B-NNN | noise — round <N> — base-repro yes|no|n/a
 round: <N> — <reading> — new blocking <k>
@@ -153,6 +156,8 @@ never entered look identical from outside, and they mean opposite things.
 read:  references/grill.md
 read:  references/knowledge-sources.md
 stage: 0 Intake — gate manual — verdict pass — 2026-08-10T11:14Z
+order: ord-7f3a — class improvement — placement docs/placements/ord-7f3a.json — base 4826d54 — 2026-08-10T11:15Z
+reread: docs-study — fits — placement pl-7f3a v1 — order ord-7f3a — 2026-08-10T11:16Z
 iter:  1 — item B-025 — closed at gate 0
 stage: 1 Docs study — gate auto — verdict pass — 2026-08-10T11:31Z
 touch: src/export.ts — pass 1 (stage 5) — reason: TASK-3

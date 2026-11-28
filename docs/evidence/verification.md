@@ -1,5 +1,11 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.118.0 (candidate 2026-11-28: row G-19, the placement re-read at every stage entry; not tagged; tag, run and npm version are added once shipped)
+
+`scripts/placement_reread.py` with `test/placement_reread_test.py`: the stand-in checker run and the real placement tool
+(fabric-workspace `tools/placement/placement.py` at `origin/main`) run through `TASK_PIPELINE_PLACEMENT_CHECKER`.
+The gate numbers of this candidate are in its pull request.
+
 ## Shipped state — v1.114.0 (shipped 2026-11-23: tag v1.114.0 on 14a6cf0, release run 45276162070 release and publish success, npm task-pipeline-skill 1.114.0)
 
 - PR #188 squash-merged as `14a6cf0` (tree equal to the checked branch head); its PR checks were green, and `test:all` ran

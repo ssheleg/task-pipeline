@@ -58,6 +58,7 @@ a row pointing outside the bundle is the defect this file exists to catch.
 | The knowledge harvest and its source ledger | `references/knowledge-sources.md` |
 | The documentation system, the Doc Loop, supersede semantics | `references/documentation.md` |
 | Gate types, the enforcement ladder, degrees of freedom, probing | `references/gates.md` |
+| The placement re-read at stage entry | `references/placement.md`, `scripts/placement_reread.py` |
 | Deploy runbook template, per-platform verbs, the verification trio | `references/deploy-targets.md` |
 | **Release impact**: who has users, the card owed before an outward act (affected, tracking, alerting, rollback), the stage 8 watch and its decision trigger | `references/release-impact.md`, `templates/release-impact.md`, `scripts/release_impact.py` |
 | The Claude Code hook contract | `references/hooks.md` |
