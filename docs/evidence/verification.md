@@ -1,5 +1,11 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.119.0 (candidate 2026-11-29: the cycle guard, #cycle-v2; not tagged, not on npm; v1.115.0 to v1.118.0 are claimed by open PRs #192 to #198, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`scripts/cycle_guard.py` (plan-check, check-step, claim, record, status) with `test/cycle_guard_test.py`, red before the
+script existed (`FAIL: a good plan validates`), green after; `references/cycle-guard.md`; `assets/cycle-route.example.json`
+passes `plan-check`. Built and tested on the Mac Studio.
+
 ## Shipped state — v1.114.0 (shipped 2026-11-23: tag v1.114.0 on 14a6cf0, release run 45276162070 release and publish success, npm task-pipeline-skill 1.114.0)
 
 - PR #188 squash-merged as `14a6cf0` (tree equal to the checked branch head); its PR checks were green, and `test:all` ran

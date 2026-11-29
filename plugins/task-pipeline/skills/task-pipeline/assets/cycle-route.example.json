@@ -1,0 +1,103 @@
+{
+  "schema": "cycle-route/1",
+  "note": "A template: model names are tiers, never model ids. Tokens only on the spec and verdict steps (the owner, 2026-11-29). A host adds \"alarm_command\": an argv list that receives each alarm record as JSON on stdin (for example a script that posts the CEO line to the cycle's board thread); without one the line is printed. Check it with: python3 scripts/cycle_guard.py plan-check --plan <this file>.",
+  "cycle": "cycle-v2-i1",
+  "budget_usd": 12.0,
+  "steps": [
+    {
+      "id": "intake",
+      "role": "intake",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [
+        {
+          "route": "subscription",
+          "model": "main-other-account"
+        }
+      ],
+      "budget_usd": 0
+    },
+    {
+      "id": "analysis",
+      "role": "analysis",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [],
+      "budget_usd": 0
+    },
+    {
+      "id": "spec",
+      "role": "spec",
+      "route": "tokens",
+      "model": "strongest",
+      "fallbacks": [],
+      "budget_usd": 6.0
+    },
+    {
+      "id": "spec-judge",
+      "role": "judge",
+      "route": "subscription",
+      "model": "other-family",
+      "fallbacks": [
+        {
+          "route": "subscription",
+          "model": "third-family"
+        }
+      ],
+      "budget_usd": 0
+    },
+    {
+      "id": "plan",
+      "role": "plan",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [],
+      "budget_usd": 0
+    },
+    {
+      "id": "build",
+      "role": "build",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [
+        {
+          "route": "subscription",
+          "model": "main-other-account"
+        }
+      ],
+      "budget_usd": 0
+    },
+    {
+      "id": "verify",
+      "role": "judge",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [],
+      "budget_usd": 0
+    },
+    {
+      "id": "release",
+      "role": "release",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [],
+      "budget_usd": 0
+    },
+    {
+      "id": "retro",
+      "role": "analysis",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [],
+      "budget_usd": 0
+    },
+    {
+      "id": "verdict",
+      "role": "verdict",
+      "route": "tokens",
+      "model": "strongest",
+      "fallbacks": [],
+      "budget_usd": 6.0
+    }
+  ]
+}

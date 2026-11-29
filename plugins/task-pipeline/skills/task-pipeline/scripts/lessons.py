@@ -2273,3 +2273,89 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+
+# The index's mechanics (moved here from references/iteration.md, The learning loop, so the
+# doctrine an agent loads names them and the code that holds them carries them).
+#
+# The project key is the repository's own: the first-parent root of its default branch
+# (`origin/HEAD`, then `main`, then `master`, then the branch `init.defaultBranch` names).
+# Without any of them it is the main worktree's HEAD, read in the common directory, so every
+# worktree gets one answer; then this checkout's HEAD. It is computed once per git common directory. A worktree on a branch that merged an unrelated history, or a
+# checkout sitting on an orphan `gh-pages` branch, is still its project.
+#
+# Counting. `seen`, `projects` and `status` count re-derived origins and every carried origin
+# except `checkout holds another project`. Those are kept, with their memory ids, but not counted.
+# So a temporarily unreadable root never demotes a lesson two projects hold, and a stranger at a
+# path, or one checkout under a new root commit, never makes a phantom second project. Derived
+# fields are recomputed from the origins whenever the index is read; they are never trusted from
+# disk.
+#
+# Shallow clones. A shallow checkout is never a source. It is a problem owned by that
+# checkout, nothing is derived from it under its unstable key, and its origins are carried as
+# `checkout not read`. A shallow check that does not answer is refused the same way, and since
+# it taught nothing, it does not count as something read. `add`, `emit-observatory` and
+# `record` refuse in a shallow clone, exit 1 and write nothing, and say to deepen it with
+# `git fetch --unshallow`.
+#
+# Known limit. A project whose root commit changes, through a re-init or an unshallow, starts
+# new store records: its old origins are carried as `checkout holds another project` with their
+# memory ids, and the new origins start without one. The operator re-attaches by running
+# `record` with the old id on the new origin, from the same checkout. That is allowed, because
+# the new origin is of the same class key and the origin holding the id is carried as `checkout
+# holds another project` with this checkout in its provenance. From any other checkout it is
+# refused.
+#
+# Another checkout of the same project, even one reading the same retro path, decides nothing
+# for an origin it never held. Problems carry their owner, a checkout or none, and are never
+# matched by path prefix.
+#
+# Memory ids. A memory id belongs to `(project, classKey)`, the store's own identity, and
+# never to a retro anchor:
+#
+# - A rotated or retitled entry keeps its id on the re-derived origin. The old anchor is carried.
+# - A class key changed inside one entry does not inherit another key's id.
+# - One id is one `(project, classKey)`. `record` refuses each of the following, exits 1 and
+#   writes nothing:
+#   - an id that another class key holds;
+#   - an id that another project's origin holds (the refusal names that project), unless that
+#     origin is carried as `checkout holds another project` and this checkout is in its
+#     provenance (the re-attach above);
+#   - a revision older than the one held;
+#   - without `--replace`, a different id over the one the origin already holds.
+#
+#   It also refuses an id the index cannot hold, such as `mem:`, a quote, a backslash or a
+#   space: that exits 2.
+# - One id is one project's store record. Two projects may hold it only while one of them is
+#   carried as `checkout holds another project`. When a rebuild would leave it on two live
+#   projects (that checkout came back), the id stays on the earlier holder: the project the
+#   previous index carried as `checkout holds another project` with it, else the smaller project
+#   key. The other origin keeps its place without the id, and the run names it. `add` applies the
+#   same rule against the index as it read it, so an add from an old clone never leaves the id on
+#   both projects either.
+# - Merged duplicate lines name every id they drop. Of two copies of one origin the higher
+#   revision wins; on equal revisions, the lexically smaller id.
+# - Ids compare on the part before `@`, revisions start at 1, and the highest revision wins.
+#
+# `emit-observatory` and `record` both use the origin of the project that holds the id. The run
+# refuses to write if a memory id would vanish other than through `--prune-carried`.
+#
+# Unreadable sources are named under `not read`, by name rather than by absolute path. Every
+# root, checkout, repository top, file given and directory is shown by its name — the index files
+# home-relative, such as `~/.sshlg-skills/lessons/index.jsonl` — in every verb's messages, on stdout
+# and stderr alike (the session's notes and a refusal too). `path` alone prints the path: that is
+# its answer. A git question about one commit in one checkout is asked once per run. Only absolute paths are replaced, and only as whole
+# path components, so a root given as `.` changes no other text. The index is split on `\n` only, and
+# lesson/1 text refuses every line separator, including U+2028, U+2029 and U+0085. So no value
+# can make a good index read as corrupt. The run
+# exits 0 whenever anything was read: a retro, a checkout discovered in full, or a shallow
+# checkout found. A readable root that holds no checkout also exits 0: the index is written,
+# and every origin is carried. The run exits 1 only when nothing could be read because every
+# root was missing or unreadable; then no index, lock directory or migration is touched. A held
+# lock or an unreadable index is its own refusal. On the default path the one-time merge of a
+# standalone index runs first, as for every verb.
+#
+# So does setting a corrupt index aside:
+# - The file is kept whole as `.corrupt-<date>`.
+# - Every line that still parses is salvaged into the live index.
+# - Two lines for one class key are merged.
+# - A memory id that only a bad line held is named in the output.

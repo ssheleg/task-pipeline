@@ -1,3 +1,35 @@
+## v1.119.0: the cycle guard, every step's route planned and every other step refused in code (#cycle-v2)
+
+Guards: 539 → **539**.
+
+The owner's words of 2026-11-29 (cycle v2, section 7, the cycle watcher): every step of the cycle marked in advance
+`subscription` or `tokens`, tokens only for the spec and the final verdict; a token agent ends right after its step and
+cannot take the next task, as a refusal in code and not a warning; a fallback only to a route the plan allows; a budget
+per step and per cycle with a stop; a journal of every call; an alarm to the CEO on any deviation; a test for every rule.
+Before it, the only token rule was doctrine (`model-tiering.md` *Roles and money*), and the spend that drifted to roles
+the rule forbids was found afterwards, in a report, not stopped at the call.
+
+- **`scripts/cycle_guard.py`** (new, standard library only): `plan-check` validates a `cycle-route/1` plan (every step
+  id, role, route, model, fallbacks, budget; tokens, as a step or as a fallback, only for `role: spec` and
+  `role: verdict`). `check-step` refuses with exit 3 and a typed reason a step the plan does not name
+  (`route_not_planned`), tokens for any other role (`tokens_role_forbidden`), a route or model that is neither the
+  step's own nor a listed fallback (`fallback_not_allowed`), a call over its step's budget (`step_budget_exceeded`) or
+  the cycle's total (`cycle_budget_exceeded`). A tokens call gets a single-use grant: `claim` takes it once
+  (`grant_spent` on a second claim), and the claiming session is spent with it (`token_agent_ended` on any later step).
+  `record` journals the real cost and re-checks both budgets; a refused record is still written, because the money is
+  spent; an unknown cost counts as the step's whole budget. Every decision is a `cycle-journal/1` line (at, step, agent,
+  session, machine, route, model, account, cost, generation id); every refusal appends an alarm record and runs the
+  host's command (`$TASK_PIPELINE_CYCLE_ALARM`, else the plan's `alarm_command`), the default prints the CEO line.
+- **`references/cycle-guard.md`** (new): the plan format, the verbs, the refusals, the grants, the journal, the alarm,
+  where the guard sits in a cycle, and its rationalizations. Pointers from `SKILL.md`, `iteration.md` (step 5 writes the
+  plan), `waves.md` (the planning gate prints `plan-check`), `model-tiering.md`, the doctrine map and the portability
+  manifest. `assets/cycle-route.example.json` is the plan to copy.
+- **`test/cycle_guard_test.py`** (new, in `npm test`): one case or more per rule (route not planned, tokens for a
+  non-spec step, fallback not allowed, step budget, cycle budget, single-use grant, the token session ending, the
+  journal line, the alarm on a refusal through the default print, the env command and the plan command, a failing hook).
+- Not in this release: the token callers (`consilium.py`, `meanings.py`, the host's spec and verdict calls) do not yet
+  call `check-step` themselves; the host's cycle runner does, until a later lane wires them.
+
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
 Guards: 539 → **539**.
