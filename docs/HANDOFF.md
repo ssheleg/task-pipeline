@@ -22,10 +22,14 @@
   keeps open intents open. (6) To hold the prompt-lint word ratchet, three script-mechanics passages moved verbatim
   into `stage_checkpoint.py`'s and `waves.py`'s docstrings. (7) Architect consult (`audit.py consult`): no template
   fits a task-pipeline script; nearest research/report-orchestrator (attempt ledger), nothing taken.
-- **Checks run (Mac Studio).** `python3 test/streams_test.py` OK (40); `python3 -m unittest test/cycle_guard_test.py`
+- **Checks run (Mac Studio).** `python3 test/streams_test.py` OK (44); `python3 -m unittest test/cycle_guard_test.py`
   OK (140); `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,890 under 194,901); new guard tests probed
   against the v1.120.0 guard (12 of 14 fail); IP gate on the added lines: pass. Blind unit round 1: five blocking,
-  fixed with tests; round 2: one blocking, fixed with tests. Round 3 and `npm test`: see the PR.
+  fixed with tests; round 2: one blocking, fixed with tests;
+  round 3: one blocking (a step `check` that cannot run reopened a merged step), fixed with tests. The review loop
+  is capped at three rounds, so no fourth ran: two clean rounds in a row were not reached, and the round-3 fix is
+  verified by its own tests and `npm test` only. PR #208 (https://github.com/ssheleg/task-pipeline/pull/208), not
+  merged: the release order is the train's.
 - **Open.** B-317 (S-2 default-on after the FW adapters pass `--changed`), B-318 (load breaker without `--load1`;
   the gate holding its token). FW's estate adapter reading the stream table (strategy 3.6, 30.11) is the cycle v2
   coordinator's.

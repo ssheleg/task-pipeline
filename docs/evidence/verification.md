@@ -3,7 +3,7 @@
 ## Shipped state — v1.123.0 (candidate 2026-11-29: a stream's ledger for waves and the guard's S-1 and S-2, #cycle-v2 lane L8; not tagged, not on npm; v1.121.0 and v1.122.0 are claimed by open PRs #203 and #205, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `scripts/streams.py` (`streams/1`, also `waves.py stream`) and S-1, S-2 in `scripts/cycle_guard.py`.
-`python3 test/streams_test.py` prints `OK` (40 tests); `python3 -m unittest test/cycle_guard_test.py` prints `OK`
+`python3 test/streams_test.py` prints `OK` (44 tests); `python3 -m unittest test/cycle_guard_test.py` prints `OK`
 (140 tests, 121 before). Probed both ways: 12 of the 14 first S-1 and S-2 guard tests fail on the v1.120.0 guard (the
 other two pin unchanged behaviour). Blind unit round 1 (a fresh Claude subagent on the subscription) found five
 blocking items (the gate ignored a held token; S-2 laundered through an abandoned or a released retry, in the ledger
@@ -14,6 +14,10 @@ blocking item (a step `check` printing non-UTF-8 crashed `resume`) and six risks
 with tests (`Review2`, `S1S2Review2`): a result nothing can read is held, neither trusted nor rerun; one heavy token
 per open intent in a ledger; empty ids refused; `gate` reads reservations only for a heavy gate; `amend` matches heavy
 gates by command. Holder ids are one per session (documented, not enforced by generation).
+Round 3 found one blocking item (a step `check` that could not run read as "absent", so `resume` reopened a merged
+step and `dispatch` reran it): a check that will not start, times out, exits non-zero or prints non-text is now
+unreadable and holds the result. Three risks fixed with it (a fact kind with a colon, a token on a light step, a merge
+found by resume timed as a merge). The review loop's cap of three rounds was reached; no fourth round ran.
 
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 

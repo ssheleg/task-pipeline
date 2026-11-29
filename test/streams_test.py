@@ -553,5 +553,46 @@ class Review2(Base):
         self.assertFalse(os.path.exists(led))
 
 
+class Review3(Base):
+    def test_a_check_that_cannot_read_holds_a_merged_step(self):
+        st = Stream(self)
+        st.step("m", "light", "--fact", "merged-sha", "--check", "/no/such/gh pr view 7")
+        self.ok(st.dispatch("m"))
+        self.ok(st.result("S3-m-1", "done", "--fact", "merged-sha:abc", t=1))
+        self.ok(st.s("lease", "--holder", "orch-b", t=20))
+        out = self.ok(st.s("resume", "--holder", "orch-b", t=20))
+        self.assertIn("unread: m merged-sha:abc", out)
+        self.refused(st.dispatch("m", holder="orch-b", t=20), "S-6")
+
+    def test_a_check_that_exits_non_zero_is_unreadable_and_one_printing_nothing_is_absent(self):
+        st = Stream(self)
+        st.step("a", "light", "--fact", "merged-sha", "--check", f"{sys.executable} -c \"raise SystemExit(1)\"")
+        st.step("b", "light", "--fact", "merged-sha", "--check", f"{sys.executable} -c \"pass\"")
+        for sid in ("a", "b"):
+            self.ok(st.dispatch(sid))
+            self.ok(st.result(f"S3-{sid}-1", "done", "--fact", "merged-sha:x", t=1))
+        rep = json.loads(self.ok(st.s("resume", "--holder", "orch-a", t=2)).splitlines()[0])
+        self.assertEqual((rep.get("unread"), rep["reopened"]), (["a"], ["b"]))
+
+    def test_a_fact_kind_with_a_colon_and_a_token_on_a_light_step_are_usage_errors(self):
+        st = Stream(self)
+        self.assertEqual(st.s("step", "--holder", "orch-a", "--id", "m", "--fact", "merged:sha")[0], 2)
+        st.step("l")
+        before = st.doc()
+        self.assertEqual(st.dispatch("l", "--heavy-token", "T1")[0], 2)
+        self.assertEqual(st.doc(), before)
+
+    def test_a_merge_found_by_resume_is_a_unit_not_a_merge_time(self):
+        st = Stream(self, ttl=1440)
+        st.step("m", "light", "--fact", "merged-sha")
+        self.ok(st.s("note", "--by", "tick", "--step", "m", "--kind", "green", t=10))
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w") as fh:
+            json.dump({"steps": {"m": "merged-sha:abc"}}, fh)
+        self.ok(st.s("resume", "--holder", "orch-a", "--facts", p, t=40))
+        m = st.doc()["measures"]["2026-11-30T09"]
+        self.assertEqual((m["units_closed"], m["green_to_merged_min"]), (1, []))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

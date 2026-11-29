@@ -302,7 +302,8 @@ def measures(doc):
             m = h(ev["at"])
             m["units_closed"] += 1
             fact_kind = (ev.get("fact") or "").split(":", 1)[0]
-            if fact_kind in MERGED_KINDS and ev.get("step") in green:
+            # A merge learned by a resume was found late, not timed: it counts as a unit, never as a merge time.
+            if fact_kind in MERGED_KINDS and ev.get("step") in green and ev.get("source") != "resume":
                 m["green_to_merged_min"].append(round(minutes_between(green.pop(ev["step"]), ev["at"]), 1))
     for m in hours.values():
         g = m["green_to_merged_min"]
@@ -380,6 +381,8 @@ def cmd_dispatch(lg, a):
                                      "result, or resume to read its facts")
             if doc["breaker"].get("state") == "open":
                 raise Refused("S-5", f"the breaker of {doc['stream']} is open: {doc['breaker'].get('reason')}")
+            if step.get("class") != "heavy" and a.heavy_token:
+                raise Usage(f"--heavy-token is for a heavy step; {a.step} is {step.get('class') or 'light'}")
             if step.get("class") == "heavy":
                 if not a.heavy_token:
                     raise Refused("S-1", f"step {a.step} is heavy (gate, build, sign, full test suite): it runs only "
@@ -485,8 +488,13 @@ def cmd_result(lg, a):
     return 0
 
 
+UNREADABLE = "unreadable"  # read_check's answer when its check could not read: proves neither presence nor absence
+
+
 def read_check(step):
-    """The step's own fact reader: a command whose first stdout line is the value, or None."""
+    """The step's own fact reader: a command whose first stdout line is the value. None means read and absent (the
+    check ran, exited 0 and printed nothing); UNREADABLE means it could not read (it would not start, timed out,
+    exited non-zero, as `gh` does on a sign-in failure, or printed what is not text)."""
     cmd = step.get("check")
     if not cmd:
         return None
@@ -494,9 +502,11 @@ def read_check(step):
         p = subprocess.run(cmd, capture_output=True, timeout=CHECK_TIMEOUT_S)
         out = (p.stdout or b"").decode("utf-8")
     except (OSError, subprocess.SubprocessError, ValueError):
-        return None  # a check that cannot run, or prints what is not text, proves nothing
+        return UNREADABLE
     line = out.strip().splitlines()[:1]
-    if p.returncode != 0 or not line or not line[0].strip():
+    if p.returncode != 0:
+        return UNREADABLE
+    if not line or not line[0].strip():
         return None
     return f"{step.get('fact') or 'fact'}:{line[0].strip()}"
 
@@ -523,6 +533,9 @@ def cmd_resume(lg, a):
         report = {"adopted": [], "reopened": [], "abandoned": [], "running": [], "verified": []}
         for step in doc["steps"]:
             fact = parse_fact(facts["steps"].get(step["id"])) if step["id"] in facts["steps"] else read_check(step)
+            unreadable = fact == UNREADABLE
+            if unreadable:
+                fact = None
             if fact and step.get("fact") and fact.split(":", 1)[0] != step["fact"]:
                 fact = None  # the wrong kind of fact proves nothing
             op = open_attempt(step)
@@ -544,7 +557,7 @@ def cmd_resume(lg, a):
                     settle(doc, step, t, "done", fact, by=a.holder, source="resume")
                     report["adopted"].append(t["intent"])
                 continue
-            if step.get("result") and step["id"] not in facts["steps"] and not step.get("check"):
+            if step.get("result") and (unreadable or (step["id"] not in facts["steps"] and not step.get("check"))):
                 # No source can read this fact: neither trusted nor rerun (merged work is never redone blind). The
                 # step stays the next one, and dispatch refuses it until a facts file names it.
                 step["result"]["unread"] = True
@@ -656,6 +669,8 @@ def cmd_step(lg, a):
         except Refused as e:
             print(f"refused: {e.rule} {e.reason}")
             return 3
+        if a.fact is not None and (not a.fact.strip() or ":" in a.fact):
+            raise Usage("--fact is a KIND (merged-sha, version, release): not empty, no colon")
         try:
             check = shlex.split(a.check) if a.check else None
         except ValueError as e:
