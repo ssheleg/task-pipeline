@@ -1,3 +1,35 @@
+## Lane L7b on PR #203: the Codex judge's two blocking findings (2026-11-29, #cycle-v2)
+
+- **Objective.** Fix the blocking findings of the cross-family judge (Codex, round 1, FAIL 6/10, PR #203 comment
+  "Cross-family judge"): (1) `waves.py close` stranded settlement when the node was already done (an invalid
+  `--seconds` refused only after `graph.py close`; a record timeout or a failed release with no way back); (2) the
+  base `feat/cycle-guard` now carries lane L2b's D-41 and D-60, conflicting with this branch's own.
+- **Done.** (1) `scripts/waves.py` `cmd_close`: `_close_checks` validates `--seconds`, `--cost-usd`, `--outcome`,
+  `--release-evidence`, the verdict's node, the plan and an authorize of the step by the actor before any mutation
+  (exit 2, nothing closed), with the guard's own constants (`_guard_mod`). `_settlement` reads the latest grant's
+  reservation, a journaled call for it and whether its slot is held; a retry skips `graph.py close` on a closed node,
+  records only an unrecorded grant, releases only a held slot, and refuses (3) when an older reservation of the same
+  step and actor would be released instead (B-311). A record that timed out after journaling counts as recorded.
+  (2) Merged `origin/feat/cycle-guard` (d84c270) without a force-push: `cycle_guard.py`, its tests,
+  `references/cycle-guard.md` and the backlog rows B-311 and B-312 are L2b's; the HANDOFF keeps both entries; this
+  branch's WP-13 fixtures stay, read through L2b's guard by `E1Fixtures` (8 tests); the unused
+  `test/fixtures/cycle_guard/registry/exceptions.json` is removed. CHANGELOG v1.121.0 and verification rewritten to
+  the integrated state. B-316 filed (node and step not linked).
+- **Decisions.** (1) Settlement truth is the guard's journal (a `call` carrying the grant's reservation id), not
+  exit codes, because a timed-out child may or may not have journaled. (2) A retry on a node already done settles it
+  rather than refusing: a claim on a node done before it is journaled `enqueue-failed`, so an open grant on a done
+  node is this step's work. (3) The `waves.md` pointer was shortened to keep the prompt-lint word ratchet at its
+  baseline (194901).
+- **Checks run (Mac Studio, light lane, targeted only).** `python3 test/cycle_guard_test.py`: 129 tests OK.
+  `python3 test/waves_test.py`: PASS, 221 cases (36 new). Red first: the new cases on the previous `waves.py`
+  (d072c64) fail 13 times and crash. `python3 test/prompt_lint.py`: PASS. Not run (light lane): `npm test`.
+- **Open.** The worktree `_worktrees/tp-cycle-guard-waves` holds another session's uncommitted "blind round 3" edits
+  to this branch's old guard (a forged-object fix), left untouched; the guard is now L2b's, so they no longer apply,
+  and their finding 4 is B-316. D-60's origin check stays B-312. The coordinator re-runs the Codex judge on the
+  pushed head.
+- **Next task.** Codex judge round 2 on PR #203; on a clean pass, the train's `npm test` gate on the head, then the
+  merge order: PR #200 first, then this PR.
+
 ## v1.121.0 candidate: the walking skeleton, a wave step asks the cycle guard first (2026-11-29, #cycle-v2, lane L7, WP-13)
 
 - **Objective.** Cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11,

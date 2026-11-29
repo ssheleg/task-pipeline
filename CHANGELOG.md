@@ -1,11 +1,11 @@
-## v1.121.0: a wave step asks the cycle guard first, and an exception binds only through the committed registry (#cycle-v2)
+## v1.121.0: a wave step asks the cycle guard first, and a close settles its step exactly once (#cycle-v2)
 
 Guards: 539 → **539**.
 
 The cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11 and section 7
-WP-13, the walking skeleton) wires the guard of v1.120.0 into the skill's own waves, and closes the gap D-60 names: a
-plan whose iteration and whose E-1 entry were both rewritten to `cv2-i1` agreed with itself, so the guard honoured an
-exception the owner granted for `cv2-i0` only. Built on the guard branch `feat/cycle-guard` (PR #200).
+WP-13, the walking skeleton) wires the guard of v1.120.0 into the skill's own waves. Built on the guard branch
+`feat/cycle-guard` (PR #200), whose lane L2b carries D-41 (an exception used only when named with `--exception`) and
+D-60 (the committed registry); this release keeps that one guard and adds the waves half.
 
 - **`waves.py claim` and `waves.py close`** (new verbs). When the run names a route plan (`run.cycle.routePlan`, new
   in `pipeline.schema.json`, or `--route-plan`), `claim` runs `cycle_guard.py authorize` with the claim's owner as
@@ -13,29 +13,27 @@ exception the owner granted for `cv2-i0` only. Built on the guard branch `feat/c
   line and exits 3. A grant whose claim then loses (5), finds the node not runnable (4) or meets no authority (1) is
   journaled as `enqueue-failed`, which frees its reservation. `close` runs `graph.py close` and, only when the node
   closed, `cycle_guard.py record` (and `release` with `--release-evidence`); a close that did not take records
-  nothing, so the stage's gate stays shut (W-8). No route plan: both verbs are exactly `graph.py`'s.
-- **D-60 in the guard.** An exception binds only when the committed registry `tools/cycle/exceptions.json`
-  (`cycle-exceptions/1`, under the Git root of the cycle directory's checkout, no override) holds an identical entry
-  (`rule`, `role`, `requests`, `iteration`, `owner_word`), and the registry counts only when tracked, clean against
-  HEAD and equal to origin's default branch after a 10 s fetch. The branch and its tip are origin's own answer
-  (`git ls-remote --symref origin HEAD`), read back by SHA with replace objects off, so neither a local `git remote
-  set-head` (blind round 1) nor a local `git replace` (round 2) opens anything; a rewritten origin URL is the open edge, B-312. `plan check`, `plan freeze`, `plan amend` and
-  `authorize --exception` all compare; an unreachable origin, a local edit or an unmerged commit grants nothing.
-- **D-41 at the guard's door.** An exception is used only when the request names it with `--exception` (the token
-  caller forwards it); unnamed, a request past the iteration's cap is refused as before. Checked in order: in the
-  frozen plan, rule W-3 and the step's role (verdict only), its own iteration, the registry, not used up. `plan
-  check` now refuses an exception for another role or for more than one request, as section 3 says.
-- **Blind round 1** (a fresh Claude subagent, unit and seam): one blocking finding (the `set-head` bypass above),
-  fixed with a test; three non-blocking fixed in `waves.py` (a refused `enqueue-failed` record is named and exits
-  with the guard's code, a hung child is exit 124 rather than a traceback) and the guard (ssh in batch mode).
-- **Blind round 2:** one blocking (the `git replace` bypass above), fixed with a test; guard flags given with no
-  route plan found are now refused (exit 2) instead of running unguarded.
-- **Tests.** `test/cycle_guard_test.py` (+18: the WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and
-  `e1-rebound/` through `authorize --dry-run` in a scratch checkout with a local bare origin holding
-  `test/fixtures/cycle_guard/registry/exceptions.json`, and every registry refusal); `test/waves_test.py` (the happy
-  path through the stage's gate, W-1, W-2 and W-6 stopping a claim, the lost claim, the close that did not take, usage,
-  a missing cycle directory, `run.cycle.routePlan`, and no route plan). Each new case was seen failing on the
-  v1.120.0 guard or on an unwired `waves.py`.
+  nothing, so the stage's gate stays shut (W-8). No route plan: both verbs are exactly `graph.py`'s, and guard flags
+  given with no route plan found are refused (exit 2), never run unguarded.
+- **A close settles its step exactly once** (Codex judge round 1 on PR #203, blocking 1). Before, an invalid
+  `--seconds` was refused only after `graph.py close` had closed the node, and a retry with the value fixed saw the
+  node already done and never reached `record`: the authorization stayed open and W-8 stayed shut for good; a timed
+  out record or a failed release had no way back either. Now every argument (`--seconds`, `--cost-usd`, `--outcome`,
+  `--release-evidence`, the verdict's node, the plan, an authorize of the step by the actor) is checked before
+  anything is closed, with the guard's own outcomes, evidence kinds and number rule. Settlement is read from the
+  guard's journal and reservations: the same command run again does not close a closed node again, records only a
+  grant with no journaled call, releases only a slot still held, and refuses to release when an older reservation of
+  the same step and actor would be freed instead (B-311).
+- **One guard** (blocking 2). The branch's own D-41 and D-60 implementation in `cycle_guard.py` is dropped for lane
+  L2b's on the base; its WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and `e1-rebound/` are kept and read
+  through L2b's guard (`E1Fixtures`, 8 tests). D-60's origin check (the registry equal to origin's default branch) is
+  not in L2b's guard and stays open in B-312.
+- **Tests.** `test/waves_test.py` (the happy path through the stage's gate, W-1, W-2 and W-6 stopping a claim, the
+  lost claim, the close that did not take, usage, a missing cycle directory, `run.cycle.routePlan`, no route plan;
+  and the settlement cases: six bad arguments refused before any close, then the fixed retry recording once; no
+  grant; a second close recording nothing; a record timeout resumed; a record that journaled before its timeout not
+  recorded again; a failed release resumed and not repeated). The settlement cases fail on the previous
+  `waves.py` (13 failures and a crash). `test/cycle_guard_test.py`: L2b's suite plus `E1Fixtures`.
 
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 

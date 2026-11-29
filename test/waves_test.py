@@ -431,6 +431,8 @@ def cycle_guard_cases():
     ok(code != 0 and "is not recorded" in err, f"a refused close records nothing ({code}: {err})")
     ok(journal(d, "call") == [], "no call journaled for a node that did not close")
 
+    close_settlement_cases(wmod)
+
     # Usage: a guarded step needs its route; a named route plan that is missing refuses (W-1, no plan, no run).
     d = guarded_tree()
     code, out, err = claim(d, "N-001", "studio:w1", "--step", "C2.B1.dispatch")
@@ -466,6 +468,138 @@ def cycle_guard_cases():
     ok(code == 0 and graph_status(d, "N-001") == "done" and journal(d, "call") == [],
        f"no route plan: graph.py's close, nothing recorded ({code}: {err})")
 
+
+CLOSE = ("--route-plan", "cycle", "--step", "C2.B1.dispatch", "--actor", "studio:w1")
+
+
+def wclose(d, *extra):
+    return wrun(d, "close", "--graph", "graph.json", "--verdict", "verdict.json", *CLOSE, *extra)
+
+
+def slot_tree():
+    """guarded_tree whose one step holds a Studio slot (so `release` has something to free), frozen again, and its
+    node claimed: one open reservation of C2.B1.dispatch by studio:w1."""
+    d = guarded_tree()
+    rp = d / "cycle" / "route-plan.json"
+    plan = json.loads(rp.read_text())
+    plan["steps"][0]["slot"] = True
+    rp.write_text(json.dumps(plan, indent=1))
+    (d / "cycle" / "journal.jsonl").unlink()
+    (d / "cycle" / "lessons-read.json").write_text(json.dumps({"schema": "lessons-read/1",
+                                                               "iteration": plan["iteration"], "lessons": "none"}))
+    f = subprocess.run([sys.executable, str(SKILL / "scripts" / "cycle_guard.py"), "plan", "freeze", "--dir",
+                        str(d / "cycle")], capture_output=True, text=True, timeout=120)
+    assert f.returncode == 0, f.stdout + f.stderr
+    code, out, err = claim(d, "N-001", "studio:w1", *STEP, "--request", "r-1", "--thread", "t-1", "--tags",
+                           f"#cycle-v2,#{plan['iteration']}")
+    assert code == 0, out + err
+    return d
+
+
+def in_process_close(wmod, d, guard=None, **over):
+    """waves.cmd_close called in this process, so a child of the guard can be made to fail or time out."""
+    import argparse as _ap
+    import contextlib
+    import io
+    a = dict(graph=str(d / "graph.json"), verdict=str(d / "verdict.json"), route_plan=str(d / "cycle"),
+             pipeline=None, step="C2.B1.dispatch", actor="studio:w1", seconds="7", cost_usd="0", outcome=None,
+             session=None, account=None, ref=None, finish=None, release_evidence=None)
+    a.update(over)
+    real = wmod._guard
+    if guard:
+        wmod._guard = lambda *args: guard(real, *args)
+    old_env = dict(os.environ)
+    os.environ["CYCLE_GUARD_ESCALATE"] = f"{sys.executable} {d / 'alarm_stub.py'}"
+    err = io.StringIO()
+    cwd = os.getcwd()
+    os.chdir(d)  # graph.py close reads the checkout it runs in; the tree is a scratch directory, as for wrun
+    try:
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                code = wmod.cmd_close(_ap.Namespace(**a))
+            except wmod.Fail as exc:
+                code = exc.code
+                err.write("\n".join(exc.reasons))
+    finally:
+        os.chdir(cwd)
+        wmod._guard = real
+        os.environ.clear()
+        os.environ.update(old_env)
+    return code, err.getvalue()
+
+
+def close_settlement_cases(wmod):
+    # Every argument is checked before graph.py close: a bad one closes nothing, and the fixed retry settles once.
+    for bad, word in ((("--seconds", "abc"), "--seconds"), (("--seconds", "-1"), "--seconds"),
+                      (("--seconds", "nan"), "--seconds"), (("--seconds", "5", "--cost-usd", "x"), "--cost-usd"),
+                      (("--seconds", "5", "--outcome", "queued"), "--outcome"),
+                      (("--seconds", "5", "--release-evidence", "kill:1"), "--release-evidence")):
+        d = guarded_tree()
+        ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+        code, out, err = wclose(d, *bad)
+        ok(code == 2 and word in err, f"{bad}: refused before any close ({code}: {err})")
+        ok(graph_status(d, "N-001") != "done" and journal(d, "call") == [], f"{bad}: nothing closed or recorded")
+    code, out, err = wclose(d, "--seconds", "5")
+    ok(code == 0 and graph_status(d, "N-001") == "done", f"the fixed retry closes ({code}: {err})")
+    ok(len(journal(d, "call")) == 1, "the fixed retry reaches record exactly once")
+
+    # A close with no authorize of the step by the actor in the journal closes nothing.
+    d = guarded_tree()
+    code, out, err = wclose(d, "--seconds", "5")
+    ok(code == 2 and "no authorize" in err and graph_status(d, "N-001") != "done",
+       f"no grant: nothing closed ({code}: {err})")
+
+    # No double record: the same close run twice journals one call; the second run does not close again.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+    ok(wclose(d, "--seconds", "5")[0] == 0, "first close")
+    code, out, err = wclose(d, "--seconds", "5")
+    ok(code == 0 and "already recorded" in err and len(journal(d, "call")) == 1,
+       f"a second close records nothing more ({code}: {err})")
+
+    # The judge's case: the node closed but record never journaled (it timed out); the retry records exactly once.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+    timeout = lambda real, *args: (subprocess.CompletedProcess(args, 124, "", "record did not finish\n")
+                                   if args[0] == "record" else real(*args))
+    code, err = in_process_close(wmod, d, guard=timeout)
+    ok(code == 124 and graph_status(d, "N-001") == "done" and journal(d, "call") == [],
+       f"a record timeout leaves the node closed and the step unrecorded ({code}: {err})")
+    ok("the same waves.py close again" in err, f"the timeout names how to resume ({err})")
+    code, out, err = wclose(d, "--seconds", "7")
+    ok(code == 0 and "already closed" in err and len(journal(d, "call")) == 1,
+       f"the resumed close records once and does not close again ({code}: {err})")
+    ok(journal(d, "call")[0]["reservation"] == journal(d, "authorize")[0]["reservation"],
+       "the resumed record settles the claim's reservation")
+
+    # A record that journaled and then timed out is not recorded again, now or on a retry.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+
+    def late(real, *args):
+        out = real(*args)
+        return subprocess.CompletedProcess(args, 124, "", "") if args[0] == "record" else out
+
+    code, err = in_process_close(wmod, d, guard=late)
+    ok(code == 0 and len(journal(d, "call")) == 1, f"a record that journaled before its timeout counts ({code}: {err})")
+    ok(wclose(d, "--seconds", "7")[0] == 0 and len(journal(d, "call")) == 1, "and a retry does not record it again")
+
+    # A release that fails: the call is recorded, the slot held; the retry releases once, never records again.
+    d = slot_tree()
+    fail = lambda real, *args: (subprocess.CompletedProcess(args, 1, "", "release crashed\n")
+                                if args[0] == "release" else real(*args))
+    code, err = in_process_close(wmod, d, guard=fail, release_evidence="process-exit:42")
+    res = json.loads((d / "cycle" / "reservations.json").read_text())["open"]
+    ok(code == 1 and len(journal(d, "call")) == 1 and len(res) == 1 and journal(d, "release") == [],
+       f"a failed release keeps the slot and says so ({code}: {err} {res})")
+    ok("the same waves.py close again" in err, "the failed release names how to resume")
+    code, out, err = wclose(d, "--seconds", "7", "--release-evidence", "process-exit:42")
+    res = json.loads((d / "cycle" / "reservations.json").read_text())["open"]
+    ok(code == 0 and len(journal(d, "call")) == 1 and len(journal(d, "release")) == 1 and res == {},
+       f"the resumed close releases once and records nothing more ({code}: {err} {res})")
+    code, out, err = wclose(d, "--seconds", "7", "--release-evidence", "process-exit:42")
+    ok(code == 0 and "nothing to release" in err and len(journal(d, "release")) == 1,
+       f"a third run releases nothing ({code}: {err})")
 
 def main():
     d = tree()

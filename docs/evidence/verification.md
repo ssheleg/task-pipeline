@@ -1,16 +1,15 @@
 # Verification — task-pipeline
 
-## Shipped state — v1.121.0 (candidate 2026-11-29: the walking skeleton, WP-13 TP-11, #cycle-v2, lane L7; stacked on PR #200 (v1.120.0, branch `feat/cycle-guard`); not tagged, not on npm; tag, run and npm version are added once shipped)
+## Shipped state — v1.121.0 (candidate 2026-11-29: the walking skeleton, WP-13 TP-11, #cycle-v2, lanes L7 and L7b; stacked on PR #200 (v1.120.0, branch `feat/cycle-guard`, lane L2b's guard); not tagged, not on npm; tag, run and npm version are added once shipped)
 
 `scripts/waves.py claim` and `close` call `cycle_guard.py authorize` before `graph.py claim` and `record` after a close
-that took, when the run names a route plan (`run.cycle.routePlan`); the guard binds exceptions through the committed
-registry (D-60) and uses one only when named (D-41). After merging PR #200's rounds 7 and 8 (94dd86a) and blind
-round 1's fixes: `python3 -m unittest test/cycle_guard_test.py` prints `OK` (117 tests; 18 new: the E-1
-fixtures and the registry refusals, the `set-head` and `git replace` bypasses included); `python3 test/waves_test.py` prints `PASS: waves.py
-— 185 cases`. Probed both ways: on the v1.120.0 guard 15 of the 16 new guard tests fail (the one that passes is the allowed
-named E-1, which the old guard allowed unnamed too), and with the guard call removed from `waves.py claim` the waves
-suite fails at `the claim journals one authorize`. The WP-13 command on `test/fixtures/cycle_guard/min` still prints
-`refused: W-1 step X is not in the frozen plan`, exit 3.
+that took, when the run names a route plan (`run.cycle.routePlan`); a close checks every argument before it closes
+anything and settles its step from the guard's journal, so a retry records and releases exactly once. On the
+integrated tree after merging `origin/feat/cycle-guard` (d84c270, lane L2b), on the Mac Studio: `python3
+test/cycle_guard_test.py` prints `OK` (129 tests: L2b's 121 and the 8 WP-13 `E1Fixtures`); `python3
+test/waves_test.py` prints `PASS: waves.py — 221 cases` (36 new settlement cases). Probed: with the previous
+`waves.py` (d072c64) the settlement cases fail 13 times and crash. `python3 test/prompt_lint.py`: PASS (words
+194901, baseline 194901).
 
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 

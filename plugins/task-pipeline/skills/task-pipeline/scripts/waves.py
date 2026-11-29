@@ -67,11 +67,17 @@ reviewed; a table and a re-run can. This script is that re-run:
     waves.py close --graph FILE --verdict FILE [--route-plan DIR | --pipeline FILE]
                    [--step S --actor A --seconds N [--cost-usd X --outcome O --session --account
                     --ref --finish --release-evidence KIND:REF]]
-        a wave step's close. Runs `graph.py close`; when the run names a route plan and the
-        verdict's node is closed afterwards, `cycle_guard.py record` journals the call (and, with
+        a wave step's close. With a route plan, every argument (--seconds, --cost-usd, --outcome,
+        --release-evidence, the verdict's node, the plan, an authorize of --step by --actor in the
+        journal) is checked first, exit 2 with nothing closed. Then `graph.py close`; when the node
+        is closed afterwards, `cycle_guard.py record` journals the call (and, with
         --release-evidence, `release` frees its slot). A node that did not close is not recorded,
-        so its authorize stays open and the stage's gate (W-8) stays shut. Exit: graph.py's code,
-        or the guard's when `record` or `release` refuses (3) or finds a deviation (4).
+        so its authorize stays open and the stage's gate (W-8) stays shut. Settlement is read from
+        the guard's journal and reservations, so the same command run again after a failed or timed
+        out record or release resumes it: a node already closed is not closed again, a recorded
+        call is never recorded twice, a released slot never released twice. Exit: graph.py's code,
+        or the guard's when `record` or `release` refuses (3) or finds a deviation (4), or the
+        failing child's code (124 on a timeout) while settlement is left to resume.
 
 **The plan** is any JSON whose `nodes` list `{id, wave, closes}` — a work graph that carries
 `closes` on its nodes is one, and so is a short hand-written table. A node may carry
@@ -919,6 +925,101 @@ def _node_closed(graph: str, nid) -> bool:
                for n in g.get("nodes") or []) if isinstance(g, dict) else False
 
 
+_GUARD_MOD = None
+
+
+def _guard_mod():
+    """cycle_guard.py itself, read once, so the outcomes, the release evidence kinds and the number rule waves
+    checks before a close are the guard's own, never a second copy."""
+    global _GUARD_MOD
+    if _GUARD_MOD is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_waves_cycle_guard", GUARD_PY)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _GUARD_MOD = mod
+    return _GUARD_MOD
+
+
+def _close_number(a, name, required):
+    v = _flag(a, name)
+    if v in (None, ""):
+        if required:
+            raise Fail(2, [f"--{name} is required"])
+        return
+    try:
+        x = float(v)
+    except ValueError:
+        x = None
+    if x is None or not _guard_mod().num(x):
+        raise Fail(2, [f"--{name} {v!r} is not a finite, non-negative number; nothing was closed or recorded"])
+
+
+def _close_checks(a, d: pathlib.Path):
+    """Every argument a guarded close needs, checked before graph.py close mutates anything: a bad value found
+    after the close would leave a closed node whose step is never settled (W-8 shut for good)."""
+    gm = _guard_mod()
+    _guarded_needs(a, ("step", "actor", "seconds"))
+    _close_number(a, "seconds", True)
+    _close_number(a, "cost-usd", False)
+    settled = tuple(o for o in gm.OUTCOMES if o not in gm.OPEN_OUTCOMES and o != "enqueue-failed")
+    if a.outcome is not None and a.outcome not in settled:
+        raise Fail(2, [f"--outcome {a.outcome!r}: a close settles its step as one of {', '.join(settled)}"])
+    if a.release_evidence is not None:
+        kind, _, ref = a.release_evidence.partition(":")
+        if kind not in gm.EVIDENCE or not ref.strip():
+            raise Fail(2, [f"--release-evidence {a.release_evidence!r} is not KIND:REF with KIND one of "
+                           f"{', '.join(gm.EVIDENCE)}"])
+    if not (d / "route-plan.json").is_file():
+        raise Fail(2, [f"no route-plan.json in {d}: the step cannot be settled, so nothing is closed"])
+    try:
+        nid = json.loads(pathlib.Path(a.verdict).read_text(encoding="utf-8")).get("node")
+    except (OSError, ValueError, AttributeError):
+        nid = None
+    if not isinstance(nid, str) or not nid:
+        raise Fail(2, [f"the verdict {a.verdict} names no node: nothing is closed"])
+    return nid
+
+
+def _settlement(d: pathlib.Path, step: str, actor: str) -> dict:
+    """Where the latest grant of step to actor stands, read from the guard's own files: its reservation id, whether
+    a call that settles it is journaled, and whether its reservation is still held. A retry decides from this, so a
+    record or a release is never made twice and a half-settled close can be resumed."""
+    evs = []
+    jp = d / "journal.jsonl"
+    try:
+        lines = jp.read_text(encoding="utf-8").splitlines() if jp.exists() else []
+    except OSError as exc:
+        raise Fail(2, [f"{jp} cannot be read ({exc.__class__.__name__})"])
+    for n, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        try:
+            x = json.loads(raw)
+        except ValueError:
+            x = None
+        if not isinstance(x, dict):
+            raise Fail(2, [f"{jp} line {n} is not a journal event; repair it with cycle_guard.py first"])
+        evs.append(x)
+    grants = [e for e in evs if e.get("event") == "authorize" and e.get("step") == step and e.get("actor") == actor
+              and e.get("reservation")]
+    if not grants:
+        return {"rid": None}
+    rid = grants[-1]["reservation"]
+    open_outcomes = _guard_mod().OPEN_OUTCOMES
+    call = next((e for e in evs if e.get("event") == "call" and e.get("reservation") == rid
+                 and e.get("outcome") not in open_outcomes), None)
+    rp = d / "reservations.json"
+    try:
+        res = json.loads(rp.read_text(encoding="utf-8")).get("open") or {} if rp.exists() else {}
+    except (OSError, ValueError, AttributeError):
+        raise Fail(2, [f"{rp} cannot be read; repair it with cycle_guard.py first"])
+    older = sorted((r.get("at", ""), k) for k, r in res.items() if isinstance(r, dict) and r.get("step") == step
+                   and r.get("actor") == actor and k != rid and r.get("at", "") <= (res.get(rid) or {}).get("at", ""))
+    return {"rid": rid, "recorded": call is not None, "outcome": (call or {}).get("outcome"), "held": rid in res,
+            "older": [k for _, k in older]}
+
+
 def cmd_close(a) -> int:
     d = route_plan_dir(a)
     close = [sys.executable, str(GRAPH_PY), "close", "--graph", a.graph, "--verdict", a.verdict]
@@ -927,33 +1028,65 @@ def cmd_close(a) -> int:
         p = _run(close)
         _relay(p)
         return p.returncode
-    _guarded_needs(a, ("step", "actor", "seconds"))
-    try:
-        nid = json.loads(pathlib.Path(a.verdict).read_text(encoding="utf-8")).get("node")
-    except (OSError, ValueError, AttributeError):
-        nid = None
-    was_closed = _node_closed(a.graph, nid)
-    p = _run(close)
-    _relay(p)
-    if was_closed or not _node_closed(a.graph, nid):
-        print(f"waves: node {nid} did not close here, so step {a.step} is not recorded: its authorize stays open "
-              "and the stage's gate stays shut (W-8)", file=sys.stderr)
-        return p.returncode or 1
-    rec = ["record", "--dir", d, "--step", a.step, "--actor", a.actor, "--seconds", a.seconds,
-           "--outcome", a.outcome or "done"]
-    for k in RECORD_EXTRA:
-        if k != "outcome" and _flag(a, k) is not None:
-            rec += [f"--{k}", _flag(a, k)]
-    r = _guard(*rec)
-    _relay(r)
-    if r.returncode != 0:
-        return r.returncode
+    nid = _close_checks(a, d)
+    st = _settlement(d, a.step, a.actor)
+    if st["rid"] is None:
+        raise Fail(2, [f"the journal holds no authorize of {a.step} by {a.actor}: claim the node with waves.py claim "
+                       "first; nothing is closed"])
+    code = 0
+    if _node_closed(a.graph, nid):
+        # A retry: the node closed on an earlier run whose settlement did not finish. graph.py close is not run
+        # again; the step is settled from where the journal says it stopped.
+        print(f"waves: node {nid} is already closed; settling step {a.step} from the journal", file=sys.stderr)
+    else:
+        p = _run(close)
+        _relay(p)
+        code = p.returncode
+        if not _node_closed(a.graph, nid):
+            print(f"waves: node {nid} did not close here, so step {a.step} is not recorded: its authorize stays open "
+                  "and the stage's gate stays shut (W-8)", file=sys.stderr)
+            return code or 1
+    resume = ("settle it by running the same waves.py close again (it records and releases only what the journal "
+              "still lacks)")
+    if st["recorded"]:
+        print(f"waves: step {a.step} reservation {st['rid']} is already recorded ({st['outcome']}); not recorded "
+              "again", file=sys.stderr)
+    else:
+        rec = ["record", "--dir", d, "--step", a.step, "--actor", a.actor, "--seconds", a.seconds,
+               "--outcome", a.outcome or "done"]
+        for k in RECORD_EXTRA:
+            if k != "outcome" and _flag(a, k) is not None:
+                rec += [f"--{k}", _flag(a, k)]
+        r = _guard(*rec)
+        _relay(r)
+        st = _settlement(d, a.step, a.actor)
+        if not st["recorded"]:
+            print(f"waves: node {nid} is closed but step {a.step} is not recorded (cycle_guard.py record exited "
+                  f"{r.returncode}): {resume}", file=sys.stderr)
+            return r.returncode or 1
+        if r.returncode == 124:
+            print(f"waves: cycle_guard.py record did not answer in time, but the journal holds the call of {a.step}; "
+                  "it is not recorded again", file=sys.stderr)
+        elif r.returncode != 0:
+            return r.returncode  # journaled, with a refusal or a deviation the guard has already alarmed
     if a.release_evidence:
-        rl = _guard("release", "--dir", d, "--step", a.step, "--actor", a.actor, "--evidence", a.release_evidence)
-        _relay(rl)
-        if rl.returncode != 0:
-            return rl.returncode
-    return p.returncode
+        if not st["held"]:
+            print(f"waves: step {a.step} reservation {st['rid']} holds no slot now; nothing to release",
+                  file=sys.stderr)
+        elif st["older"]:
+            # cycle_guard.py release frees the oldest reservation of a step and actor (B-311): releasing here would
+            # free another grant's slot, and a retry would free one more.
+            print(f"waves: {a.actor} holds an older reservation of {a.step} ({', '.join(st['older'])}); release "
+                  f"would free that one, not {st['rid']}: release it with cycle_guard.py first", file=sys.stderr)
+            return 3
+        else:
+            rl = _guard("release", "--dir", d, "--step", a.step, "--actor", a.actor, "--evidence", a.release_evidence)
+            _relay(rl)
+            if _settlement(d, a.step, a.actor)["held"]:
+                print(f"waves: step {a.step} is recorded but its slot is not released (cycle_guard.py release exited "
+                      f"{rl.returncode}): {resume}", file=sys.stderr)
+                return rl.returncode or 1
+    return code
 
 
 def main(argv: list[str]) -> int:
