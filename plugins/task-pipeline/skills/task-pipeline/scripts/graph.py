@@ -217,8 +217,8 @@ def violations(graph):
                    "queue nothing can be parked against")
 
     vpol = graph.get("verification")
-    if vpol is not None and (not isinstance(vpol, dict)
-                             or (vpol.get("policy") or "risk-class") not in VERIFY_POLICIES):
+    if vpol is not None and (not isinstance(vpol, dict) or set(vpol) - {"policy"}
+                             or vpol.get("policy", "risk-class") not in VERIFY_POLICIES):
         out.append("`verification` is %r: it must be an object whose `policy` is one of %s "
                    "(references/certification.md → *Verify-behind*)"
                    % (vpol, ", ".join(VERIFY_POLICIES)))
@@ -783,10 +783,20 @@ def clean_streak(cert):
     return n
 
 
+def clean_pair_in(cert, last):
+    """True when the last `last` passes hold two consecutive clean passes on one tree."""
+    clean = list((cert or {}).get("clean") or [])[-last:]
+    trees = list((cert or {}).get("trees") or [])[-last:]
+    return any(clean[i] and clean[i + 1] and trees[i] == trees[i + 1]
+               for i in range(len(clean) - 1)) if len(trees) == len(clean) else False
+
+
 def behind_shortfall(node):
     """None when a verify-behind node may close, else what it still owes."""
     cert = node.get("certification") or {}
-    rounds = int(cert.get("round") or 0)
+    # Passes are the rounds recorded under this policy: a round from before the graph
+    # took it carries no family, clean flag or tree, so it does not count.
+    rounds = len(cert.get("clean") or [])
     if cert.get("stuck"):
         return ("STUCK: %d passes without %d clean in a row (verify-behind, "
                 "references/certification.md); never done: fix the cause and re-plan the "
@@ -1933,7 +1943,7 @@ def cmd_certify(graph, args):
         cert["trees"] = list(prior.get("trees") or []) + [tree or "unavailable"]
         streak = clean_streak(cert)
         print("%s: pass %d of at least %d (family %s): %s; clean streak %d of %d on this tree"
-              % (nid, round_no, MIN_PASSES, family,
+              % (nid, len(cert["clean"]), MIN_PASSES, family,
                  "clean" if cert["clean"][-1] else
                  "%d finding(s)" % len(findings_now) if findings_now else "failed",
                  streak, CLEAN_STREAK), file=sys.stderr)
@@ -1942,18 +1952,20 @@ def cmd_certify(graph, args):
                 print("  finding [%s] %s: %s: fix it before the next pass, or record it "
                       "ahead as a row with this evidence (`graph.py add`, the backlog)"
                       % (x, f.get("where"), f.get("what")), file=sys.stderr)
-        if behind_shortfall(node) and round_no >= MAX_PASSES:
+        passes = len(cert["clean"])
+        if (behind_shortfall(node) and passes >= MAX_PASSES
+                and not clean_pair_in(cert, MAX_PASSES)):
             cert["stuck"] = True
             reason = ("stuck (verify-behind): %d passes without %d clean in a row; families %s; "
                       "never done. Blocker row owed on the board"
-                      % (round_no, CLEAN_STREAK, ", ".join(cert["families"])))
+                      % (passes, CLEAN_STREAK, ", ".join(cert["families"])))
             node["status"] = "parked"
             node["parked_reason"] = reason
             revise(graph, "park", nid, reason)
             save(args.graph, graph)
             print("\n%s is STUCK: %d passes without %d clean in a row. Parked, never done; "
                   "record a blocker row with the findings and move on (exit 7)."
-                  % (nid, round_no, CLEAN_STREAK), file=sys.stderr)
+                  % (nid, passes, CLEAN_STREAK), file=sys.stderr)
             return 7
 
     # Churn, measured. A tier that has failed in every round so far is the one the

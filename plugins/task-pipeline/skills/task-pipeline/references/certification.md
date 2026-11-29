@@ -302,7 +302,7 @@ with `"verification": {"policy": "verify-behind"}`; every new graph sets it
   passing and no finding of any severity, so a `risk` finding breaks the streak.
 - Done: at least 3 passes, the last 2 clean on the same tree; a fix restarts the streak.
   R3 and flagship nodes still owe a passing adversarial round.
-- Stuck: a fifth pass that leaves the node short parks it (`certification.stuck`, exit 7)
+- Stuck: five passes with no clean pair park the node (`certification.stuck`, exit 7)
   and a sixth is refused: re-plan it or `waive`. It replaces `--ceiling`.
 - Families alternate: each pass names its reader (`--family anthropic`), never the
   same family twice in a row; another family on the same tree is a second opinion.

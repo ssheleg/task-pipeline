@@ -12,8 +12,8 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   `graph.schema.json`). `certify` records per pass the model family (`--family`, required under the policy), whether
   the pass was clean (every tier passes and no finding of any severity) and the tree it read. `close` refuses until at
   least 3 passes ran and the last 2 were clean on the same tree (a fix restarts the streak); R3 and flagship nodes still
-  owe a passing adversarial round. The same family twice in a row is refused. A fifth pass that leaves the node short
-  parks it `stuck` (exit 7) and a sixth is refused. Each finding of a pass is printed with "fix it before the next
+  owe a passing adversarial round. The same family twice in a row is refused. Five passes with no clean pair park it
+  `stuck` (exit 7), and a further pass is refused. Each finding of a pass is printed with "fix it before the next
   pass, or record it ahead as a row". Under the policy the failing-round `--ceiling` gives way to the five-pass limit,
   and the same-tree refusal gives way to family alternation (the second clean pass is meant to read the same tree).
 - **Why opt-in by field, and every new graph sets it.** A graph without the field keeps the count by risk class, so a
@@ -22,9 +22,11 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
 - **Doctrine:** `references/certification.md` → *Verify-behind* (the rule, the commands, the cost said out loud, two
   new rationalizations); fix-behind lanes in `references/waves.md` (one executor per file or module, yielding when
   forward work widens) and `references/iteration.md`; family alternation in `references/model-tiering.md`.
-- **Tests:** six new `graph_test.py` cases (family required and alternating; three passes with two clean on one tree;
-  a risk finding and a moved tree break the streak; stuck at five, parked, no sixth pass; the ceiling does not park
-  early; `validate` refuses an unknown policy).
+- **Tests:** eight new `graph_test.py` cases (family required and alternating; three passes with two clean on one tree;
+  a risk finding and a moved tree break the streak; stuck at five, parked, no sixth pass; a node that already had its
+  clean pair is not made stuck by a later pass; the ceiling does not park early; `validate` refuses an unknown policy
+  or key). Stuck reads the last five passes: none of them holds a clean pair. Passes count only rounds recorded under
+  the policy. A blind review pass found the later-pass case before release.
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 

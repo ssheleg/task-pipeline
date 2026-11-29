@@ -2468,6 +2468,31 @@ def _():
     assert _cert(d)["certification"]["round"] == 5, "a sixth pass was written on a stuck node"
 
 
+@case("verify-behind: a node that reached two clean in a row is not made STUCK by a later pass")
+def _():
+    failing = three()
+    failing[0].update(verdict="fail", confirms=[], findings=[breaks()])
+    code, out, d = certify(behind_graph(), failing, "--family", "anthropic", git=True)
+    certify(None, failing, "--family", "google", workdir=d)
+    certify(None, failing, "--family", "anthropic", workdir=d)
+    certify(None, three(), "--family", "google", workdir=d)
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "closable" in out, out
+    # A later commit and a clean pass on it: the streak is 1 again, but the last five
+    # passes still hold a clean pair, so this is not five passes without one.
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d)
+    assert code != 7 and "STUCK" not in out, "a node that had settled was parked stuck: " + out
+    assert not _cert(d)["certification"].get("stuck"), _cert(d)
+
+
+@case("verify-behind: validate refuses an unknown key inside `verification`")
+def _():
+    gr = g([node("N-001")])
+    gr["verification"] = {"policy": "verify-behind", "passes": 9}
+    code, out = run(gr, "validate")
+    assert code != 0 and "verification" in out, out
+
+
 @case("verify-behind: the failing-round ceiling does not park a node before its five passes")
 def _():
     failing = three()
