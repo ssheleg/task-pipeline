@@ -115,15 +115,17 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   could attribute). Now the payload's `session_id` must be the run's last `owner:`
   line. A ledger with **no** owner line (seeded before ownership existed, its run
   perhaps in flight) is written as before, now attributed: silence there would blind
-  `checkup` to abandoned runs already under way. **Acceptance** is read in the
-  spellings hosts write: `stage: 10 acceptance ... verdict pass`, the list form `-
-  stage: 10 acceptance ✓`, a ticked `- [x] 10 acceptance`, with markdown emphasis
-  ignored; the stage name must end with a word starting `accept`, and a mark counts
-  only right after the name. An unticked box, `verdict fail`, a `✗` anywhere on the
-  line, or the word `pass` in prose leave the run open. Both are read from the
-  **current run** (the file's last `Run:` header on) and outside fenced code blocks,
-  so this template's own examples own and close nothing. The parser is
-  `scripts/ledger.py`, which the hook calls.
+  `checkup` to abandoned runs already under way. **Acceptance** is read in three row
+  forms hosts write, each starting in column 0, markdown emphasis ignored: the
+  canonical row (`accept` before the line's first `verdict`, and that verdict
+  `pass`, the rule this line always had), the list form `- stage: 10 acceptance ✓`
+  (the same rule, or a check mark right after the name), and a ticked box `- [x] 10
+  acceptance` (the stage id, then a word starting `accept`, and nothing after it
+  saying fail, pending, blocked or `✗`). An unticked box, a first verdict that is not
+  `pass`, or the word `pass` in prose leave the run open. All of it is read from the
+  **current run** (the file's last `Run:` header on), never inside a fenced code
+  block or from an indented line, so this template's examples and wrapped prose own
+  and close nothing. The parser is `scripts/ledger.py`, which the hook calls.
 - **`owner:`**: which session owns the run. Written by `scripts/ledger.py start` when
   the run is seeded, and by `ledger.py own` when a successor session takes it over after
   a lost or ended session; the last one wins. The id is the one the host gives the

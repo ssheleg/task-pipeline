@@ -45,12 +45,17 @@ import sys
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 OWNER_RE = re.compile(r"^owner:\s*session\s+(\S+)")
 RUN_HEADER_RE = re.compile(r"^\s*Run:\s")
-# What may sit before a stage line: a list marker, then an optional checkbox.
-PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*(?:\[([ xX])\])?\s*")
-# A stage's id and name end at the first separator, mark, bracket or field keyword.
-NAME_END_RE = re.compile(r"\s[—-]\s|:|✓|✔|✗|\(|\[|\s(?:gate|verdict)\b")
-# The first `verdict <word>` that opens a field (` — verdict pass`), never one in prose.
-VERDICT_RE = re.compile(r"(?:^|\s[—-])\s*verdict\s+(\w+)")
+# The three stage-row forms the closure test reads. Every one starts in column 0: an
+# indented line is wrapped prose (a document quoting a stage line), never a row.
+CANONICAL_RE = re.compile(r"^(?i:stage):(.*)$")                       # stage: 10 acceptance — ...
+LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+(?i:stage):(.*)$")         # - stage: 10 acceptance ✓
+BOX_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s*(?:(?i:stage)\b\s*:?)?(.*)$")  # - [x] 10 acceptance
+# The first `verdict <word>` on the line is its verdict; a later one is prose.
+VERDICT_RE = re.compile(r"(?i)\bverdict\s+(\w+)")
+# A mark right after the stage's id and name: nothing but the name before it.
+MARK_AFTER_NAME_RE = re.compile(r"(?i)^\s*\S+\s+(?:\S+\s+)?accept\w*\s*[—:-]?\s*$")
+# What a ticked acceptance box may not say after the name and still be passed.
+NOT_PASSED_RE = re.compile(r"(?i)✗|\b(?:fail\w*|pending|blocked|todo|waiting|not\s+yet)\b")
 # `stage_checkpoint.py` keeps the run's workflow state beside the ledger under this name.
 STATE_NAME = "memory.json"
 EVENTS = {"PreCompact": "compact", "SessionEnd": "session-end", "SubagentStop": "subagent"}
@@ -124,42 +129,59 @@ def owner(lines):
     return found
 
 
+def _verdict_pass(body):
+    """The canonical rule, unchanged in what it closes: `accept` before the line's first
+    `verdict`, and that first verdict is `pass`. Any spelling of the fields around it
+    (`—`, `-`, `|`, `--`, `:`) reads, as it did before this parser existed; a later
+    `verdict pass` in prose does not (`verdict pending, next: verdict pass`)."""
+    m = VERDICT_RE.search(body)
+    return bool(m and m.group(1).lower() == "pass" and re.search(r"(?i)accept", body[:m.start()]))
+
+
+def _mark_after_name(body):
+    """`10 acceptance ✓`: the first mark on the line is a check, and only the stage's id
+    and a name ending in a word starting `accept` stand before it."""
+    m = re.search(r"[✓✔✗]", body)
+    return bool(m and m.group(0) != "✗" and MARK_AFTER_NAME_RE.match(body[:m.start()]))
+
+
 def is_closed(lines):
     """True when the current run recorded acceptance as passed.
 
-    The line is a stage row: `stage:` (any case, after a list marker), or a checkbox
-    with an optional `stage` word (`- [x] 10 acceptance`, `- [x] Stage 10 acceptance`);
-    markdown emphasis is ignored. Its name, the words up to the first separator or
-    mark, ENDS with a word starting `accept` (`10 acceptance`, `7 final acceptance`;
-    never `3 spec acceptance criteria` or `9 preacceptance review`). Passed is a ticked
-    box, a check mark right after the name, or a `verdict pass` field; a `✗` or a
-    `verdict fail|skip` anywhere on the line wins over all three. The word `pass` in
-    prose is not a verdict: guessing it would close runs nobody closed.
+    Three row forms, each starting in column 0, markdown emphasis ignored, fenced
+    examples and indented prose never read:
+
+      stage: 10 acceptance — gate manual — verdict pass — <ISO>   the canonical row
+      - stage: 10 acceptance ✓                                     the list form
+      - [x] 10 acceptance                                          a ticked box
+
+    The canonical and list forms close on `verdict pass` as the canonical rule always
+    did (`_verdict_pass`); the list form also on a check mark right after the name. A
+    box closes when ticked, its first word after any `stage` is a stage id and the next
+    starts with `accept`, and nothing after says it did not pass (`✗`, fail, pending,
+    blocked). The word `pass` in prose is not a verdict.
     """
     for raw in current_run(lines):
-        line = raw.replace("**", "").replace("__", "")
-        m = PREFIX_RE.match(line)
-        box = m.group(1)
-        rest = line[m.end():]
-        word = re.match(r"(?i)stage\s*:" if box is None else r"(?i)stage\b\s*:?", rest)
-        if word:
-            rest = rest[word.end():]
-        elif box is None:
+        line = raw.replace("**", "").replace("__", "").rstrip()
+        m = CANONICAL_RE.match(line)
+        if m:
+            if _verdict_pass(m.group(1)):
+                return True
             continue
-        end = NAME_END_RE.search(rest)
-        name, tail = (rest[:end.start()], rest[end.start():]) if end else (rest, "")
-        words = name.split()
-        if len(words) < 2 or not re.match(r"^\d+\w*$", words[0]) \
-                or not re.match(r"(?i)^accept", words[-1]):
+        m = BOX_RE.match(line)
+        if m:
+            words = m.group(2).split()
+            # The name is the id and one word starting `accept`, then the end of the line,
+            # a colon on that word, or a separator: never `3 acceptance criteria`.
+            if (m.group(1) in "xX" and len(words) >= 2 and re.match(r"^\d+\w*\.?$", words[0])
+                    and re.match(r"(?i)^accept\w*[:.]?$", words[1])
+                    and (len(words) == 2 or words[1].endswith(":")
+                         or re.match(r"^(?:[—–|-]+|\(.*)$", words[2]))
+                    and not NOT_PASSED_RE.search(" ".join(words[2:]))):
+                return True
             continue
-        verdict = VERDICT_RE.search(tail)
-        if "✗" in tail or (verdict and verdict.group(1).lower() in ("fail", "skip")):
-            continue
-        if box in ("x", "X"):
-            return True
-        if box == " ":
-            continue
-        if re.match(r"^\s*[—:-]?\s*[✓✔]", tail) or (verdict and verdict.group(1).lower() == "pass"):
+        m = LIST_RE.match(line)
+        if m and (_verdict_pass(m.group(1)) or _mark_after_name(m.group(1))):
             return True
     return False
 
@@ -229,30 +251,40 @@ def cmd_start(args):
         runs = os.path.join(os.path.dirname(path), "runs")
         os.makedirs(runs, exist_ok=True)
         base = archive_name(lines, path)
-        target, n = os.path.join(runs, base + ".md"), 1
-        while os.path.exists(target):
+        # One free name for the ledger AND its state, chosen before anything moves, so a
+        # failure can never leave a run half archived (the second blind review).
+        n = 1
+        while True:
+            stem = os.path.join(runs, base if n == 1 else "%s-%d" % (base, n))
+            if not os.path.exists(stem + ".md") and not os.path.exists(stem + "." + STATE_NAME):
+                break
             n += 1
-            target = os.path.join(runs, "%s-%d.md" % (base, n))
+        target = stem + ".md"
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
         if not closed:
             if text and not text.endswith("\n"):
                 text += "\n"
             text += "event: archived - not closed - session %s - %s\n" % (sid, now())
+        # The archived workflow state carries a workflow and lease id; it is ignored by
+        # name here, since `stage_checkpoint.py`'s own entry names only `memory.json`.
+        ignore = os.path.join(runs, ".gitignore")
+        if not os.path.exists(ignore):
+            with open(ignore, "w", encoding="utf-8") as fh:
+                fh.write("*.%s\n" % STATE_NAME)
         with open(target, "x", encoding="utf-8") as fh:
             fh.write(text)
-        os.remove(path)
-        print("archived: %s (%s)" % (os.path.relpath(target), "closed" if closed else "not closed"))
         # The run's workflow state (`stage_checkpoint.py`, `memory.json` beside the ledger)
         # is bound to the run it was written for and refuses a new one ("selected profile
-        # or run changed"). It goes with its ledger, so the next run starts its own.
+        # or run changed"). It goes with its ledger, so the next run starts its own; it
+        # moves before the ledger is removed.
         state = os.path.join(os.path.dirname(path), STATE_NAME)
         if os.path.isfile(state) and not os.path.islink(state):
-            moved = target[:-len(".md")] + "." + STATE_NAME
-            if os.path.exists(moved):
-                raise SystemExit("ledger.py: %s exists; the run's state was not moved" % moved)
+            moved = stem + "." + STATE_NAME
             os.rename(state, moved)
             print("archived: %s (the run's workflow state)" % os.path.relpath(moved))
+        os.remove(path)
+        print("archived: %s (%s)" % (os.path.relpath(target), "closed" if closed else "not closed"))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     seed = ("# Run ledger: %s\n\n"

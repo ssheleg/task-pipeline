@@ -193,6 +193,15 @@ CLOSED_SPELLINGS = (
     "- [x] Stage 10 acceptance",
     "stage: 7 final acceptance \u2014 gate auto \u2014 verdict pass \u2014 2026-11-29T12:00Z",
     "Stage: 10 Acceptance \u2014 gate auto \u2014 verdict pass",
+    # Spellings that closed a run before this parser, kept closed (the second blind review):
+    "stage: 10 Acceptance & retro \u2014 gate manual \u2014 verdict pass \u2014 2026-11-29T12:00Z",
+    "stage: 10 acceptance | gate manual | verdict pass | 2026-11-29T12:00Z",
+    "stage: 10 acceptance -- gate manual -- verdict pass",
+    "stage: 10 acceptance: verdict pass",
+    "stage: 10 acceptance (manual) verdict pass",
+    "stage: acceptance \u2014 verdict pass",
+    "stage: 10. acceptance \u2014 verdict pass",
+    "- stage: 10 acceptance \u2713 (earlier \u2717 fixed)",
 )
 OPEN_SPELLINGS = (
     "- [ ] 10 acceptance: the lead reads the PR and merges",
@@ -210,6 +219,10 @@ OPEN_SPELLINGS = (
     "- stage: 9 preacceptance review \u2713",
     "- [x] acceptance criteria written",
     "stage: 10 acceptance \u2014 gate manual \u2014 verdict fail \u2014 then verdict pass",
+    "- [x] 3 criteria for acceptance",
+    "- [x] 10 acceptance \u2014 pending operator",
+    "  stage: 10 acceptance \u2713, a ticked box: wrapped prose in a document, not a row",
+    "   - stage: 10 acceptance \u2713 (an indented quote)",
 )
 
 
@@ -284,6 +297,14 @@ def d3_start_files_the_run_state_with_its_ledger():
     ok(not (d / ".task-pipeline" / "memory.json").exists(), "the old run's state stayed for the new run")
     moved = d / ".task-pipeline" / "runs" / "2026-11-29-x.memory.json"
     ok(moved.exists() and "w1" in moved.read_text(), "the old run's state was not archived beside it")
+    ignore = (d / ".task-pipeline" / "runs" / ".gitignore").read_text()
+    ok("*.memory.json" in ignore, "the archived state (workflow and lease ids) is not ignored by name")
+    (d / ".task-pipeline" / "memory.json").write_text('{"workflowId": "w2"}', encoding="utf-8")
+    (d / ".task-pipeline" / "run.md").write_text(OWNED + "- stage: 10 acceptance \u2713\n", encoding="utf-8")
+    ok(tool(d, "start", "--topic", "third", session=ME).returncode == 0, "a second archive of the same name")
+    second = d / ".task-pipeline" / "runs" / "2026-11-29-x-2.memory.json"
+    ok(second.exists() and "w2" in second.read_text() and "w1" in moved.read_text(),
+       "the second run's state overwrote the first or was not archived")
 
 
 def d3_start_refuses_an_open_run():

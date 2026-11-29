@@ -76,10 +76,14 @@ end (the whole file when there is none). Ownership and closure are read from it 
 is not closed, and either the current run's owner is the payload's `session_id` or the
 run has no owner line (then as before, attributed). Every other case exits 0 silently.
 
-**Closed** means a stage row (`stage:` after a list marker, or a checkbox with an
-optional `stage` word, emphasis ignored) whose name ends with a word starting `accept`,
-with a ticked box, a `✓`/`✔` right after the name, or a `verdict pass` field, and no
-`✗` or `verdict fail|skip` on the line. Fenced code blocks are not read.
+**Closed** means one of three rows, each in column 0, emphasis ignored, fenced blocks
+and indented lines never read: the canonical `stage:` row closes as it always did
+(`accept` before the line's first `verdict`, that verdict `pass`); the list form `-
+stage:` closes by the same rule or by a `✓`/`✔` right after an id and a name ending in
+a word starting `accept`; a ticked box closes when its id is followed by one word
+starting `accept`, then the end, a colon or a separator, and nothing after says fail,
+pending, blocked or `✗`. The second blind review found that a stricter first cut
+reopened seven spellings that closed runs on v1.114.0; the canonical rule was restored.
 
 **`scripts/ledger.py`**, stdlib only, the one parser the hook calls:
 

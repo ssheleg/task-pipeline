@@ -20,6 +20,9 @@
   count to 62) and the version surfaces, re-run `npm test` and `npm run test:hooks`. The branch is pushed, so
   "rebase" is done without a force-push: merge `origin/main` into it, or rebase onto a new branch name and move the PR. fabric-workspace still tracks its
   `.task-pipeline/run.md`; the migration note is in `references/artifacts.md` (a finding for that project).
+  Known limit, from the second blind review: a session that resumes an owned run under a new session id and does not
+  run `ledger.py own` records nothing, its `session-end` included; the stage-0 and resume instructions name the claim,
+  and whether a host's resume keeps the session id was not measured here.
 - **Next task.** Rebase on the train once `release/train-115-118` merges, then hand the PR to the train for v1.119.0.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
