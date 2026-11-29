@@ -495,6 +495,15 @@ class W7(Base):
         self.ok(c.rec("C2.B2.WP-4", "studio:q-4", "enqueue-failed", 1, 0))
         self.ok(c.build(5, "studio:q-5"))
 
+    def test_w7_recorded_session_does_not_expire(self):
+        c = Cycle(self, "slots")
+        t0 = {"CYCLE_GUARD_NOW": "2026-11-29T18:00:00Z"}
+        self.ok(c.build(1, "b1", env=t0))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0, env=t0))
+        late = {"CYCLE_GUARD_NOW": "2026-11-29T23:00:00Z"}
+        self.ok(c.build(2, "b2", env=late))
+        self.assertNotIn("W-6:C2.B2.WP-1", c.hook_log())
+
     def test_w7_late_record_after_release(self):
         c = Cycle(self, "slots")
         self.ok(c.build(1, "b1"))
@@ -611,6 +620,36 @@ class W9(Base):
         p.stdout.close()
         p.stderr.close()
         self.assertEqual(len(c.journal("call")), 1)
+
+
+    def test_w9_journaled_alarm_without_record_shuts_gate(self):
+        c = Cycle(self, "gates")
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        with open(os.path.join(c.dir, "journal.jsonl"), "a") as fh:  # a guard killed before it wrote the record
+            fh.write(json.dumps({"at": "2026-11-29T19:00:00Z", "event": "alarm", "key": "W-2:C2.B2.WP-1",
+                                 "rule": "W-2", "step": "C2.B2.WP-1"}) + "\n")
+        res = c.g("gate", "--stage", "B2")
+        self.refused(res, "W-9")
+        self.assertIn("W-2:C2.B2.WP-1", res[1])
+
+    def test_w9_hook_budget_bounds_the_guard(self):
+        import time
+        c = Cycle(self, "gates")
+        t0 = time.time()
+        self.refused(c.auth("X", "a", "subscription", "claude-code", "opus", "studio-sshlg",
+                            env={"CYCLE_STUB_SLEEP": "14"}), "W-1")
+        self.assertLess(time.time() - t0, 13, "the guard waited on a slow hook past its budget")
+        self.assertEqual(c.status()["alarms_undelivered"], ["W-1:X"])
+
+    def test_w9_expiry_alarm_raised_once_not_per_authorize(self):
+        c = Cycle(self, "slots")
+        t0 = {"CYCLE_GUARD_NOW": "2026-11-29T18:00:00Z"}
+        self.ok(c.build(1, "b1", env=t0))
+        late = {"CYCLE_GUARD_NOW": "2026-11-29T21:30:00Z", "CYCLE_STUB_FAIL": "1"}
+        self.ok(c.build(2, "b2", env=late))
+        self.ok(c.build(3, "b3", env=late))
+        self.assertEqual(c.hook_log().count("W-6:C2.B2.WP-1"), 1)
 
 
 # ---- W-10 tags and links ------------------------------------------------------------------------------------------
@@ -817,6 +856,16 @@ class Plan(Base):
         p["steps"][0]["budget"]["max_tokens"] = 48000
         c.write_plan(p)
         self.refused(c.g("plan", "amend", "--reason", "more room", "--by", "lead"), "W-3")
+
+    def test_plan_amend_widening_exception_refused(self):
+        c = Cycle(self, "reserve")
+        p = c.plan()
+        p["exceptions"][0].update(requests=9, role="spec-author")
+        c.write_plan(p)
+        self.ok(c.g("plan", "check"))
+        res = c.g("plan", "amend", "--reason", "more", "--by", "lead")
+        self.refused(res, "W-3")
+        self.assertIn("changes exception E-1", res[1])
 
     def test_plan_freeze_needs_lessons_read(self):
         c = Cycle(self, "slots", freeze=False)

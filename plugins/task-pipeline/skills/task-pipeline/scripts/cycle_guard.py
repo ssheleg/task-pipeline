@@ -74,7 +74,6 @@ OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill
                    "control-handback", "seal-boundary", "seal", "seal-final", "judge")
 IMPORT_EVENTS = OBSERVED_EVENTS + ("call",)
 EXPIRY_GRACE_MIN = 15
-HOOK_TIMEOUT = 25  # with the guard's own work, inside guard_client's 60 s
 GATE_TIMEOUT = 900
 REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max_tokens
 
@@ -418,10 +417,15 @@ def amend_problems(old, new):
             b = (n or {}).get(dim) if isinstance(n, dict) else None
             if num(a) and (not num(b) or b < a):
                 out.append(("W-7", f"amend lowers reserve {k}.{dim} from {a} to {b}"))
-    oe = {e.get("id") for e in old.get("exceptions") or [] if isinstance(e, dict)}
+    oe = {e.get("id"): e for e in old.get("exceptions") or [] if isinstance(e, dict)}
     for e in new.get("exceptions") or []:
-        if isinstance(e, dict) and e.get("id") not in oe:
+        if not isinstance(e, dict):
+            continue
+        if e.get("id") not in oe:
             out.append(("W-3", f"amend adds exception {e.get('id')}: an exception is frozen with the plan"))
+        elif canon(e) != canon(oe[e["id"]]):
+            out.append(("W-3", f"amend changes exception {e.get('id')}: an exception is frozen with the plan "
+                               "(remove it, never widen it)"))
     return out
 
 
@@ -548,8 +552,17 @@ class Cycle:
             pass
         return state
 
-    def undelivered(self):
-        return sorted(k for k, r in self.alarms().items() if not r.get("delivered"))
+    def undelivered(self, evs=None):
+        """Keys whose alarm is not delivered: an undelivered record, or a journaled alarm with no record at all
+        (a guard killed before it wrote one)."""
+        state = self.alarms()
+        keys = {k for k, r in state.items() if not r.get("delivered")}
+        try:
+            evs = self.events() if evs is None else evs
+        except Usage:
+            evs = []
+        keys |= {e.get("key") for e in evs if e.get("event") == "alarm" and e.get("key") and e["key"] not in state}
+        return sorted(keys)
 
 
 # ---- usage arithmetic -------------------------------------------------------------------------------------------
@@ -636,8 +649,8 @@ def expired(cy, res):
     out = []
     t = now_dt()
     for rid, r in res.items():
-        if not r.get("slot"):
-            continue
+        if not r.get("slot") or r.get("recorded"):
+            continue  # a recorded session has ended and waits only for its release
         at = parse_iso(r.get("at"))
         if at and (t - at).total_seconds() / 60.0 > r.get("minutes", 0) + EXPIRY_GRACE_MIN:
             out.append(rid)
@@ -659,7 +672,7 @@ def escalate_cmd(cy):
 PENDING_ALARMS = []  # raised under the journal lock, delivered by flush_alarms() after every lock is released
 
 
-def raise_alarm(cy, rule, step, reason, actor):
+def raise_alarm(cy, rule, step, reason, actor, retry=True):
     """One alarm per key W-<n>:<step> (W-9), journaled once. Called under the journal lock, it only journals and
     queues: the hook runs in flush_alarms() once the lock is released, so a slow board never holds an adapter's
     `authorize` or `record` past its timeout. A delivered key is never raised again."""
@@ -667,7 +680,10 @@ def raise_alarm(cy, rule, step, reason, actor):
     prior = cy.alarms().get(key)
     if prior and prior.get("delivered"):
         return key
-    if not any(e.get("event") == "alarm" and e.get("key") == key for e in cy.events()):
+    journaled = any(e.get("event") == "alarm" and e.get("key") == key for e in cy.events())
+    if journaled and not retry:
+        return key  # a standing condition re-found by a scan: redelivery is `alarm.py retry`'s
+    if not journaled:
         cy.append({"event": "alarm", "step": step, "actor": actor, "rule": rule, "key": key, "hook": "queued"})
     if not any(k == key and c.dir == cy.dir for c, k, *_ in PENDING_ALARMS):
         PENDING_ALARMS.append((cy, key, rule, step, reason, actor))
@@ -688,32 +704,52 @@ def alarms_lock(cy):
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
+HOOK_BUDGET = 10  # seconds the guard waits on all hooks together; a slower hook goes on in its own session
+
+
 def flush_alarms():
-    """For each queued key: first an undelivered record in alarm.py's raise shape (deadline, dir, iteration
-    included, so `alarm.py retry` can redeliver it), so a guard killed during the hook still leaves the gate shut;
-    then the hook, which redelivers that record under the same key."""
-    while PENDING_ALARMS:
-        cy, key, rule, step, reason, actor = PENDING_ALARMS.pop(0)
-        cmd = escalate_cmd(cy)
-        t = now_dt()
+    """Deliver the queued alarms without ever holding an adapter past its timeout.
+
+    First every record, in one pass under alarm.py's lock: an undelivered record in alarm.py's raise shape
+    (deadline, dir, iteration), so `alarm.py retry` can redeliver it and a guard killed later still leaves the gate
+    shut. Then each hook, started in its own session (never killed with the guard); the guard waits for them
+    together at most HOOK_BUDGET seconds and returns, and a slower hook finishes on its own."""
+    batch, PENDING_ALARMS[:] = list(PENDING_ALARMS), []
+    t = now_dt()
+    for cy in {id(c): c for c, *_ in batch}.values():
         with alarms_lock(cy):
-            if key not in cy.alarms():
-                with open(cy.alarms_path, "a", encoding="utf-8") as fh:
+            have = cy.alarms()
+            with open(cy.alarms_path, "a", encoding="utf-8") as fh:
+                for c, key, rule, step, reason, actor in batch:
+                    if c is not cy or key in have:
+                        continue
+                    have[key] = {}
                     fh.write(json.dumps({
                         "schema": "cycle-alarm/1", "at": iso(t), "key": key, "event": "raise", "attempt": 1,
                         "iteration": cy.iteration, "rule": rule, "step": step, "reason": reason[:1000],
                         "actor": actor, "dir": cy.dir, "deadline": iso(t + datetime.timedelta(minutes=15)),
                         "delivered": False, "by": "cycle_guard",
-                        "error": None if cmd else "no escalate hook"}, ensure_ascii=False) + "\n")
+                        "error": None if escalate_cmd(cy) else "no escalate hook"}, ensure_ascii=False) + "\n")
+    procs = []
+    for cy, key, rule, step, reason, actor in batch:
+        cmd = escalate_cmd(cy)
         if not cmd:
             print(f"CEO: cycle {cy.iteration}: {key} {reason}", file=sys.stderr)
             continue
         try:
-            subprocess.run(cmd + ["--dir", cy.dir, "--rule", rule, "--step", step, "--reason", reason[:500],
-                                  "--actor", actor or "cycle-guard"],
-                           capture_output=True, text=True, timeout=HOOK_TIMEOUT)
-        except (OSError, subprocess.SubprocessError):
-            pass  # the undelivered record stands; `alarm.py retry` or the next raise redelivers it
+            procs.append(subprocess.Popen(
+                cmd + ["--dir", cy.dir, "--rule", rule, "--step", step, "--reason", reason[:500],
+                       "--actor", actor or "cycle-guard"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True))
+        except OSError:
+            pass  # the undelivered record stands
+    deadline = datetime.datetime.now().timestamp() + HOOK_BUDGET
+    for p in procs:
+        try:
+            p.wait(timeout=max(0.0, deadline - datetime.datetime.now().timestamp()))
+        except subprocess.TimeoutExpired:
+            pass  # it delivers on its own, or its record stays undelivered and the gate stays shut
 
 
 def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
@@ -1051,7 +1087,8 @@ def cmd_authorize(a):
                 if not a.dry_run:
                     raise_alarm(cy, "W-6", r["step"], f"reservation {rid} of {r['step']} passed its "
                                                       f"{r['minutes']} min + {EXPIRY_GRACE_MIN}: stop it "
-                                                      "(studio idle stop), the slot stays held", r.get("actor"))
+                                                      "(studio idle stop), the slot stays held", r.get("actor"),
+                                retry=False)
             r = authorize_checks(cy, a, evs, res)
         except Refused as e:
             return refuse(cy, e.rule, e.reason, a.step, a.actor, dry=a.dry_run)
@@ -1347,7 +1384,7 @@ def final_gate(cy, evs, g):
     nf = _load(os.path.join(cy.dir, "verdict-not-final.json"))
     # Only a fallback the guard authorized counts (it carries fallback_index), and its actor's call must be journaled.
     fb_actors = {e.get("actor") for e in evs if e.get("event") == "fallback" and e.get("step") == sid
-                 and e.get("fallback_index") is not None}
+                 and e.get("fallback_index") is not None and not e.get("imported_from")}
     fell = any(e.get("event") == "call" and e.get("step") == sid and e.get("actor") in fb_actors for e in evs)
     if isinstance(nf, dict) and nf.get("final") is False and fell:
         return {"type": "final-verdict", "step": sid, "final": False, "ruling": "verdict-not-final.json",
@@ -1370,7 +1407,7 @@ def cmd_gate(a):
     def preconditions(evs):
         if cy.sealed(evs):
             raise Refused("W-8", "the journal is sealed (seal-final)")
-        und = cy.undelivered()
+        und = cy.undelivered(evs)
         if und:
             raise Refused("W-9", f"undelivered alarm {', '.join(und)}: the gate stays shut until it is delivered")
         try:
