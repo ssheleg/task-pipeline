@@ -268,6 +268,22 @@ class W3(Base):
         self.refused(res, "W-3")
         self.assertIn("never carries over", res[1])
 
+    def test_w3_exception_never_buys_a_retry(self):
+        c = Cycle(self, "reserve")
+        self.ok(c.verdict("v1"))
+        self.ok(c.rec("C5.L5.verdict", "v1", "failed", 5, 0))
+        res = c.verdict("v2")
+        self.refused(res, "W-3")
+        self.assertIn("never a paid retry", res[1])
+
+    def test_w3_second_call_under_one_authorize_counts(self):
+        c = Cycle(self, "two-roles")
+        self.ok(c.spec("s1"))
+        self.ok(c.rec("C1.D3.spec", "s1", "done", 10, 1, "--ref", "r1@g1"))
+        self.refused(c.rec("C1.D3.spec", "s1", "done", 10, 1, "--ref", "r2@g2"), "W-8")
+        self.assertEqual(c.status()["token_requests"]["total"], 2)
+        self.refused(c.verdict("v1"), "W-3")
+
     def test_w3_named_exception_must_hold(self):
         c = Cycle(self, "reserve")
         self.refused(c.verdict("v1", "--exception", "E-9"), "W-3")

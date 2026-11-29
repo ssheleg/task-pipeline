@@ -25,8 +25,8 @@ before intake, `full` after the planning step), `pools`, `budget` (`usd`,
 `reserve` (the verdict's money and request, and the exempt roles), `hooks.escalate`,
 `steps[]` (id, stage, role, route, provider, model as a tier, machine, budget,
 fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
-lifts W-3 for one named role by a request count, only with the owner's board message
-id (`owner_word`), only for its own iteration.
+lifts the iteration's cap for one role's single request, never a retry, only with
+the owner's board message id (`owner_word`), only for its own iteration.
 
 ## The commands
 
@@ -51,7 +51,7 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 schema or usag
 |---|---|
 | W-1 | the step is not in the frozen plan, nothing is frozen, or the file differs from the last freeze or amend |
 | W-2 | route, provider, model or machine is neither the step's nor a listed fallback |
-| W-3 | a second request of a token role (a continuation, a failed or cut answer's retry), a third role, a request past the iteration's cap, unless a valid exception has one left |
+| W-3 | a second request of a token role (a continuation, a failed or cut answer's retry), a third role, a request past the iteration's cap (an exception lifts only that cap) |
 | W-4 | an actor that made a token request asks again, or a token request comes from a used actor |
 | W-5 | a fallback that is not the next listed entry, any tokens fallback, a builder's move to another machine without a pool |
 | W-6 | the step's attempts are used, or its worst case passes the step's USD |

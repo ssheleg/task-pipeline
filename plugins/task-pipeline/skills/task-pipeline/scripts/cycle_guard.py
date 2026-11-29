@@ -282,7 +282,9 @@ def rule_problems(p):
                 bad("W-6", f"spec step {sid} needs budget.max_tokens and budget.word_cap (answer room check)")
             elif mt - rm < 2 * wc:
                 bad("W-6", f"spec step {sid} answer room {mt - rm} is under 2 tokens per word of word_cap {wc}")
-        for j in s.get("judges") or []:
+        if "judges" in s and not (isinstance(s["judges"], list) and all(isinstance(j, str) for j in s["judges"])):
+            bad("W-12", f"step {sid} judges is not a list of step ids")
+        for j in (s.get("judges") if isinstance(s.get("judges"), list) else []):
             if j not in by_id or by_id[j].get("role") != "judge":
                 bad("W-12", f"step {sid} names judge {j}, not a planned judge step")
         cf = s.get("cross_family_of")
@@ -322,6 +324,8 @@ def rule_problems(p):
                     bad("W-13", f"{where} command is not an argv list")
                 if not isinstance(g.get("expect_exit"), int) or isinstance(g.get("expect_exit"), bool):
                     bad("W-13", f"{where} lacks expect_exit")
+                if "timeout_s" in g and not (num(g["timeout_s"]) and g["timeout_s"] > 0):
+                    bad("W-13", f"{where} timeout_s is not a positive number")
             elif t == "final-verdict":
                 if stage != "L5":
                     bad("W-13", f"{where} is a final-verdict gate on {stage}; it belongs to L5 only")
@@ -578,12 +582,19 @@ def holds_slot(step):
 
 
 def token_requests(evs):
-    """Every token request: one per tokens `authorize`, and a tokens `call` nobody authorized counts too."""
-    auth = [e for e in evs if e.get("event") == "authorize" and e.get("route") == "tokens"]
-    keys = {(e.get("step"), e.get("actor")) for e in auth}
-    stray = [e for e in evs if e.get("event") == "call" and e.get("route") == "tokens"
-             and (e.get("step"), e.get("actor")) not in keys]
-    return auth + stray
+    """Every token request, one entry each: per step and actor, the larger of its tokens `authorize` events and its
+    tokens `call` events, so a call nobody authorized, or a second call under one authorize, still counts."""
+    groups = {}
+    for e in evs:
+        if e.get("route") != "tokens" or e.get("event") not in ("authorize", "call"):
+            continue
+        g = groups.setdefault((e.get("step"), e.get("actor")), {"authorize": [], "call": []})
+        g[e["event"]].append(e)
+    out = []
+    for g in groups.values():
+        rep_ev = (g["authorize"] or g["call"])[0]
+        out += [rep_ev] * max(len(g["authorize"]), len(g["call"]))
+    return out
 
 
 def usage(cy, evs, res):
@@ -979,19 +990,20 @@ def authorize_checks(cy, a, evs, res):
         if a.exception:
             excs = [e for e in excs if e["id"] == a.exception]
         roles_now = set(by_role) | {role}
-        normal_ok = (by_role.get(role, 0) == 0 and len(reqs) < cap
-                     and len(roles_now) <= budget.get("token_roles", 2))
+        if by_role.get(role, 0):
+            # One request per role, always: an exception never buys a retry (D-3, no paid retry).
+            raise Refused("W-3", f"role {role} already has {by_role[role]} request: a token role has one "
+                                 "request; a failed or cut answer falls back to its subscription route, never "
+                                 "a paid retry")
+        normal_ok = len(reqs) < cap and len(roles_now) <= budget.get("token_roles", 2)
         if not normal_ok:
+            # An exception lifts only the iteration's count for its role's one request (D-41, E-1).
             for e in excs:
                 spent = sum(1 for x in evs if x.get("event") == "authorize" and x.get("exception") == e["id"])
                 if spent < e["requests"]:
                     exception = e["id"]
                     break
             if exception is None:
-                if by_role.get(role, 0):
-                    raise Refused("W-3", f"role {role} already has {by_role[role]} request: a token role has one "
-                                         "request; a failed or cut answer falls back to its subscription route, never "
-                                         "a paid retry")
                 if len(reqs) >= cap:
                     raise Refused("W-3", f"the iteration already has {len(reqs)} token requests (cap {cap})")
                 raise Refused("W-3", f"role {role} would be token role {len(roles_now)}, above budget.token_roles "
@@ -1007,7 +1019,7 @@ def authorize_checks(cy, a, evs, res):
         tried = [e for e in mine if e.get("fallback_index") == fb_index]
         if fb_index is not None:
             attempts = (fbs[fb_index].get("budget") or {}).get("attempts", 1)
-    if len(tried) >= attempts and exception is None:
+    if len(tried) >= attempts:
         raise Refused("W-6", f"step {a.step} used {len(tried)} of {attempts} attempts")
     spent_step = sum(e.get("cost_usd", 0) for e in evs if e.get("event") == "call" and e.get("step") == a.step
                      and num(e.get("cost_usd")))
