@@ -8,7 +8,7 @@ python3 - <<'PY'
 import pathlib
 p = pathlib.Path('/tmp/ledger-own-copy/plugins/task-pipeline/skills/task-pipeline/scripts/ledger.py')
 s = p.read_text()
-needle = '        if who is None or not SESSION_RE.match(sid) or sid != who:\n            return 0\n'
+needle = '        if who is not None and sid != who:\n            return 0\n'
 assert s.count(needle) == 1, "PLANT NO-OP: the ownership branch moved, re-anchor this plant"
 p.write_text(s.replace(needle, '        if False:\n            return 0\n', 1))
 PY

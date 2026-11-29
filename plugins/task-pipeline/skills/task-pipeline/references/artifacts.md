@@ -108,7 +108,8 @@ and files a finished predecessor under `.task-pipeline/runs/<started>-<topic>.md
 (git-ignored with the rest of `.task-pipeline/`), its workflow state `memory.json`
 beside it; over an open run it refuses unless `--archive-open`. A successor session
 that resumes the run claims it with `ledger.py own`. `hooks/run-lifecycle.sh` writes
-only for the owning session and reads only the file's last run. The rule existed and
+only for the owning session (a ledger with no owner line, as before, attributed) and
+reads only the file's last run. The rule existed and
 was not followed: on 2026-11-29 a host's tracked ledger held three runs interleaved and
 55 hook lines from several sessions (cycle v2, lane L1; the plan is this repository's
 `docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md`).

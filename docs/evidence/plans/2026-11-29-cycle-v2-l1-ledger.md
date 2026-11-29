@@ -21,13 +21,21 @@ closure exit, kept); (c) a successor session resuming after a lost session (cove
 `ledger.py own` appends a new owner line, the last one wins); (d) a payload with no
 `session_id` (covered: nothing is written when the ledger has an owner, since the line
 could not be attributed); (e) a ledger with no owner line, every ledger written before
-this change (covered: the hook writes nothing; the ledger is claimed with `ledger.py own`).
+this change (covered: written as before, with the session id, or `session unknown`;
+the blind review of the first cut found that silence there blinds `checkup` to every
+abandoned run already in flight, a regression; `ledger.py own` makes it strict); (f)
+the template's own fenced example naming a session (covered: fenced lines own and close
+nothing); (g) payload text carrying ` - session X - ` (covered: neutralised).
 
 D2, how acceptance is spelled: `stage: 10 acceptance ... verdict pass` (kept);
 `- stage:` / `* stage:` / `+ stage:` / `1. stage:` list forms (covered); `✓` or `✔`
-in place of `verdict pass` (covered); `- [x] 10 acceptance` and `- [x] stage: 10
-acceptance` checkboxes (covered); an unticked `- [ ]` box, `verdict fail`, `✗` (stay
-open, tested); `acceptance: ... pass 10/10` with no verdict word or mark (stays open:
+right after the name in place of `verdict pass` (covered); `- [x] 10 acceptance`, `- [x]
+stage: 10 acceptance`, `- [x] Stage 10 acceptance` checkboxes and `**emphasis**`
+(covered); an unticked `- [ ]` box, `verdict fail`, a `✗` anywhere (stay open, tested);
+false closes the review found (a mark later in prose, `verdict pass` after `next:`,
+`spec acceptance criteria`, `preacceptance review`, `- [x] acceptance criteria`):
+the name must end with a word starting `accept` and the verdict must be a field or a
+mark right after the name (stay open, tested); `acceptance: ... pass 10/10` with no verdict word or mark (stays open:
 the word `pass` inside prose is not a verdict, and guessing it would close runs that
 are not closed).
 
@@ -65,11 +73,13 @@ an old reader still parses the new line.
 end (the whole file when there is none). Ownership and closure are read from it only.
 
 **The hook writes a line only when** the event is one of its three, the current run
-is not closed, the current run has an owner, and the payload's `session_id` is that
-owner. Every other case exits 0 silently, as before.
+is not closed, and either the current run's owner is the payload's `session_id` or the
+run has no owner line (then as before, attributed). Every other case exits 0 silently.
 
-**Closed** means a stage line (after any list marker or checkbox) whose name contains
-`accept` and that carries `verdict pass`, `✓` or `✔`, or a ticked checkbox.
+**Closed** means a stage row (`stage:` after a list marker, or a checkbox with an
+optional `stage` word, emphasis ignored) whose name ends with a word starting `accept`,
+with a ticked box, a `✓`/`✔` right after the name, or a `verdict pass` field, and no
+`✗` or `verdict fail|skip` on the line. Fenced code blocks are not read.
 
 **`scripts/ledger.py`**, stdlib only, the one parser the hook calls:
 

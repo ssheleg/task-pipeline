@@ -113,11 +113,17 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   once wrote every session's events in a folder into one shared ledger with no session
   id (cycle v2, 2026-11-29: 55 lines in one host's ledger, two same-second pairs nobody
   could attribute). Now the payload's `session_id` must be the run's last `owner:`
-  line; an unowned ledger takes nothing. **Acceptance** is read in the spellings hosts
-  write: `stage: 10 acceptance ... verdict pass`, the list form `- stage: 10 acceptance
-  ✓`, a ticked `- [x] 10 acceptance`. An unticked box, `verdict fail`, `✗`, or the word
-  `pass` in prose leave the run open. Both are read from the **current run**: the
-  file's last `Run:` header on. The parser is `scripts/ledger.py`, which the hook calls.
+  line. A ledger with **no** owner line (seeded before ownership existed, its run
+  perhaps in flight) is written as before, now attributed: silence there would blind
+  `checkup` to abandoned runs already under way. **Acceptance** is read in the
+  spellings hosts write: `stage: 10 acceptance ... verdict pass`, the list form `-
+  stage: 10 acceptance ✓`, a ticked `- [x] 10 acceptance`, with markdown emphasis
+  ignored; the stage name must end with a word starting `accept`, and a mark counts
+  only right after the name. An unticked box, `verdict fail`, a `✗` anywhere on the
+  line, or the word `pass` in prose leave the run open. Both are read from the
+  **current run** (the file's last `Run:` header on) and outside fenced code blocks,
+  so this template's own examples own and close nothing. The parser is
+  `scripts/ledger.py`, which the hook calls.
 - **`owner:`**: which session owns the run. Written by `scripts/ledger.py start` when
   the run is seeded, and by `ledger.py own` when a successor session takes it over after
   a lost or ended session; the last one wins. The id is the one the host gives the

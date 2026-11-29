@@ -50,7 +50,8 @@
 #
 #     event: <kind> - <detail> - session <session-id> - <ISO-8601>
 #
-# An unowned ledger takes nothing. Ownership, closure (`stage:` with `verdict pass`,
+# A ledger with no owner line (seeded before ownership existed) is written as
+# before, attributed, so `checkup` still sees its abandoned runs. Ownership, closure (`stage:` with `verdict pass`,
 # the list form `- stage: 10 acceptance ✓`, a ticked `- [x] 10 acceptance`) and the
 # current run (the file's last `Run:` header on) are parsed in one place,
 # `scripts/ledger.py`, which this hook calls; the parser and the tool that seeds the
@@ -69,6 +70,8 @@ ledger="$project/.task-pipeline/run.md"
 here=${BASH_SOURCE[0]}
 case "$here" in */*) here=${here%/*} ;; *) here=. ;; esac
 script="$here/../skills/task-pipeline/scripts/ledger.py"
+# Reached through a symlink, `$here` is the link's directory: try the plugin root.
+[ -f "$script" ] || script="${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/task-pipeline/scripts/ledger.py"
 [ -f "$script" ] || exit 0
 python3 "$script" hook --ledger "$ledger" 2>/dev/null || true
 exit 0

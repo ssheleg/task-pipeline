@@ -427,8 +427,10 @@ later session end of theirs as abandoned (cycle v2, 2026-11-29).
 **It writes only for the session that owns the run.** The payload's `session_id`
 must be the ledger's last `owner: session <id>` line (`scripts/ledger.py start` writes
 it at stage 0, `ledger.py own` when a successor takes the run over), and the line
-carries it. An unowned ledger takes nothing: before this, every session in a folder
-wrote into the one ledger there, and a host's held 55 lines nobody could attribute.
+carries it. Before this, every session in a folder wrote into the one ledger there,
+and a host's held 55 lines nobody could attribute. A ledger with no owner line is
+written as before, attributed, so its abandoned runs stay visible to `checkup`;
+`ledger.py own` makes it strict.
 Ownership, closure and the current run (the file's last `Run:` header on) are parsed
 by `scripts/ledger.py` alone, which the hook calls.
 

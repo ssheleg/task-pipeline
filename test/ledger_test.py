@@ -108,13 +108,30 @@ def d1_another_session_writes_nothing():
                                 f"{added(OWNED + OPEN, out)!r}")
 
 
-def d1_unowned_ledger_takes_nothing():
-    """Every ledger written before ownership existed: no session owns it, so no
-    session's events are its events. It is claimed with `ledger.py own`."""
+def d1_an_unowned_ledger_is_written_as_before_attributed():
+    """Every ledger seeded before ownership existed has no owner line, and its run may
+    be in flight. Silence there blinds `checkup` to every abandoned run already under
+    way (the blind review of this change), so it is written as before, attributed."""
     text = HEAD + "\n## Log\n\n" + OPEN
     for payload in (SUB, END, COMPACT):
         d = project(text)
-        ok(hook(d, payload) == text, "an unowned ledger was appended to")
+        line = added(text, hook(d, payload))
+        ok(line.startswith("event: ") and ("- session %s - " % ME) in line,
+           f"an unowned ledger's {payload['hook_event_name']} was not recorded with its session: {line!r}")
+    d = project(text)
+    line = added(text, hook(d, {k: v for k, v in END.items() if k != "session_id"}))
+    ok("- session unknown - " in line, f"an unattributed end on an unowned ledger: {line!r}")
+
+
+def d1_the_template_s_example_owns_nothing():
+    """The template's `## Log` example names a session inside a fence; a host that seeds
+    by copying the template must not hand its run to that example id."""
+    tpl = (ROOT / "plugins" / "task-pipeline" / "skills" / "task-pipeline" / "templates" / "run.md").read_text(encoding="utf-8")
+    ok("owner: session" in tpl, "the template shows no owner line")
+    d = project(tpl)
+    ok(("session %s" % ME) in added(tpl, hook(d, SUB)), "the template's example id owned a copied ledger")
+    r = tool(d, "check")
+    ok("owner: none" in r.stdout and "runs: 1" in r.stdout, f"check on a copied template: {r.stdout!r}")
 
 
 def d1_payload_without_session_writes_nothing():
@@ -129,6 +146,12 @@ def d1_the_last_owner_line_wins():
     ok(hook(d, SUB) == text, "the session that handed the run over still wrote to it")
     out = hook(d, dict(SUB, session_id=OTHER))
     ok(("session %s" % OTHER) in added(text, out), "the successor's event was not recorded")
+
+
+def d1_payload_text_cannot_forge_the_session_field():
+    d = project(OWNED + OPEN)
+    line = added(OWNED + OPEN, hook(d, dict(SUB, agent_type="a - session evil")))
+    ok(re.findall(r"\bsession (\S+)", line) == [ME], f"payload text forged a session field: {line!r}")
 
 
 def d1_payload_text_cannot_break_the_grammar():
@@ -165,6 +188,11 @@ CLOSED_SPELLINGS = (
     "1. stage: 10 acceptance - verdict pass",
     "- [x] 10 acceptance: the lead merged the PR",
     "- [X] stage: 10 acceptance",
+    "- [x] **10 acceptance**",
+    "- **stage: 10 acceptance** \u2713",
+    "- [x] Stage 10 acceptance",
+    "stage: 7 final acceptance \u2014 gate auto \u2014 verdict pass \u2014 2026-11-29T12:00Z",
+    "Stage: 10 Acceptance \u2014 gate auto \u2014 verdict pass",
 )
 OPEN_SPELLINGS = (
     "- [ ] 10 acceptance: the lead reads the PR and merges",
@@ -173,6 +201,15 @@ OPEN_SPELLINGS = (
     "- stage: 10 acceptance: checker pass 2 pass 10/10",
     "- stage: 9 docs \u2713",
     "acceptance \u2713 written in prose, not a stage line",
+    "- stage: 10 acceptance \u2014 pending (needs \u2713 from operator)",
+    "- stage: 10 acceptance \u2014 \u2717 blocked; previous attempt \u2713",
+    "- [x] 10 acceptance \u2717",
+    "stage: 10 acceptance \u2014 gate manual \u2014 verdict pending \u2014 next: verdict pass expected",
+    "- stage: 3 spec acceptance criteria \u2713",
+    "- [x] 3 acceptance criteria",
+    "- stage: 9 preacceptance review \u2713",
+    "- [x] acceptance criteria written",
+    "stage: 10 acceptance \u2014 gate manual \u2014 verdict fail \u2014 then verdict pass",
 )
 
 
@@ -209,7 +246,9 @@ def d3_start_seeds_an_owned_ledger():
     r = tool(d, "start", "--topic", "first-run", session=ME)
     ok(r.returncode == 0, f"start on an empty project: exit {r.returncode} {r.stderr!r}")
     text = ledger(d)
-    ok(re.search(r"^Run: `first-run` \u00b7 started \d{4}-\d\d-\d\d", text, re.M), text[:300])
+    # `stage_checkpoint.py` reads the start date between backticks (its STARTED pattern):
+    # without them two runs of one topic on two days share one run key.
+    ok(re.search(r"^Run: `first-run` \u00b7 started `\d{4}-\d\d-\d\d`", text, re.M), text[:300])
     ok(re.search(r"^owner: session %s - %s$" % (ME, STAMP), text, re.M), "no owner line seeded")
     ok("\u2014" not in text.split("## Log", 1)[-1], "the seeded log carries an em dash")
     out = hook(d, SUB)
@@ -327,7 +366,8 @@ def d3_this_repository_ignores_the_archive():
 
 def main():
     for case in (d1_owner_writes_with_its_session_id, d1_another_session_writes_nothing,
-                 d1_unowned_ledger_takes_nothing, d1_payload_without_session_writes_nothing,
+                 d1_an_unowned_ledger_is_written_as_before_attributed, d1_the_template_s_example_owns_nothing,
+                 d1_payload_without_session_writes_nothing, d1_payload_text_cannot_forge_the_session_field,
                  d1_the_last_owner_line_wins, d1_payload_text_cannot_break_the_grammar,
                  d1_session_id_is_sanitised, d1_no_ledger_no_file,
                  d2_every_closed_spelling_closes, d2_open_spellings_stay_open,

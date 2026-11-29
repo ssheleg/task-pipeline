@@ -16,18 +16,24 @@ plan, with the shapes each defect can take and which are covered, are
   carries `owner: session <id>`, and the hook writes only when the payload's
   `session_id` is the last owner; the line is
   `event: <kind> - <detail> - session <id> - <ISO-8601>` (readers still take the first
-  word and the last field). An unowned ledger, every one written before this release,
-  takes nothing until a session claims it.
+  word and the last field). A ledger with no owner line, every one written before this
+  release, is written as before and now attributed: the blind review of the first cut
+  found that silencing it blinds `checkup` to abandoned runs already in flight.
+  `ledger.py own` makes such a run strict.
 - **Acceptance is read in the spellings hosts write.** The closure test read only lines
   starting `stage:` with `verdict pass`, so the host's `- stage: 10 acceptance ✓` was
   never closed and every later session end filed the run as abandoned. It now reads the
-  list form, a check mark and a ticked `- [x] 10 acceptance`, and only from the file's
-  last run; an unticked box, `verdict fail`, `✗` and the word `pass` in prose stay open.
+  list form, a check mark right after the stage name, a ticked `- [x] 10 acceptance` and
+  markdown emphasis, only from the file's last run and never inside a fenced example;
+  the name must end with a word starting `accept`. An unticked box, `verdict fail`, a `✗`
+  anywhere on the line and the word `pass` in prose stay open (the review's seven false
+  closes are cases now).
 - **One ledger per run.** **`scripts/ledger.py`** (new, stdlib only) is the one parser
   the hook calls, and the tool a run uses: `start --topic` files a finished ledger under
   `.task-pipeline/runs/<started>-<topic>.md` with its workflow state (`memory.json`,
   which `stage_checkpoint.py` binds to one run and refuses the next with) and seeds the
-  new run with its owner, refusing an open run unless `--archive-open` and a ledger git
+  new run with its owner (`started` between backticks, the date `stage_checkpoint.py`
+  keys a run on), refusing an open run unless `--archive-open` and a ledger git
   tracks (exit 3) unless `--allow-tracked`; `own` lets a successor session claim a run;
   `check` fails over several runs in one file or a tracked ledger and prints the
   migration note. The note, for a host that committed `run.md` (the host analysed did):
@@ -39,8 +45,8 @@ plan, with the shapes each defect can take and which are covered, are
   `references/artifacts.md` (one file per run, the migration note),
   `references/exposure.md` (checkup reads the archive too), `references/continuity.md`
   (a resuming session claims the run), `SKILL.md` (stage 0 seeds with `ledger.py start`).
-- **Tests.** `test/ledger_test.py` (new, in `npm test`): 128 cases over the owner rules,
-  thirteen spellings of acceptance, the four verbs and the hook end to end, seen failing
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 184 cases over the owner rules,
+  twenty-seven spellings of acceptance, the four verbs and the hook end to end, seen failing
   on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
   fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
   `562` (another session's events written into the run) and `563` (a run closed in the

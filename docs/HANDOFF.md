@@ -1,3 +1,27 @@
+## v1.119.0 candidate: one run ledger per run, owned by one session (cycle v2 lane L1, #cycle-v2, 2026-11-29)
+
+- **Objective.** The three ledger defects of cycle v2's analysis A (fabric-workspace branch `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/analysis/a-task-pipeline-engine.md` section 3, items 1 to 3): the lifecycle hook
+  wrote every session's events into one shared ledger with no session id; its closure test missed the list form
+  `- stage: 10 acceptance ✓`; several runs piled up in one tracked file.
+- **Done.** `scripts/ledger.py` (new: `start`, `own`, `check`, `hook`); `hooks/run-lifecycle.sh` delegates to it;
+  the `owner:` line and `event: ... - session <id> - <ISO>`; doctrine in `templates/run.md`, `references/progress.md`,
+  `artifacts.md` (with the migration note), `exposure.md`, `continuity.md`, `SKILL.md`. Tests: `test/ledger_test.py`
+  (new, in `npm test`), owned fixtures in `test/release_gate_test.py`, negatives 005 (re-anchored), 562, 563. Spec and
+  plan: [the lane's plan](evidence/plans/2026-11-29-cycle-v2-l1-ledger.md).
+- **Decisions.** An unowned ledger takes no hook line (the defect was writing for sessions that do not own the run;
+  claim an old ledger with `ledger.py own`). The word `pass` in prose is not a verdict. `start` refuses a tracked
+  ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
+  gates keep the canonical grammar (B-213). Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
+  (`git ls-remote --tags origin` showed v1.114.0 last; the train holds the four below).
+- **Checks run.** See the PR body for the exact commands and exits on the final commit.
+- **Open.** Merge and release belong to the release train session (tp-train-115-118): when the train lands on `main`,
+  rebase this branch on it, resolve `templates/run.md` (the train adds a `spec:` header line and bumps the reference
+  count to 62) and the version surfaces, re-run `npm test` and `npm run test:hooks`. The branch is pushed, so
+  "rebase" is done without a force-push: merge `origin/main` into it, or rebase onto a new branch name and move the PR. fabric-workspace still tracks its
+  `.task-pipeline/run.md`; the migration note is in `references/artifacts.md` (a finding for that project).
+- **Next task.** Rebase on the train once `release/train-115-118` merges, then hand the PR to the train for v1.119.0.
+
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 
 - **Objective.** Land the project brain report of 2026-11-21 (owner's order 481968d0, board request 0b6bfd75) in

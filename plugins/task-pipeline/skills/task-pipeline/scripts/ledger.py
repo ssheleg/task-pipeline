@@ -44,9 +44,13 @@ import sys
 # could carry a forged line into the ledger, so it owns nothing and is never written.
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 OWNER_RE = re.compile(r"^owner:\s*session\s+(\S+)")
-RUN_HEADER_RE = re.compile(r"^Run:\s")
+RUN_HEADER_RE = re.compile(r"^\s*Run:\s")
 # What may sit before a stage line: a list marker, then an optional checkbox.
 PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*(?:\[([ xX])\])?\s*")
+# A stage's id and name end at the first separator, mark, bracket or field keyword.
+NAME_END_RE = re.compile(r"\s[—-]\s|:|✓|✔|✗|\(|\[|\s(?:gate|verdict)\b")
+# The first `verdict <word>` that opens a field (` — verdict pass`), never one in prose.
+VERDICT_RE = re.compile(r"(?:^|\s[—-])\s*verdict\s+(\w+)")
 # `stage_checkpoint.py` keeps the run's workflow state beside the ledger under this name.
 STATE_NAME = "memory.json"
 EVENTS = {"PreCompact": "compact", "SessionEnd": "session-end", "SubagentStop": "subagent"}
@@ -75,13 +79,30 @@ def default_ledger():
 
 
 def clean(text, limit=90):
-    """One line, no separator that would break the ledger's own grammar."""
+    """One line, no separator that would break the ledger's own grammar, and no
+    `session <id>` field of its own: payload text must not forge the one the hook writes."""
     s = re.sub(r"\s+", " ", str(text or "")).replace("—", "-").strip()
+    s = re.sub(r"(?i)\bsession\s+", "session:", s)
     return s[:limit]
 
 
+def unfenced(lines):
+    """The lines outside fenced code blocks. A fence holds examples (the template's own
+    `## Log` example names a session and a stage), never the run's own lines."""
+    out, fenced = [], False
+    for line in lines:
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced:
+            out.append(line)
+    return out
+
+
 def current_run(lines):
-    """The lines of the run the file ends with: from its last `Run:` header on."""
+    """The lines of the run the file ends with: from its last `Run:` header on, outside
+    fenced examples."""
+    lines = unfenced(lines)
     start = 0
     for i, line in enumerate(lines):
         if RUN_HEADER_RE.match(line):
@@ -90,7 +111,7 @@ def current_run(lines):
 
 
 def run_count(lines):
-    return sum(1 for line in lines if RUN_HEADER_RE.match(line))
+    return sum(1 for line in unfenced(lines) if RUN_HEADER_RE.match(line))
 
 
 def owner(lines):
@@ -106,32 +127,39 @@ def owner(lines):
 def is_closed(lines):
     """True when the current run recorded acceptance as passed.
 
-    A stage line, after any list marker or checkbox, whose name contains `accept`, and
-    which carries `verdict pass`, a check mark, or a ticked box. The word `pass` inside
+    The line is a stage row: `stage:` (any case, after a list marker), or a checkbox
+    with an optional `stage` word (`- [x] 10 acceptance`, `- [x] Stage 10 acceptance`);
+    markdown emphasis is ignored. Its name, the words up to the first separator or
+    mark, ENDS with a word starting `accept` (`10 acceptance`, `7 final acceptance`;
+    never `3 spec acceptance criteria` or `9 preacceptance review`). Passed is a ticked
+    box, a check mark right after the name, or a `verdict pass` field; a `✗` or a
+    `verdict fail|skip` anywhere on the line wins over all three. The word `pass` in
     prose is not a verdict: guessing it would close runs nobody closed.
     """
     for raw in current_run(lines):
-        m = PREFIX_RE.match(raw)
+        line = raw.replace("**", "").replace("__", "")
+        m = PREFIX_RE.match(line)
         box = m.group(1)
-        rest = raw[m.end():]
-        if rest.startswith("stage:"):
-            rest = rest[len("stage:"):]
-            name_re = r"accept"
-        elif box is not None:
-            # A checkbox with no `stage:` word counts only as a stage row: a stage id,
-            # then its name (`- [x] 10 acceptance`), never `- [x] acceptance criteria`.
-            name_re = r"^\s*\d+\w*\s+accept"
-        else:
+        rest = line[m.end():]
+        word = re.match(r"(?i)stage\s*:" if box is None else r"(?i)stage\b\s*:?", rest)
+        if word:
+            rest = rest[word.end():]
+        elif box is None:
             continue
-        # The stage id and name, up to the first separator or verdict mark.
-        head = re.split(r"\s[—-]\s|:|✓|✔|✗", rest, maxsplit=1)[0]
-        if not re.search(name_re, head, re.I):
+        end = NAME_END_RE.search(rest)
+        name, tail = (rest[:end.start()], rest[end.start():]) if end else (rest, "")
+        words = name.split()
+        if len(words) < 2 or not re.match(r"^\d+\w*$", words[0]) \
+                or not re.match(r"(?i)^accept", words[-1]):
+            continue
+        verdict = VERDICT_RE.search(tail)
+        if "✗" in tail or (verdict and verdict.group(1).lower() in ("fail", "skip")):
             continue
         if box in ("x", "X"):
             return True
         if box == " ":
             continue
-        if re.search(r"verdict\s+pass\b", rest) or re.search(r"[✓✔]", rest):
+        if re.match(r"^\s*[—:-]?\s*[✓✔]", tail) or (verdict and verdict.group(1).lower() == "pass"):
             return True
     return False
 
@@ -221,6 +249,8 @@ def cmd_start(args):
         state = os.path.join(os.path.dirname(path), STATE_NAME)
         if os.path.isfile(state) and not os.path.islink(state):
             moved = target[:-len(".md")] + "." + STATE_NAME
+            if os.path.exists(moved):
+                raise SystemExit("ledger.py: %s exists; the run's state was not moved" % moved)
             os.rename(state, moved)
             print("archived: %s (the run's workflow state)" % os.path.relpath(moved))
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -228,7 +258,7 @@ def cmd_start(args):
     seed = ("# Run ledger: %s\n\n"
             "> One file per run (task-pipeline `templates/run.md`): seeded by `ledger.py start`,\n"
             "> appended by every stage, never rewritten. Line shapes: the template's *Lines*.\n\n"
-            "Run: `%s` · started %s · module map: none\n"
+            "Run: `%s` · started `%s` · module map: none\n"
             "owner: session %s - %s\n\n"
             "## Log\n\n") % (topic, topic, today, sid, now())
     with open(path, "x", encoding="utf-8") as fh:
@@ -294,12 +324,19 @@ def cmd_hook(args):
         # finding a6a2f281, 2026-11-11).
         if is_closed(lines):
             return 0
-        # Only the session that owns the run writes to it (cycle v2, defect 1). An
-        # unowned ledger, or a payload with no usable session id, takes nothing.
+        # Only the session that owns the run writes to it (cycle v2, defect 1); a payload
+        # with no usable session id cannot be that session.
         sid = str(data.get("session_id") or "")
+        if not SESSION_RE.match(sid):
+            sid = None
         who = owner(lines)
-        if who is None or not SESSION_RE.match(sid) or sid != who:
+        if who is not None and sid != who:
             return 0
+        # No owner line: a ledger seeded before ownership existed, with its run perhaps
+        # still in flight. Going silent there would blind `checkup` to every abandoned
+        # run already under way (the review of this change, 2026-11-29), so the line is
+        # written as before, now attributed. `ledger.py own` makes the run strict.
+        sid = sid or "unknown"
         if kind == "compact":
             detail = clean(data.get("trigger") or "unknown")
         elif kind == "session-end":
