@@ -84,20 +84,20 @@
       "budget_usd": 0
     },
     {
-      "id": "retro",
-      "role": "analysis",
-      "route": "subscription",
-      "model": "main",
-      "fallbacks": [],
-      "budget_usd": 0
-    },
-    {
       "id": "verdict",
       "role": "verdict",
       "route": "tokens",
       "model": "strongest",
       "fallbacks": [],
       "budget_usd": 6.0
+    },
+    {
+      "id": "retro",
+      "role": "analysis",
+      "route": "subscription",
+      "model": "main",
+      "fallbacks": [],
+      "budget_usd": 0
     }
   ]
 }

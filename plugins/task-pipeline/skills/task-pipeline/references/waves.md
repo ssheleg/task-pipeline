@@ -62,8 +62,8 @@ by default: the standing authorization recorded in the brief closes them
 and the run continues; where the project made them `manual`, the operator is asked once,
 the go names the gates it closes, and silence closes none.
 
-A cycle's route plan is part of that message, `scripts/cycle_guard.py plan-check`
-among the printed criteria ([`cycle-guard.md`](cycle-guard.md)).
+A cycle's route plan, written at intake, is re-cut there, `scripts/cycle_guard.py
+plan-check` among the printed criteria ([`cycle-guard.md`](cycle-guard.md)).
 
 ## Wave 0 — the survey and the inventory
 

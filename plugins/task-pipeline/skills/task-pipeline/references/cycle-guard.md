@@ -41,7 +41,7 @@ problem; the verbs and their flags are in the script's `--help`.
 | `token_agent_ended` | a session that claimed a token grant asks for anything else |
 | `grant_unknown`, `grant_step_mismatch`, `grant_missing` | a grant never issued, used for another step, or absent on a token call |
 | `cost_unknown` | a token call recorded without its cost |
-| `plan_invalid` | the plan is broken (exit 2) |
+| `plan_invalid`, `usage` | a broken or absent plan or state file; no `--session`, or a tokens `check-step` without `--usd` (exit 2) |
 
 A token call with no headroom left is refused even at `--usd 0`: an unknown price is
 not free. A refused `record` is still journaled, because the money is spent; an
@@ -52,8 +52,7 @@ unknown cost counts as the step's whole budget, never as zero.
 `check-step` on a token call issues a grant bound to the step, route and model; asking
 again before the claim returns the same one. The token agent claims it once with its
 session, makes its one call and `record`s it. The session is then spent: any later
-step from it is `token_agent_ended`, so the next step starts in a new session on its
-planned route. A retry is a new plan step (`spec-retry`), committed before it runs.
+step from it is `token_agent_ended`, so the next step starts in a new session. A retry is a new plan step (`spec-retry`), committed before it runs.
 
 Beside the plan: `journal.jsonl` (one `cycle-journal/1` line per decision: `at`,
 `step`, `agent`, `session`, `machine`, `route`, `model`, `account` as a label,
@@ -62,7 +61,7 @@ Beside the plan: `journal.jsonl` (one `cycle-journal/1` line per decision: `at`,
 cycle's; the token caller still books the estate's spend ledger
 ([`model-tiering.md`](model-tiering.md)).
 
-Every refusal appends an alarm record and runs the host's command with it as JSON on
+Every refusal, an absent plan's included, appends an alarm record and runs the host's command with it as JSON on
 stdin: `$TASK_PIPELINE_CYCLE_ALARM` (split like a shell, never run through one), else
 the plan's `alarm_command`; with neither, the CEO line is printed on stderr. Where
 Fabric is reachable the host's command posts that line for the CEO; this skill ships no
@@ -70,9 +69,13 @@ Fabric client. A failed or slow (30 s) hook is recorded; the refusal stands.
 
 ## Where it sits in a cycle
 
-Step 5 of the iteration (the waves planning gate) writes the plan and passes
-`plan-check`. Before each step, `check-step`; a refusal stops that step and is never
-retried on another route. The two token steps claim, call, record and end. The
+The plan is written and passes `plan-check` at step 1 (intake or survey), before any
+spec work, and is re-cut at the planning gate as a recorded revision. Before each step, `check-step`; a refusal stops that step and is never
+retried on another route. The two token steps claim, call, record and end. Inside a cycle
+the council's panel and a spec's validators are subscription steps (a subscription
+panelist is imported, [`consilium.md`](consilium.md)); a judge rerun is a new step.
+`consilium.py`, `meanings.py` and `spec_protocol.py` do not call the guard yet: the
+host's cycle runner calls `check-step`, `claim` and `record` around them. The
 hand-back reads `status`; each alarm is a retrospective divergence.
 
 ## Rationalizations
@@ -82,4 +85,4 @@ hand-back reads `status`; each alarm is a retrospective divergence.
 | "The subscription is out; one judge on tokens is cheaper than waiting." | It is a third token call. The judge switches account or waits as a registered wait. |
 | "The spec agent has the context; let it write the plan too." | That is the token agent taking the next task: `token_agent_ended`. |
 | "I will record the cost later." | `cost_unknown`, counted as the whole step budget, and alarmed. |
-| "The budget was a guess; a little over is fine." | Change the plan in a commit before the step; over the line at run time is a refusal. |
+| "The budget was a guess; a little over is fine." | Change the plan before the step; at run time it is a refusal. |

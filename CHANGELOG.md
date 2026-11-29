@@ -14,16 +14,24 @@ the rule forbids was found afterwards, in a report, not stopped at the call.
   `role: verdict`). `check-step` refuses with exit 3 and a typed reason a step the plan does not name
   (`route_not_planned`), tokens for any other role (`tokens_role_forbidden`), a route or model that is neither the
   step's own nor a listed fallback (`fallback_not_allowed`), a call over its step's budget (`step_budget_exceeded`) or
-  the cycle's total (`cycle_budget_exceeded`). A tokens call gets a single-use grant: `claim` takes it once
-  (`grant_spent` on a second claim), and the claiming session is spent with it (`token_agent_ended` on any later step).
+  the cycle's total (`cycle_budget_exceeded`). `--session` is required on every writing verb and `--usd` on a tokens
+  `check-step`; a NaN or infinite amount is a usage error. A tokens call gets a single-use grant and a step holds one
+  live grant (granting its fallback voids the earlier one): `claim` takes it once (`grant_spent` on a second claim),
+  and the claiming session is spent with it (`token_agent_ended` on any later step or record).
   `record` journals the real cost and re-checks both budgets; a refused record is still written, because the money is
-  spent; an unknown cost counts as the step's whole budget. Every decision is a `cycle-journal/1` line (at, step, agent,
+  spent, the record of an unplanned step included; an unknown or non-numeric cost counts as the step's whole budget.
+  A journal or grants file that is not the shape it should be stops the cycle (exit 2) instead of being read as zero. Every decision is a `cycle-journal/1` line (at, step, agent,
   session, machine, route, model, account, cost, generation id); every refusal appends an alarm record and runs the
-  host's command (`$TASK_PIPELINE_CYCLE_ALARM`, else the plan's `alarm_command`), the default prints the CEO line.
+  host's command (`$TASK_PIPELINE_CYCLE_ALARM`, else the plan's `alarm_command`), the default prints the CEO line; an
+  absent plan and a usage error are alarmed too. `plan-check` and `status` only read.
 - **`references/cycle-guard.md`** (new): the plan format, the verbs, the refusals, the grants, the journal, the alarm,
-  where the guard sits in a cycle, and its rationalizations. Pointers from `SKILL.md`, `iteration.md` (step 5 writes the
-  plan), `waves.md` (the planning gate prints `plan-check`), `model-tiering.md`, the doctrine map and the portability
-  manifest. `assets/cycle-route.example.json` is the plan to copy.
+  where the guard sits in a cycle, and its rationalizations. Reached from `SKILL.md` through `iteration.md` (step 1 writes the
+  plan at intake, before any spec work), `waves.md` (the planning gate re-cuts it), `model-tiering.md`, `consilium.md`
+  and `spec-protocol.md` (inside a cycle the council's panel and a spec's validators run on the subscription), the
+  doctrine map and the portability manifest. `assets/cycle-route.example.json` is the plan to copy.
+- To hold the prompt-lint word ratchet, the lessons index mechanics (the project key, counting, shallow clones, memory
+  ids, messages, exit codes, the index path's full rule) move verbatim from `iteration.md` to a comment block at the end
+  of `scripts/lessons.py`, so no line number cited elsewhere moves; `iteration.md` keeps a pointer.
 - **`test/cycle_guard_test.py`** (new, in `npm test`): one case or more per rule (route not planned, tokens for a
   non-spec step, fallback not allowed, step budget, cycle budget, single-use grant, the token session ending, the
   journal line, the alarm on a refusal through the default print, the env command and the plan command, a failing hook).

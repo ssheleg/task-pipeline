@@ -75,7 +75,7 @@ act. **Step 11 runs stage 8's verification trio** on what was released. Steps 12
 with stage 10. No gate in [`stages.md`](stages.md) is skipped. The cycle changes when each
 stage runs, and over what.
 
-A cycle with a route plan passes every step through `scripts/cycle_guard.py`: step 5
+A cycle with a route plan passes every step through `scripts/cycle_guard.py`: step 1
 writes the plan, a refusal stops the step ([`cycle-guard.md`](cycle-guard.md)).
 
 **Before each cycle, check for parallel work on the same nodes.** In every target repository,
@@ -342,13 +342,8 @@ aside) live at the end of `scripts/lessons.py`, *The index's mechanics*.
 
 Unknown is never measured zero, and never measured gone.
 Two projects holding one class key make
-one lesson seen twice, status `candidate`. The index path is a parameter — `--index`, then
-`$TASK_PIPELINE_LESSONS`, then `~/.sshlg-skills/lessons/index.jsonl` **when
-`~/.sshlg-skills` already exists** — the family's machine-state directory, where `lessons/`
-is task-pipeline's by the family's own record — sshlg-skills board row B-181 and `docs/working-rules/state-json.md` → *Other members' files under `~/.sshlg-skills/`* (ssheleg/sshlg-skills#209, merged) — and otherwise
-`~/.task-pipeline/lessons/index.jsonl`, so a standalone install never creates the family's
-directory. When `~/.sshlg-skills` appears later, the first run moves the standalone index
-there once and says so. Nothing in this skill writes anywhere else under either.
+one lesson seen twice, status `candidate`. The index path: `--index`, `$TASK_PIPELINE_LESSONS`, then the family's or the standalone
+default (the rule, at the end of `scripts/lessons.py`).
 
 **Layer 2 — where the session lists a shared store.** An Observatory (the public engine,
 [passioncode-ai/project-observatory-dashboard](https://github.com/passioncode-ai/project-observatory-dashboard)),

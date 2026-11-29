@@ -123,8 +123,7 @@ narrative to the archive, verbatim and hash-proved.
    (`references/decomposition.md`) and stages 3→10 run per module
    (`references/stages.md` → *The program loop*). The whole board?
    `/task-pipeline waves` (`references/waves.md`). Releases:
-   `references/iteration.md`. A cycle with a route plan passes every step through
-   `scripts/cycle_guard.py` (`references/cycle-guard.md`); findings are triaged when found, and the iteration stops
+   `references/iteration.md`; findings are triaged when found, and the iteration stops
    at its finish line: exit checks green on the artefact and one round with no new
    blocking finding (two for an R3 or flagship node), or the budget spent; a host's
    stated finish line wins (`references/finish-line.md`).
@@ -157,7 +156,6 @@ one section at a time; never preload all details). The rest loads on its trigger
 | `references/continuity.md` | `run.loop` is armed, a context-budget signal arrives, or a run resumes |
 | `references/model-tiering.md` | the operator overrides the model, or a stage map differs |
 | `references/gates.md` | you write or change a check, a gate's verdict is disputed, or a judgment gate runs |
-| `references/cycle-guard.md` | a cycle runs with a route plan |
 
 ## Stages (gates and routes in `references/stages.md`)
 

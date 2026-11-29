@@ -1,3 +1,29 @@
+## v1.119.0 candidate: the cycle guard (2026-11-29, #cycle-v2, lane L2)
+
+- **Objective.** The owner's words of 2026-11-29 (cycle v2, owner-words section 7, fabric-workspace branch
+  `cycle-v2/spec-20261129`, `docs/plans/2026-11-29-cycle-v2/input/owner-words.md`): a cycle watcher whose rules are
+  refusals in code, each with a test: every step's route planned (tokens only for the spec and the final verdict), a
+  token agent ends after its step, fallbacks only as planned, step and cycle budgets, a journal of every call, an alarm
+  to the CEO on any deviation.
+- **Done.** `scripts/cycle_guard.py` (new), `references/cycle-guard.md` (new), `assets/cycle-route.example.json` (new),
+  `test/cycle_guard_test.py` (new, in `npm test` and `test:all`); reached from `SKILL.md` through `iteration.md` (step 1
+  writes the plan) and `waves.md` (the planning gate re-cuts it), with notes in `model-tiering.md`, `consilium.md`,
+  `spec-protocol.md`, the doctrine map and the portability manifest. SKILL.md itself carries no new line: it sits 9
+  bytes under its headroom bound (`test/audit_regressions/diet_proportional.py`). The lessons index mechanics moved
+  verbatim from `iteration.md` to a comment block at the end of `scripts/lessons.py` to hold the prompt-lint word
+  ratchet; appending keeps every cited line number of `lessons.py` in place.
+- **Decisions.** A token fallback is legal only on a spec or verdict step (the lane brief's stricter reading of the
+  owner's "to tokens only with a record and the step's budget"; analysis D section 2). A retry of a token step is a new
+  plan step, never a second grant. An unknown cost counts as the step's whole budget. Version v1.119.0 because open PRs
+  #192 to #198 claim v1.115.0 to v1.118.0; the release order is the train's.
+- **Checks run.** See the PR body (npm test on the Mac Studio, validator, prompt lint, the blind tiers).
+- **Open.** The cross-family judge by Codex could not run: no Codex account is signed in on the Mac Studio
+  (`codex login status`: Not logged in; Switchboard lists no Codex account here), a sign-in is a human gate; the
+  judges were Claude subagents on the subscription. The token callers (`consilium.py`, `meanings.py`, the host's spec
+  and verdict calls, fabric-workspace `tools/cycle/fable_call.py`) do not call `check-step` yet.
+- **Next task.** Wire `fable_call.py --role spec|verdict` (fabric-workspace) to `cycle_guard.py check-step`, `claim`
+  and `record`, and give the host an `alarm_command` that posts the CEO line to the cycle's board thread.
+
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 
 - **Objective.** Land the project brain report of 2026-11-21 (owner's order 481968d0, board request 0b6bfd75) in

@@ -61,9 +61,16 @@ def cycle(name, p=None):
     return f
 
 
-def run(planfile, *args, env_extra=None):
+def run(planfile, *args, env_extra=None, raw=False):
+    """Run one verb. check-step and record need --session, and a tokens check-step needs --usd;
+    unless raw, a case that does not test those flags gets a neutral session and a zero estimate."""
     env = {k: v for k, v in os.environ.items() if k != "TASK_PIPELINE_CYCLE_ALARM"}
     env.update(env_extra or {})
+    args = list(args)
+    if not raw and args[0] in ("check-step", "record") and "--session" not in args:
+        args += ["--session", "s-default"]
+    if not raw and args[0] == "check-step" and "tokens" in args and "--usd" not in args:
+        args += ["--usd", "0"]
     r = subprocess.run([sys.executable, str(GUARD), args[0], "--plan", str(planfile), *args[1:]],
                        capture_output=True, text=True, env=env, timeout=60)
     try:
@@ -318,6 +325,87 @@ ok(code == 3 and A and "exit 7" in A[0].get("hook", ""), f"a failing hook is rec
 f = cycle("no-alarm-when-allowed")
 run(f, "check-step", "--step", "build", "--route", "subscription", "--model", "main")
 ok(not (f.parent / "alarms.jsonl").exists(), "an allowed step writes no alarm")
+
+# --- the unit tier's round-1 findings, each a sequence that got past the guard ---------------
+
+f = cycle("nan")
+code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main",
+                   "--usd", "nan")
+ok(code == 2 and not [x for x in lines(f.parent / "journal.jsonl") if x["event"] == "call"],
+   f"a NaN cost is a usage error, never a call line: {code} {out}")
+code, out, _ = run(f, "check-step", "--step", "verdict", "--route", "tokens", "--model", "strongest",
+                   "--usd", "inf")
+ok(code == 2, f"an infinite estimate is a usage error: {code} {out}")
+code, out, _ = run(cycle("nan-plan", plan(budget_usd=float("nan"))), "plan-check")
+ok(code == 2, f"a NaN cycle budget is not a valid plan: {code} {out}")
+f = cycle("nan-planted")
+(f.parent / "journal.jsonl").write_text(json.dumps({"event": "call", "step": "spec", "cost_usd": "NaN"}) + "\n")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1")
+refused(code, out, "step_budget_exceeded", "a planted non-numeric cost counts as its step's whole budget")
+
+f = cycle("ghost")
+code, out, _ = run(f, "record", "--step", "ghost", "--route", "tokens", "--model", "x", "--usd", "100")
+refused(code, out, "route_not_planned", "a record of a step the plan does not name")
+ok(any(x["event"] == "call" and x["step"] == "ghost" and x["cost_usd"] == 100
+       for x in lines(f.parent / "journal.jsonl")), "the unplanned call is journaled with its cost")
+code, out, _ = run(f, "status")
+ok(out.get("spent_usd") == 100, f"the unplanned call counts toward the cycle: {out}")
+
+p = plan()
+p["steps"][0]["fallbacks"] = [{"route": "tokens", "model": "strong-b"}]
+f = cycle("two-grants", p)
+code, o1, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1")
+code, o2, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strong-b", "--usd", "1")
+ok(o1.get("grant") and o2.get("grant") and o1["grant"] != o2["grant"], f"the fallback gets its own grant: {o1} {o2}")
+code, out, _ = run(f, "claim", "--grant", o1["grant"], "--session", "a")
+refused(code, out, "grant_spent", "the replaced primary grant, once the fallback was granted")
+code, out, _ = run(f, "claim", "--grant", o2["grant"], "--session", "b")
+ok(code == 0, f"the live fallback grant is claimed: {code} {out}")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1",
+                   "--session", "c")
+refused(code, out, "grant_spent", "a second paid call on the step by its other model")
+
+f = cycle("session-required")
+code, out, _ = run(f, "check-step", "--step", "build", "--route", "subscription", "--model", "main", raw=True)
+ok(code == 2 and out.get("reason") == "usage", f"check-step without --session is a usage error: {code} {out}")
+ok((f.parent / "alarms.jsonl").exists(), "a usage refusal over a loaded plan is alarmed too")
+code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main", raw=True)
+ok(code == 2, f"record without --session is a usage error: {code} {out}")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest",
+                   "--session", "s", raw=True)
+ok(code == 2, f"a tokens check-step without --usd is a usage error: {code} {out}")
+
+f = cycle("ended-record")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1",
+                   "--session", "a")
+g = out["grant"]
+run(f, "claim", "--grant", g, "--session", "a")
+code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main", "--session", "a")
+refused(code, out, "token_agent_ended", "the token agent recording another step")
+code, out, _ = run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "0.5",
+                   "--grant", g, "--session", "a")
+ok(code == 0, f"the token agent still records its own call: {code} {out}")
+
+f = cycle("bad-shapes")
+(f.parent / "grants.json").write_text("[]")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest")
+ok(code == 2 and out.get("reason") == "plan_invalid", f"a grants file of the wrong shape: {code} {out}")
+(f.parent / "grants.json").write_text("{}")
+(f.parent / "journal.jsonl").write_text("5\n")
+code, out, _ = run(f, "check-step", "--step", "build", "--route", "subscription", "--model", "main")
+ok(code == 2 and out.get("reason") == "plan_invalid", f"a journal line that is not an object: {code} {out}")
+
+missing = TMP / "never-written" / "plan.json"
+missing.parent.mkdir()
+code, out, err = run(missing, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest")
+ok(code == 2 and lines(missing.parent / "alarms.jsonl") and "ALARM" in err,
+   f"a cycle without its plan raises the alarm: {code} {err!r}")
+
+f = cycle("status-readonly")
+(f.parent / "grants.json").write_text("garbage")
+code, out, _ = run(f, "status")
+ok(code == 2 and not (f.parent / "alarms.jsonl").exists() and not (f.parent / "journal.jsonl").exists(),
+   f"status only reads, even over a broken grants file: {code} {out}")
 
 # --- status and usage ------------------------------------------------------------------------
 

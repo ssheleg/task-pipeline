@@ -2359,3 +2359,11 @@ if __name__ == "__main__":
 # - Every line that still parses is salvaged into the live index.
 # - Two lines for one class key are merged.
 # - A memory id that only a bad line held is named in the output.
+#
+# The index path is a parameter — `--index`, then
+# `$TASK_PIPELINE_LESSONS`, then `~/.sshlg-skills/lessons/index.jsonl` when
+# `~/.sshlg-skills` already exists — the family's machine-state directory, where `lessons/`
+# is task-pipeline's by the family's own record — sshlg-skills board row B-181 and `docs/working-rules/state-json.md` → *Other members' files under `~/.sshlg-skills/`* (ssheleg/sshlg-skills#209, merged) — and otherwise
+# `~/.task-pipeline/lessons/index.jsonl`, so a standalone install never creates the family's
+# directory. When `~/.sshlg-skills` appears later, the first run moves the standalone index
+# there once and says so. Nothing in this skill writes anywhere else under either.
