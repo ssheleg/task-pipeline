@@ -1,6 +1,6 @@
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
-Guards: 539 → **539**.
+Guards: 541 → **541** (1.119.0 brought 541; this version adds none).
 
 The owner's words of 2026-11-29 (cycle v2, the cycle watcher): every step of the cycle marked in advance
 `subscription` or `tokens`, tokens only for the spec and the final verdict; a token agent ends right after its step;
