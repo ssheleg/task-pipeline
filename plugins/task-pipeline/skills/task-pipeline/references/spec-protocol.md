@@ -43,8 +43,8 @@ python3 <skill>/scripts/spec_protocol.py size --reqs 5 --files 8 --contract
 
 The spec carries `Size: S|M|L`. Small is shorter, never incomplete: every owed
 section is filled or says in one line why not. A run on the short path
-(`stage-00-intake.md`, phase 1d) writes no spec. Inside a cycle the validators run on the
-subscription ([`cycle-guard.md`](cycle-guard.md)).
+(`stage-00-intake.md`, phase 1d) writes no spec. Inside a cycle a validator runs on the
+subscription; `research validate` still pays, a named gap ([`cycle-guard.md`](cycle-guard.md)).
 
 ## 2. Grill with classes
 

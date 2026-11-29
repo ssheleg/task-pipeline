@@ -39,12 +39,12 @@ problem; the verbs and their flags are in the script's `--help`.
 | `cycle_budget_exceeded` | the cycle's spend plus this call passes the plan's `budget_usd` |
 | `grant_spent` | a grant claimed or recorded twice, or a new grant for a token step already claimed |
 | `token_agent_ended` | a session that claimed a token grant asks for anything else |
-| `grant_unknown`, `grant_step_mismatch`, `grant_missing` | a grant never issued, used for another step, or absent on a token call |
+| `grant_unknown`, `grant_step_mismatch`, `grant_missing`, `grant_exceeded` | a grant never issued, used elsewhere, absent, or a cost above its estimate |
 | `cost_unknown` | a token call recorded without its cost |
 | `plan_invalid`, `usage` | a broken or absent plan or state file; no `--session`, or a tokens `check-step` without `--usd` (exit 2) |
 
-A token call with no headroom left is refused even at `--usd 0`: an unknown price is
-not free. A refused `record` is still journaled, because the money is spent; an
+`check-step` counts the estimates other steps' live grants hold. A token call with no
+headroom is refused even at `--usd 0`. A refused `record` is still journaled, because the money is spent; an
 unknown cost counts as the step's whole budget, never as zero.
 
 ## Grants, the journal, the alarm
@@ -61,7 +61,7 @@ Beside the plan: `journal.jsonl` (one `cycle-journal/1` line per decision: `at`,
 cycle's; the token caller still books the estate's spend ledger
 ([`model-tiering.md`](model-tiering.md)).
 
-Every refusal, an absent plan's included, appends an alarm record and runs the host's command with it as JSON on
+Every refusal, an absent plan's included, appends an alarm record (beside the plan) and runs the host's command with it as JSON on
 stdin: `$TASK_PIPELINE_CYCLE_ALARM` (split like a shell, never run through one), else
 the plan's `alarm_command`; with neither, the CEO line is printed on stderr. Where
 Fabric is reachable the host's command posts that line for the CEO; this skill ships no
@@ -72,10 +72,10 @@ Fabric client. A failed or slow (30 s) hook is recorded; the refusal stands.
 The plan is written and passes `plan-check` at step 1 (intake or survey), before any
 spec work, and is re-cut at the planning gate as a recorded revision. Before each step, `check-step`; a refusal stops that step and is never
 retried on another route. The two token steps claim, call, record and end. Inside a cycle
-the council's panel and a spec's validators are subscription steps (a subscription
-panelist is imported, [`consilium.md`](consilium.md)); a judge rerun is a new step.
-`consilium.py`, `meanings.py` and `spec_protocol.py` do not call the guard yet: the
-host's cycle runner calls `check-step`, `claim` and `record` around them. The
+the spec's council and validators are subscription steps; `consilium.py`'s judge and
+`research validate` still pay, so until they can import a subscription verdict their
+gates are named gaps. No token caller calls the guard yet: the host's cycle runner
+calls `check-step`, `claim` and `record` around it. The
 hand-back reads `status`; each alarm is a retrospective divergence.
 
 ## Rationalizations

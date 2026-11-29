@@ -2367,3 +2367,10 @@ if __name__ == "__main__":
 # `~/.task-pipeline/lessons/index.jsonl`, so a standalone install never creates the family's
 # directory. When `~/.sshlg-skills` appears later, the first run moves the standalone index
 # there once and says so. Nothing in this skill writes anywhere else under either.
+#
+# `lessons.py` refuses what a pattern can see (paths, URLs, addresses, credential shapes, long
+# hex or base64 runs, line breaks) in every text field and in a stage id given as a string (at
+# most 32 characters, never blank), and any field lesson/1 does not name. A stage id an older
+# index holds that fails those checks is normalised when the index is read (one line, cut to 32
+# characters, or `stage`), and said, so the line and its memory id are never set aside; a name it cannot see stays the
+# writer's duty.

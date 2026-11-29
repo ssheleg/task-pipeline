@@ -368,12 +368,8 @@ rule 2 (no host identifiers) for exactly two fields, and nothing else:
 Rules 1, 3, 4 and 5 still bind every text field, on the estate as off it: no path at all,
 no code or value, no person's, company's, customer's or product's name, and a title that
 states the class rather than the incident. Never, in either layer, a transcript or a URL.
-`lessons.py` refuses what a pattern can see (paths, URLs, addresses, credential shapes, long
-hex or base64 runs, line breaks) in every text field and in a stage id given as a string (at
-most 32 characters, never blank), and any field lesson/1 does not name. A stage id an older
-index holds that fails those checks is normalised when the index is read (one line, cut to 32
-characters, or `stage`), and said, so the line and its memory id are never set aside; a name it cannot see stays the
-writer's duty. Off the estate (`retro.publish`) the relaxation ends: the whole origin is
+`lessons.py` refuses what a pattern can see (the list, at the end of the script); a name it
+cannot see stays the writer's duty. Off the estate (`retro.publish`) the relaxation ends: the whole origin is
 stripped.
 
 **Read, at stage 0 — source 7b of [`knowledge-sources.md`](knowledge-sources.md).**

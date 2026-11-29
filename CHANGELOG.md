@@ -15,11 +15,14 @@ the rule forbids was found afterwards, in a report, not stopped at the call.
   (`route_not_planned`), tokens for any other role (`tokens_role_forbidden`), a route or model that is neither the
   step's own nor a listed fallback (`fallback_not_allowed`), a call over its step's budget (`step_budget_exceeded`) or
   the cycle's total (`cycle_budget_exceeded`). `--session` is required on every writing verb and `--usd` on a tokens
-  `check-step`; a NaN or infinite amount is a usage error. A tokens call gets a single-use grant and a step holds one
+  `check-step`; a NaN or infinite amount is a usage error. `check-step` counts the estimates that other steps' live
+  grants hold, so two token steps cannot each spend the same headroom, and a recorded cost above its grant's estimate
+  is `grant_exceeded`. The same generation reported twice is journaled once as a duplicate and never counted twice. A tokens call gets a single-use grant and a step holds one
   live grant (granting its fallback voids the earlier one): `claim` takes it once (`grant_spent` on a second claim),
   and the claiming session is spent with it (`token_agent_ended` on any later step or record).
   `record` journals the real cost and re-checks both budgets; a refused record is still written, because the money is
   spent, the record of an unplanned step included; an unknown or non-numeric cost counts as the step's whole budget.
+  A record refused before its checks ran (no `--session`, an argument argparse refuses) is still a journaled call.
   A journal or grants file that is not the shape it should be stops the cycle (exit 2) instead of being read as zero. Every decision is a `cycle-journal/1` line (at, step, agent,
   session, machine, route, model, account, cost, generation id); every refusal appends an alarm record and runs the
   host's command (`$TASK_PIPELINE_CYCLE_ALARM`, else the plan's `alarm_command`), the default prints the CEO line; an
@@ -35,8 +38,10 @@ the rule forbids was found afterwards, in a report, not stopped at the call.
 - **`test/cycle_guard_test.py`** (new, in `npm test`): one case or more per rule (route not planned, tokens for a
   non-spec step, fallback not allowed, step budget, cycle budget, single-use grant, the token session ending, the
   journal line, the alarm on a refusal through the default print, the env command and the plan command, a failing hook).
-- Not in this release: the token callers (`consilium.py`, `meanings.py`, the host's spec and verdict calls) do not yet
-  call `check-step` themselves; the host's cycle runner does, until a later lane wires them.
+- Not in this release (B-205, B-206): the token callers (`consilium.py`, `meanings.py`, `spec_protocol.py`, the host's
+  spec and verdict calls) do not call the guard themselves, and inside a cycle the council's judge and `research
+  validate` still pay, so their gates are named gaps until they can import a subscription verdict; the alarm's way to
+  the CEO is the host's command.
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 

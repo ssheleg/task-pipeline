@@ -19,8 +19,10 @@
 - **Checks run.** See the PR body (npm test on the Mac Studio, validator, prompt lint, the blind tiers).
 - **Open.** The cross-family judge by Codex could not run: no Codex account is signed in on the Mac Studio
   (`codex login status`: Not logged in; Switchboard lists no Codex account here), a sign-in is a human gate; the
-  judges were Claude subagents on the subscription. The token callers (`consilium.py`, `meanings.py`, the host's spec
-  and verdict calls, fabric-workspace `tools/cycle/fable_call.py`) do not call `check-step` yet.
+  judges were Claude subagents on the subscription. The token callers (`consilium.py`, `meanings.py`,
+  `spec_protocol.py`, fabric-workspace `tools/cycle/fable_call.py`) do not call the guard yet, and inside a cycle the
+  council's judge and `research validate` still pay (B-205); the alarm's delivery, the hand-back and retro lines, and
+  a manual project's go on the route plan are B-206.
 - **Next task.** Wire `fable_call.py --role spec|verdict` (fabric-workspace) to `cycle_guard.py check-step`, `claim`
   and `record`, and give the host an `alarm_command` that posts the CEO line to the cycle's board thread.
 

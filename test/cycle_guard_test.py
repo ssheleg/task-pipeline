@@ -331,8 +331,9 @@ ok(not (f.parent / "alarms.jsonl").exists(), "an allowed step writes no alarm")
 f = cycle("nan")
 code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main",
                    "--usd", "nan")
-ok(code == 2 and not [x for x in lines(f.parent / "journal.jsonl") if x["event"] == "call"],
-   f"a NaN cost is a usage error, never a call line: {code} {out}")
+calls = [x for x in lines(f.parent / "journal.jsonl") if x["event"] == "call"]
+ok(code == 2 and len(calls) == 1 and calls[0]["cost_usd"] is None,
+   f"a NaN cost is a usage error, and the call is journaled with its cost unknown: {code} {calls}")
 code, out, _ = run(f, "check-step", "--step", "verdict", "--route", "tokens", "--model", "strongest",
                    "--usd", "inf")
 ok(code == 2, f"an infinite estimate is a usage error: {code} {out}")
@@ -406,6 +407,87 @@ f = cycle("status-readonly")
 code, out, _ = run(f, "status")
 ok(code == 2 and not (f.parent / "alarms.jsonl").exists() and not (f.parent / "journal.jsonl").exists(),
    f"status only reads, even over a broken grants file: {code} {out}")
+
+# --- the unit tier's round-2 findings ---------------------------------------------------------
+
+f = cycle("reserve", plan(budget_usd=10.0, steps=[
+    {"id": "spec", "role": "spec", "route": "tokens", "model": "strongest", "fallbacks": [], "budget_usd": 6},
+    {"id": "verdict", "role": "verdict", "route": "tokens", "model": "strongest", "fallbacks": [], "budget_usd": 6}]))
+code, o1, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "5")
+ok(code == 0, f"the first token step reserves its estimate: {code} {o1}")
+code, out, _ = run(f, "check-step", "--step", "verdict", "--route", "tokens", "--model", "strongest", "--usd", "6")
+refused(code, out, "cycle_budget_exceeded", "a second token step against headroom a live grant already holds")
+run(f, "claim", "--grant", o1["grant"], "--session", "t1")
+code, out, _ = run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "5.5",
+                   "--grant", o1["grant"], "--session", "t1")
+refused(code, out, "grant_exceeded", "a recorded cost above the grant's estimate")
+code, out, _ = run(f, "status")
+ok(out["spent_usd"] == 5.5, f"the over-estimate call is still counted: {out}")
+
+f = cycle("pre-verb-record", plan(steps=[
+    {"id": "build", "role": "build", "route": "subscription", "model": "main", "fallbacks": [], "budget_usd": 2}]))
+code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main", "--usd", "2", raw=True)
+ok(code == 2, f"a session-less record is a usage error: {code} {out}")
+code, out, _ = run(f, "status")
+ok(out["steps"]["build"]["spent_usd"] == 2.0, f"and its call still counts: {out}")
+code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main", "--usd", "2")
+refused(code, out, "step_budget_exceeded", "the next call over the counted spend")
+code, out, _ = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main", "--session", "s")
+ok(code == 3, f"a subscription record with no cost on a paid budget counts as the whole budget: {code} {out}")
+
+f = cycle("argparse")
+n0 = len(lines(f.parent / "alarms.jsonl"))
+code, out, err = run(f, "record", "--step", "build", "--route", "api", "--model", "main", "--usd", "2", "--session", "s")
+ok(code == 2 and len(lines(f.parent / "alarms.jsonl")) == n0 + 1, f"an argument argparse refuses is alarmed: {code} {err!r}")
+code, out, err = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main", "--usd", "$2",
+                     "--session", "s")
+calls = [x for x in lines(f.parent / "journal.jsonl") if x["event"] == "call"]
+ok(code == 2 and len(calls) == 2, f"a refused record is a journaled call whatever argparse thought: {code} {calls}")
+r = subprocess.run([sys.executable, str(GUARD), "check-step", "--help"], capture_output=True, text=True)
+ok(r.returncode == 0 and "--usd" in r.stdout, "--help still answers")
+
+for name, grants, verb in (
+        ("shape-fields", {"g-1": {"state": "issued"}}, ("claim", "--grant", "g-1", "--session", "s9")),
+        ("shape-session", {"g-1": {"state": "claimed", "step": "spec", "route": "tokens", "model": "strongest",
+                                   "session": ["x"]}},
+         ("check-step", "--step", "build", "--route", "subscription", "--model", "main")),
+        ("shape-state", {"g-1": {"state": ["x"], "step": "spec", "route": "tokens", "model": "strongest"}},
+         ("status",))):
+    f = cycle(name)
+    (f.parent / "grants.json").write_text(json.dumps(grants))
+    before = (f.parent / "grants.json").read_text()
+    code, out, err = run(f, *verb)
+    ok(code == 2 and "Traceback" not in err and (f.parent / "grants.json").read_text() == before,
+       f"{name}: a grants file of the wrong shape is refused untouched: {code} {err[-200:]!r}")
+for name, p in (("plan-list", []), ("plan-steps-null", dict(plan(), steps=None)),
+                ("plan-budget-text", dict(plan(), budget_usd="ten"))):
+    f = cycle(name, p)
+    code, out, err = run(f, "status")
+    ok(code == 2 and "Traceback" not in err, f"{name}: status over a broken plan: {code} {err[-200:]!r}")
+
+f = cycle("bad-quote")
+code, out, err = run(f, "check-step", "--step", "nope", "--route", "subscription", "--model", "m",
+                     env_extra={"TASK_PIPELINE_CYCLE_ALARM": 'echo "x'})
+A = lines(f.parent / "alarms.jsonl")
+ok(code == 3 and A and A[0]["hook"].startswith("failed"), f"an unparsable alarm command is a failed hook: {code} {A}")
+
+code, out, err = run(TMP / "no-such-folder" / "plan.json", "check-step", "--step", "s", "--route", "subscription",
+                     "--model", "m")
+ok(code == 2 and out.get("alarm_record") == "not_written" and "ALARM" in err,
+   f"an alarm with nowhere to be written says so: {code} {out}")
+
+f = cycle("duplicate")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "2",
+                   "--session", "d1")
+g = out["grant"]
+run(f, "claim", "--grant", g, "--session", "d1")
+run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1.5", "--grant", g,
+    "--session", "d1", "--generation", "gen-d")
+code, out, _ = run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1.5",
+                   "--grant", g, "--session", "d1", "--generation", "gen-d")
+refused(code, out, "grant_spent", "the same call reported twice")
+code, out, _ = run(f, "status")
+ok(out["spent_usd"] == 1.5, f"a duplicate report is journaled and not counted twice: {out}")
 
 # --- status and usage ------------------------------------------------------------------------
 
