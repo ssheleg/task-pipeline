@@ -10,8 +10,9 @@
   no slot, appends nothing and exits 0; otherwise exactly that grant is settled or freed (never the step's oldest,
   B-311's first item). `scripts/waves.py`: `cmd_close` passes the grant's reservation to both calls; the earlier
   refusal for an older reservation is removed (the targeted release makes it moot); `_close_checks` refuses any
-  empty supplied value before `graph.py close`; `_unguarded_refusal` counts an empty flag as given. Doctrine table
-  in `references/cycle-guard.md`, CHANGELOG v1.121.0 and verification updated.
+  empty supplied value before `graph.py close`; `_unguarded_refusal` counts an empty flag as given. The flags are
+  in `cycle_guard.py`'s docstring, where `references/cycle-guard.md` sends flags (its table is unchanged: the
+  prompt-lint word ratchet stays at 194901); CHANGELOG v1.121.0 and verification updated.
 - **Decisions.** (1) Idempotency lives in the guard, on the reservation id, decided under its own lock, rather than
   waves holding the guard's lock across a child process: one lock owner, and every other caller of `record` gets the
   same guarantee. (2) The no-op applies to settling outcomes only; an open outcome (`queued`) still journals.
