@@ -256,6 +256,8 @@ def _run_pointer(ledger: pathlib.Path) -> pathlib.Path | None:
         return None
     if rel.is_absolute() or len(rel.parts) != 2 or rel.parts[0] != "runs" or rel.suffix != ".md":
         return None
+    if (ledger.parent / "runs").is_symlink():
+        return None  # `runs/` itself a link would carry the run outside the project
     target = ledger.parent / rel
     try:
         if not stat.S_ISREG(target.lstat().st_mode):

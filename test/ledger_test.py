@@ -628,6 +628,39 @@ def tp3_the_checkpoint_follows_the_run_pointer():
     ok(r.returncode != 0 and "reconcile" in r.stderr, f"two places for one run's state: {r.returncode} {r.stderr!r}")
 
 
+def tp3_only_the_run_pointer_is_a_pointer():
+    """A link made by hand to anywhere else is read and filed as a ledger that is a file,
+    its target untouched; a `runs/` that is itself a link makes no pointer (r3 review)."""
+    d = project()
+    (d / ".task-pipeline").mkdir()
+    (d / "docs").mkdir()
+    outside = d / "docs" / "ledger.md"
+    closed = OWNED + OPEN + "- stage: 10 acceptance \u2713\n"
+    outside.write_text(closed, encoding="utf-8")
+    os.symlink("../docs/ledger.md", d / ".task-pipeline" / "run.md")
+    (d / ".task-pipeline" / "memory.json").write_text('{"workflowId": "w9"}', encoding="utf-8")
+    r = tool(d, "start", "--topic", "new", session=ME)
+    ok(r.returncode == 0, f"start over a hand-made link: {r.returncode} {r.stderr!r}")
+    runs = d / ".task-pipeline" / "runs"
+    ok((runs / "2026-11-29-x.md").read_text(encoding="utf-8") == closed, "the linked run was not filed under runs/")
+    ok((runs / "2026-11-29-x.memory.json").exists() and not (d / "docs" / "ledger.memory.json").exists(),
+       "the state went beside an outside target")
+    ok(outside.read_text(encoding="utf-8") == closed, "the outside target was changed")
+    ok(os.readlink(d / ".task-pipeline" / "run.md") == "runs/%s-new.md" % today(), "no pointer to the new run")
+    e = project()
+    (e / ".task-pipeline").mkdir()
+    (e / "elsewhere").mkdir()
+    (e / "elsewhere" / "a.md").write_text(OWNED + OPEN, encoding="utf-8")
+    os.symlink("../elsewhere", e / ".task-pipeline" / "runs")
+    os.symlink("runs/a.md", e / ".task-pipeline" / "run.md")
+    r = tool(e, "check")
+    ok("pointer: none" in r.stdout, f"a linked runs/ made a pointer: {r.stdout!r}")
+    ck = SCRIPT.parent / "stage_checkpoint.py"
+    r = subprocess.run([sys.executable, str(ck), "state"], cwd=str(e), env=env_for(e),
+                       capture_output=True, text=True, timeout=60)
+    ok(r.returncode != 0 and "alias" in r.stderr, f"the checkpoint followed a linked runs/: {r.returncode} {r.stderr!r}")
+
+
 def main():
     for case in (d1_owner_writes_with_its_session_id, d1_another_session_writes_nothing,
                  d1_an_unowned_ledger_is_written_as_before_attributed, d1_the_template_s_example_owns_nothing,
@@ -648,7 +681,7 @@ def main():
                  tp3_two_runs_two_ledgers, tp3_a_same_day_topic_gets_its_own_file,
                  tp3_an_open_linked_run_is_refused_then_filed_in_place, tp3_a_pointer_to_a_missing_run,
                  tp3_the_template_carries_no_em_dash, tp3_both_separators_parse,
-                 tp3_the_checkpoint_follows_the_run_pointer):
+                 tp3_the_checkpoint_follows_the_run_pointer, tp3_only_the_run_pointer_is_a_pointer):
         case()
     print(f"PASS: ledger.py and run-lifecycle.sh - {CASES} cases")
 

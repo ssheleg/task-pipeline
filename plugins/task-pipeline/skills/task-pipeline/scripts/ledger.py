@@ -251,11 +251,20 @@ def free_stem(runs, base):
 
 
 def pointer(path):
-    """The run file `run.md` points at, as a path relative to its folder, or None when
-    `run.md` is not a link (absent, or the ledger itself)."""
+    """The run file `run.md` points at (`runs/<name>.md`, relative), or None when `run.md`
+    is not that link: absent, the ledger itself, or a link made by hand to anywhere else,
+    which is read and filed as a ledger that is a file (the r3 review: a state filed
+    beside an outside target lands where git may pick it up). `stage_checkpoint.py`
+    `_run_pointer` follows the same shape and no other."""
     if not os.path.islink(path):
         return None
-    return os.readlink(path)
+    rel = os.readlink(path)
+    parts = rel.split("/")
+    runs = os.path.join(os.path.dirname(path), "runs")
+    if os.path.isabs(rel) or len(parts) != 2 or parts[0] != "runs" or not parts[1].endswith(".md") \
+            or parts[1] == ".md" or os.path.islink(runs):
+        return None
+    return rel
 
 
 def ensure_state_ignored(runs):
@@ -302,9 +311,9 @@ def cmd_start(args):
             print(MIGRATION_NOTE, file=sys.stderr)
             return 3
         link = pointer(path)
-        if link is not None and not os.path.exists(path):
+        if os.path.islink(path) and not os.path.exists(path):
             # A pointer to a run that is gone: nothing to file, only the link to replace.
-            print("replaced: %s pointed at %s, which does not exist" % (os.path.relpath(path), link))
+            print("replaced: %s pointed at %s, which does not exist" % (os.path.relpath(path), os.readlink(path)))
             os.remove(path)
         else:
             lines = read_lines(path)
@@ -401,9 +410,10 @@ def cmd_check(args):
         print("ledger: none at %s" % path)
         return 0
     link = pointer(path)
-    if link is not None and not os.path.exists(path):
+    if os.path.islink(path) and not os.path.exists(path):
         print("ledger: %s" % path)
-        print("pointer: %s (missing: the run it names is gone; `ledger.py start` replaces it)" % link)
+        print("pointer: %s (missing: the run it names is gone; `ledger.py start` replaces it)"
+              % os.readlink(path))
         return 1
     lines = read_lines(path)
     runs = run_count(lines) or 1

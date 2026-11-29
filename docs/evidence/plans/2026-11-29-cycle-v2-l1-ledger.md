@@ -196,6 +196,7 @@ own iteration, an `owner_word` board message id, never carried to another iterat
 | 6 | `0f76b88` | 0 | doc wording fixed; verdict words inside evidence prose filed as B-214 |
 | 7 | `e82f3ed` | 0 | documentation-only delta verified true against the code; this table added |
 | r3-1 | `c3a934b` | 1 | the spec alignment: `stage_checkpoint.py` refused the `run.md` link (every checkpoint dead after `start`); it follows that one link now, with a test seen failing first; B-259, B-260 filed |
+| r3-2 | `a9ecd07` | 0 | `ledger.py` took any link for its pointer and `stage_checkpoint.py` a linked `runs/`: both follow only `run.md` to `runs/<name>.md` with `runs/` a folder now, tests seen failing first; the gates' other separator readings added to B-260 |
 
 The prompt-lint word ratchet (`test/prompt_lint.py`, never above the committed baseline)
 held the doctrine to one statement: `templates/run.md` *Lines* carries the rules, the
