@@ -1,5 +1,16 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,
+`authorize`, `record` (`--event`, `--import`), `release`, `gate`, `audit`, `status --json`, with
+`test/cycle_guard_test.py` (99 cases over `test/fixtures/cycle_guard/`). `python3 -m unittest test/cycle_guard_test.py`
+prints `OK` (99 tests); the WP-13 acceptance command, `cycle_guard.py authorize --dir test/fixtures/cycle_guard/min --step
+X ... --dry-run`, prints `refused: W-1 step X is not in the frozen plan` with exit 3 and writes nothing (a test
+compares the fixture's bytes before and after). The first draft of this PR (163 cases, three blind rounds: 10, 5 and 5
+blocking items) had another CLI and was replaced; its findings (NaN amounts, abbreviated flags, torn or non-UTF-8
+state files, a refused record still counted) are kept as cases of the new suite. `npm test` green on the Mac Studio.
+
 ## Shipped state — v1.119.0 (candidate 2026-11-29: one run ledger per run, owned by one session, #cycle-v2 lane L1; not tagged; merged and released by the release train after v1.115.0 to v1.118.0, which adds tag, run and npm version once shipped)
 
 - Branch `fix/ledger-per-run-cycle-v2`, built and tested on the Mac Studio. The checks run on it are listed in its PR
