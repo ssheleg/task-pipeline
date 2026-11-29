@@ -1,3 +1,42 @@
+## Release train 1.115.0 to 1.117.0: PRs #192 to #197 made merge-ready, merge held by GitHub billing (2026-11-29)
+
+- **Objective.** The release lead's batch (board request b4584c2c, thread 622586f6, item 3, due 2026-11-30 12:00 UTC):
+  merge #191 to #197 in version order, each up to date with main, `npm run test:all` exit 0, a private data scan and
+  the IP gate clean, tag and release, then `npx --yes sshlg-skills@latest update` on the Studio. #198 (1.118.0, G-19)
+  is driven by another live Studio session and was not touched.
+- **Done.** #191 closed in favour of #192 (the same 1.115.0; #193 and #194 are stacked on #192; branch kept). The IP
+  gate held #193, #194 and #197 (a private owner quote, a private report path and a mechanism name in backlog rows,
+  CHANGELOG, HANDOFF, the `model_policy.py` docstring and the #197 body); each was reworded on its own branch by a
+  plain commit (bf17d7a on #193; merge 90e07eb on #194; 6231ede on #197; #197's body edited) and every PR's own diff,
+  commits and body now pass. This branch, `release/train-115-118`, is main plus the six PRs merged in order with the
+  conflicts resolved: versions 1.117.0 on every surface, CHANGELOG, HANDOFF and verification newest first, `npm test`
+  and `test:all` run both `spec_judge_test.py` and `model_policy_test.py`, stage 3 keeps the S0 gate and adds the
+  spec-only tier line, the backlog keeps B-192 to B-197 and B-200 to B-204 with #196's B-187, the prompt-lint
+  baseline lowered to the merged totals (words 195,014). git rerere holds the resolutions.
+- **Checks run (Studio, 2026-11-29).** On the train head: `test/validate.py` exit 0, prompt lint and its self-test
+  pass, `tools/lang/cyrillic_scan.py check .` exit 0, spec_judge (23), model_policy (19), consilium (49), spend (36),
+  spec_protocol (24), backlog_sources (330) pass. gitleaks over every PR's commits: no leaks. Personal markers
+  (mail addresses, home paths, the isolated sides' names) in each PR's added lines: 0 new against main. The studio
+  privacy scan could not run here (its list lives only in the MacBook's instance data), so the marker count stands in
+  for it. IP gate: pass on each PR's own diff, commits and body; over the whole train diff one window of #192's
+  decision record reads as a consilium mention because neighbouring hunks shift its 8-line window (not a PR diff).
+- **Not run.** `npm run test:all`: the Studio's stop crane is engaged (watchdog, 2026-11-29 10:26 UTC, disk 1.6 %
+  free) and the load slot refuses builds; only the operator releases the crane. A watcher session-process waits for the
+  release and then runs `test:all` on the train head and each PR head (logs in the Studio's
+  `~/DATA/_worktrees/tp-train-logs/`); it does not survive the session.
+- **Blocked, the owner's.** GitHub Actions on the personal account is billing-locked (runs fail in 2 s; nightly
+  validate 2026-11-29 02:52 UTC). The default-branch ruleset requires `validate`, `House skill audit` and `Negative
+  self-tests`, strict, with no bypass actor, so nothing can merge, and the release workflow (the only npm publisher,
+  by OIDC) cannot run. Asked through the Fabric CEO already (question f7680f80). Billing page:
+  https://github.com/settings/billing/summary .
+- **Next task.** When Actions runs: in order #192, #193, #194, #195, #196, #197, mark draft PRs ready, merge `main`
+  into the next PR's branch after each squash (no rebase, no force; rerere and this branch hold the resolutions, the
+  result must equal this branch's tree for the files each PR touches), let the required checks go green, squash-merge,
+  then tag `v1.117.0` on the last merge (and `v1.115.0`, `v1.115.1`, `v1.116.0` on theirs if each ships alone), watch
+  the release run, `npm view task-pipeline-skill version`, move the family pin in sshlg-skills, `npx --yes
+  sshlg-skills@latest update`, record each shipped state in `docs/evidence/verification.md`. Delete this branch after.
+  #198 (1.118.0) rebases its version surfaces onto 1.117.0 after the train.
+
 ## v1.117.0: the spec-only tier for one step, the session on the main tier (2026-11-28)
 
 - **Objective.** The owner's order of 2026-11-28 (~21:05 UTC, the Fabric CEO window): a step done "with Fable" runs
