@@ -1,12 +1,12 @@
 # The cycle guard: every route planned, every other step refused
 
 A cycle (an [`iteration`](iteration.md) around its [`waves`](waves.md)) spends only
-where its route plan said. `scripts/cycle_guard.py` is the watcher's rules W-1 to
-W-13 as refusals in code (exit 3, stdout `refused: W-<n> <reason>`), never warnings.
-The owner, 2026-11-29 (cycle v2): every step's route fixed in advance, tokens only
-for the spec and the final verdict, one request each; a fallback only as planned;
-budgets with a stop; every call journaled; an alarm on any deviation. Without it a
-judge or a retry pays by tokens, found in a report, not at the call.
+where its route plan said. `scripts/cycle_guard.py` holds the watcher's rules as
+refusals in code (exit 3, `refused: W-<n> <reason>`), never warnings; `status --json`
+names what is not built. The owner, 2026-11-29: routes fixed in advance, tokens only
+for the spec and the final verdict, one request each; planned fallbacks; budgets
+with a stop; every call journaled; an alarm on any deviation. Without it a judge or
+a retry pays by tokens, found in a report, not at the call.
 
 ## Contents
 
@@ -22,12 +22,12 @@ judge or a retry pays by tokens, found in a report, not at the call.
 `docs/cycles/<iteration>/route-plan.json`: `iteration`, `tags`, `kind` (`envelope`
 before intake, `full` after the planning step), `pools`, `budget` (`usd`,
 `token_roles`, `token_requests`, `slots`, `session_minutes`, `judge_calls`),
-`reserve` (the verdict's money and request, and the exempt roles), `hooks.escalate`,
+`reserve` (the verdict's money and request, exempt roles, `closing`), `hooks.escalate`,
 `steps[]` (id, stage, role, route, provider, model as a tier, machine, budget,
 fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
 lifts the iteration cap for a role's one request, never a retry: with an
-`owner_word`, in its iteration, named by `--exception`, held unchanged by the
-committed registry (D-60).
+`owner_word`, in its iteration, named by `--exception`, held unchanged by
+`tools/cycle/exceptions.json`, committed and merged on origin (D-60).
 
 ## The commands
 
@@ -55,21 +55,20 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | W-3 | a second request of a token role (a continuation, a failed or cut answer's retry), a third role, a request past the iteration's cap (an exception lifts only that cap) |
 | W-4 | an actor that made a token request asks again, or a token request comes from a used actor |
 | W-5 | a fallback that is not the next listed entry, any tokens fallback, a builder's move to another machine without a pool |
-| W-6 | the step's attempts are used, or its worst case passes the step's USD |
-| W-7 | a dimension of the cycle's budget would pass its cap; reserve roles still run, and expiry never frees a slot |
-| W-8 | a stage whose steps lack a `call` for each `authorize`; a call with no authorize is journaled and refused |
+| W-6 | the step's attempts are used, or its spent, held and worst-case USD pass its budget |
+| W-7 | a dimension the step draws on would pass its cap (D-42); reserve roles and closing judges run; expiry never frees a slot |
+| W-8 | a stage where an `authorize` lacks its own `call` (same reservation, actor); a ghost call closes nothing |
 | W-9 | `gate` while `alarms.jsonl` holds an undelivered alarm; one alarm per key `W-<n>:<step>` |
 | W-10 | a Studio dispatch without request id, thread id, `#cycle-v2` and the iteration's tags; a restart inherits them |
-| W-12 | a judge gate without a `judge-verdict/1` pass, with blocking points, by the builder, or of its family under `cross_family_of` |
+| W-12 | a judge gate without a `judge-verdict/1` pass for this iteration and step, with blocking points, by the builder or its family under `cross_family_of` (the journal names the judge) |
 | W-13 | a stage that runs steps without a gate; a mechanical command off its expected exit or edited after the freeze; an L5 gate with neither the verdict receipt nor the `not-final` ruling after a fallback |
 
 A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
 `--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per
 key; a hook that cannot run leaves the alarm undelivered, so every gate stays shut.
-A torn journal line stops the cycle (exit 2). Not in this build: `audit --observed`
-(exits 2), W-11, `graph.py claim` refusing a tokens route, and this skill's own token
-callers (`consilium.py`'s judge, `meanings.py`, `research validate`), still paying
-unguarded (B-205).
+A torn journal line stops the cycle (exit 2). Not built: `audit --observed` (exit 2),
+W-11, `graph.py claim` refusing a tokens route, and this skill's own token callers
+(`consilium.py`'s judge, `meanings.py`, `research validate`; B-205).
 
 ## Where it sits in a cycle
 
