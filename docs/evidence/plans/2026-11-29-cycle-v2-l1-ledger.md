@@ -31,11 +31,12 @@ D2, how acceptance is spelled: `stage: 10 acceptance ... verdict pass` (kept);
 `- stage:` / `* stage:` / `+ stage:` / `1. stage:` list forms (covered); `✓` or `✔`
 right after the name in place of `verdict pass` (covered); `- [x] 10 acceptance`, `- [x]
 stage: 10 acceptance`, `- [x] Stage 10 acceptance` checkboxes and `**emphasis**`
-(covered); an unticked `- [ ]` box, `verdict fail`, a `✗` anywhere (stay open, tested);
-false closes the review found (a mark later in prose, `verdict pass` after `next:`,
-`spec acceptance criteria`, `preacceptance review`, `- [x] acceptance criteria`):
-the name must end with a word starting `accept` and the verdict must be a field or a
-mark right after the name (stay open, tested); `acceptance: ... pass 10/10` with no verdict word or mark (stays open:
+(covered); an unticked `- [ ]` box, and in an added form `verdict fail` or a `✗`
+(stay open, tested); false closes the reviews found in the added forms (a mark later in
+prose, `spec acceptance criteria`, `preacceptance review`, `- [x] acceptance criteria`,
+`- [x] 10 acceptance — rejected`) stay open, tested. Lines the old rule already closed
+(`verdict pass` after `next:`, `verdict fail — then verdict pass`) stay closed: the old
+rule is not narrowed by this change; `acceptance: ... pass 10/10` with no verdict word or mark (stays open:
 the word `pass` inside prose is not a verdict, and guessing it would close runs that
 are not closed).
 
@@ -76,14 +77,16 @@ end (the whole file when there is none). Ownership and closure are read from it 
 is not closed, and either the current run's owner is the payload's `session_id` or the
 run has no owner line (then as before, attributed). Every other case exits 0 silently.
 
-**Closed** means one of three rows, each in column 0, emphasis ignored, fenced blocks
-and indented lines never read: the canonical `stage:` row closes as it always did
-(`accept` before the line's first `verdict`, that verdict `pass`); the list form `-
-stage:` closes by the same rule or by a `✓`/`✔` right after an id and a name ending in
-a word starting `accept`; a ticked box closes when its id is followed by one word
-starting `accept`, then the end, a colon or a separator, and nothing after says fail,
-pending, blocked or `✗`. The second blind review found that a stricter first cut
-reopened seven spellings that closed runs on v1.114.0; the canonical rule was restored.
+**Closed** means the old rule (v1.114.0's, verbatim: a line that starts `stage:` once
+stripped, with `verdict pass` and `accept` anywhere) on any line of the current run, or
+one of two added forms outside closed fences, emphasis ignored: a list row (or a column-0
+`stage:` row) with a `✓`/`✔` right after an id and a name ending in a word starting
+`accept`, or a ticked box whose id is followed by one word starting `accept`, then a
+colon, the end or a separator. An added form never closes when the line says `✗`,
+fail, pending, blocked, rejected, declined, reverted, rework or a verdict other than
+pass. Two stricter cuts reopened spellings that closed runs on v1.114.0 (the second and
+third blind reviews); the old rule is now read first and never narrowed, and the test
+suite checks that as a property.
 
 **`scripts/ledger.py`**, stdlib only, the one parser the hook calls:
 
@@ -106,7 +109,8 @@ reopened seven spellings that closed runs on v1.114.0; the canonical rule was re
    `references/progress.md` (*The run's own lifecycle*), `references/artifacts.md`
    (one ledger per run, the archive, the migration note), `references/exposure.md`
    (checkup reads the archive too), `references/continuity.md` (a resuming session
-   claims the run), `commands/task-pipeline.md` is unchanged (it already says resume).
+   claims the run), `references/stage-00-intake.md` (seed or claim),
+   `commands/task-pipeline.md` (its resume line names `ledger.py own`).
 5. `npm test` and `npm run test:hooks` green; version, CHANGELOG, handoff.
 
 ## Migration note for a host that committed `run.md`

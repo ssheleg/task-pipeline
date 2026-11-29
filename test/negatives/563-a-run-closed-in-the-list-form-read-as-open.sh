@@ -9,9 +9,9 @@ python3 - <<'PY'
 import pathlib
 p = pathlib.Path('/tmp/ledger-close-copy/plugins/task-pipeline/skills/task-pipeline/scripts/ledger.py')
 s = p.read_text()
-needle = '        m = LIST_RE.match(line)\n'
+needle = '    m = LIST_RE.match(line) or BARE_RE.match(line)\n'
 assert s.count(needle) == 1, "PLANT NO-OP: the list-form branch moved, re-anchor this plant"
-p.write_text(s.replace(needle, '        m = None\n', 1))
+p.write_text(s.replace(needle, '    m = None\n', 1))
 PY
 if python3 /tmp/ledger-close-copy/test/ledger_test.py; then
   echo "ERROR: the list form of acceptance was read as open and the tests passed"; exit 1

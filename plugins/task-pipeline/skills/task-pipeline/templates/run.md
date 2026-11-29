@@ -115,17 +115,16 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   could attribute). Now the payload's `session_id` must be the run's last `owner:`
   line. A ledger with **no** owner line (seeded before ownership existed, its run
   perhaps in flight) is written as before, now attributed: silence there would blind
-  `checkup` to abandoned runs already under way. **Acceptance** is read in three row
-  forms hosts write, each starting in column 0, markdown emphasis ignored: the
-  canonical row (`accept` before the line's first `verdict`, and that verdict
-  `pass`, the rule this line always had), the list form `- stage: 10 acceptance ✓`
-  (the same rule, or a check mark right after the name), and a ticked box `- [x] 10
-  acceptance` (the stage id, then a word starting `accept`, and nothing after it
-  saying fail, pending, blocked or `✗`). An unticked box, a first verdict that is not
-  `pass`, or the word `pass` in prose leave the run open. All of it is read from the
-  **current run** (the file's last `Run:` header on), never inside a fenced code
-  block or from an indented line, so this template's examples and wrapped prose own
-  and close nothing. The parser is `scripts/ledger.py`, which the hook calls.
+  `checkup` to abandoned runs already under way. **Acceptance** is read as it always
+  was, plus the spellings hosts write. The old rule comes first and is never narrowed:
+  a row that starts with the `stage:` word (once stripped) holding `verdict pass` and
+  `accept` closes the run. Added, outside fenced examples and with markdown emphasis
+  ignored: a list row `- stage: 10 acceptance ✓` with the check right after the name,
+  and a ticked box `- [x] 10 acceptance`; neither closes when the line also says `✗`,
+  fail, pending, blocked, rejected, declined, reverted, rework or another verdict. The
+  word `pass` in prose is not a verdict. Everything is read from the **current run**
+  (the file's last `Run:` header on). The parser is `scripts/ledger.py`, which the
+  hook calls.
 - **`owner:`**: which session owns the run. Written by `scripts/ledger.py start` when
   the run is seeded, and by `ledger.py own` when a successor session takes it over after
   a lost or ended session; the last one wins. The id is the one the host gives the

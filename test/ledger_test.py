@@ -201,7 +201,17 @@ CLOSED_SPELLINGS = (
     "stage: 10 acceptance (manual) verdict pass",
     "stage: acceptance \u2014 verdict pass",
     "stage: 10. acceptance \u2014 verdict pass",
-    "- stage: 10 acceptance \u2713 (earlier \u2717 fixed)",
+    "- stage: 10 acceptance \u2713 (earlier attempt fixed)",
+    # The third review: more that closed on v1.114.0, and spellings hosts may write.
+    "stage: 10 acceptance \u2014 gate manual \u2014 verdict passed \u2014 2026-11-29T12:00Z",
+    "  stage: 10 acceptance \u2014 verdict pass",
+    "stage: 10 \u2014 verdict pass (acceptance)",
+    "stage: 10 acceptance \u2014 gate manual \u2014 verdict pending \u2014 next: verdict pass expected",
+    "stage: 10 acceptance \u2014 gate manual \u2014 verdict fail \u2014 then verdict pass",
+    "stage: 10 acceptance \u2014 verdict pass \u2014 \u2717 reverted",
+    "- [x] Stage 10: Acceptance",
+    "stage: 10 acceptance \u2713",
+    "  - stage: 10 acceptance \u2713",
 )
 OPEN_SPELLINGS = (
     "- [ ] 10 acceptance: the lead reads the PR and merges",
@@ -213,17 +223,45 @@ OPEN_SPELLINGS = (
     "- stage: 10 acceptance \u2014 pending (needs \u2713 from operator)",
     "- stage: 10 acceptance \u2014 \u2717 blocked; previous attempt \u2713",
     "- [x] 10 acceptance \u2717",
-    "stage: 10 acceptance \u2014 gate manual \u2014 verdict pending \u2014 next: verdict pass expected",
     "- stage: 3 spec acceptance criteria \u2713",
     "- [x] 3 acceptance criteria",
     "- stage: 9 preacceptance review \u2713",
     "- [x] acceptance criteria written",
-    "stage: 10 acceptance \u2014 gate manual \u2014 verdict fail \u2014 then verdict pass",
     "- [x] 3 criteria for acceptance",
     "- [x] 10 acceptance \u2014 pending operator",
     "  stage: 10 acceptance \u2713, a ticked box: wrapped prose in a document, not a row",
-    "   - stage: 10 acceptance \u2713 (an indented quote)",
+    "- stage: 10 acceptance \u2713 \u2014 rework \u2717",
+    "- stage: 10 acceptance \u2713 \u2014 verdict fail",
+    "- [x] 10 acceptance \u2014 rejected",
+    "- [x] 10 acceptance \u2014 not accepted",
+    "- [x] 10 acceptance \u2014 declined",
 )
+
+
+def old_rule_closes(text):
+    """origin/main's closure test (run-lifecycle.sh through v1.114.0), verbatim."""
+    stages = [l.strip() for l in text.splitlines() if l.strip().startswith("stage:")]
+    return any(re.search(r"verdict\s+pass", l) and re.search(r"accept", l, re.I) for l in stages)
+
+
+def d2_nothing_that_closed_before_opens_now():
+    """The property the third review asked for, over the whole corpus: every line the
+    old rule closed still closes a run (the hook writes nothing for it)."""
+    corpus = CLOSED_SPELLINGS + OPEN_SPELLINGS
+    n = 0
+    for line in corpus:
+        text = OWNED + OPEN + line + "\n"
+        if old_rule_closes(text):
+            n += 1
+            ok(hook(project(text), END) == text, f"a line that closed a run on v1.114.0 reopened it: {line!r}")
+    ok(n >= 10, f"the property ran on only {n} old-closed lines")
+
+
+def d2_an_unclosed_fence_hides_nothing():
+    text = OWNED + OPEN + "```\n- stage: 10 acceptance \u2713\n"
+    ok(hook(project(text), END) == text, "a row after an unclosed fence was read as an example")
+    text = OWNED + OPEN + "```\n- stage: 10 acceptance \u2713\n```\n"
+    ok("session-end" in added(text, hook(project(text), END)), "a fenced example closed the run")
 
 
 def d2_every_closed_spelling_closes():
@@ -392,7 +430,8 @@ def main():
                  d1_the_last_owner_line_wins, d1_payload_text_cannot_break_the_grammar,
                  d1_session_id_is_sanitised, d1_no_ledger_no_file,
                  d2_every_closed_spelling_closes, d2_open_spellings_stay_open,
-                 d2_closure_is_read_from_the_current_run_only,
+                 d2_closure_is_read_from_the_current_run_only, d2_nothing_that_closed_before_opens_now,
+                 d2_an_unclosed_fence_hides_nothing,
                  d3_start_seeds_an_owned_ledger, d3_start_needs_a_session,
                  d3_start_archives_a_closed_run, d3_start_files_the_run_state_with_its_ledger,
                  d3_start_refuses_an_open_run,

@@ -44,18 +44,22 @@ import sys
 # could carry a forged line into the ledger, so it owns nothing and is never written.
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 OWNER_RE = re.compile(r"^owner:\s*session\s+(\S+)")
-RUN_HEADER_RE = re.compile(r"^\s*Run:\s")
-# The three stage-row forms the closure test reads. Every one starts in column 0: an
-# indented line is wrapped prose (a document quoting a stage line), never a row.
-CANONICAL_RE = re.compile(r"^(?i:stage):(.*)$")                       # stage: 10 acceptance — ...
-LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+(?i:stage):(.*)$")         # - stage: 10 acceptance ✓
-BOX_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s*(?:(?i:stage)\b\s*:?)?(.*)$")  # - [x] 10 acceptance
-# The first `verdict <word>` on the line is its verdict; a later one is prose.
-VERDICT_RE = re.compile(r"(?i)\bverdict\s+(\w+)")
-# A mark right after the stage's id and name: nothing but the name before it.
+# The run header, read as the release and build gates read it (`strip().startswith`).
+RUN_HEADER_RE = re.compile(r"^\s*Run:")
+# The two row forms this parser ADDS to the rule the hook always had (`_old_rule`). Both
+# may be indented, since a list nests; a bare indented `stage:` is wrapped prose and only
+# the old rule reads it.
+LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?i:stage):(.*)$")          # - stage: 10 acceptance ✓
+BARE_RE = re.compile(r"^(?i:stage):(.*)$")                                   # stage: 10 acceptance ✓
+BOX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]\s*(?:(?i:stage)\b\s*:?)?\s*(.*)$")  # - [x] 10 acceptance
+# A check right after the stage's id and name: nothing but the name before it.
 MARK_AFTER_NAME_RE = re.compile(r"(?i)^\s*\S+\s+(?:\S+\s+)?accept\w*\s*[—:-]?\s*$")
-# What a ticked acceptance box may not say after the name and still be passed.
-NOT_PASSED_RE = re.compile(r"(?i)✗|\b(?:fail\w*|pending|blocked|todo|waiting|not\s+yet)\b")
+# A ticked box: the id, then one word starting `accept`, then the end or a separator.
+BOX_NAME_RE = re.compile(r"(?i)^\d+\w*[.:]?\s+accept\w*(?::|\.?\s*$|\.?\s+[—–|(-])")
+# What an added form may not say anywhere on the line and still close the run.
+NOT_PASSED_RE = re.compile(r"(?i)✗|\b(?:fail\w*|pending|blocked|todo|waiting|not\s+yet|"
+                           r"reject\w*|declin\w*|not\s+accepted|revert\w*|rework\w*|"
+                           r"verdict\s+(?!pass)\w+)")
 # `stage_checkpoint.py` keeps the run's workflow state beside the ledger under this name.
 STATE_NAME = "memory.json"
 EVENTS = {"PreCompact": "compact", "SessionEnd": "session-end", "SubagentStop": "subagent"}
@@ -92,22 +96,19 @@ def clean(text, limit=90):
 
 
 def unfenced(lines):
-    """The lines outside fenced code blocks. A fence holds examples (the template's own
-    `## Log` example names a session and a stage), never the run's own lines."""
-    out, fenced = [], False
-    for line in lines:
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-            continue
-        if not fenced:
-            out.append(line)
-    return out
+    """The lines outside closed fenced code blocks. A fence holds examples (the
+    template's own `## Log` example names a session), never the run's own lines. A fence
+    that never closes hides nothing: an odd fence is a typo, not an example."""
+    fences = [i for i, line in enumerate(lines) if line.lstrip().startswith("```")]
+    hidden = set()
+    for k in range(0, len(fences) - 1, 2):
+        hidden.update(range(fences[k], fences[k + 1] + 1))
+    return [line for i, line in enumerate(lines) if i not in hidden]
 
 
 def current_run(lines):
-    """The lines of the run the file ends with: from its last `Run:` header on, outside
-    fenced examples."""
-    lines = unfenced(lines)
+    """The lines of the run the file ends with: from its last `Run:` header on (the
+    whole file when there is none), every line, fenced or not."""
     start = 0
     for i, line in enumerate(lines):
         if RUN_HEADER_RE.match(line):
@@ -116,74 +117,64 @@ def current_run(lines):
 
 
 def run_count(lines):
-    return sum(1 for line in unfenced(lines) if RUN_HEADER_RE.match(line))
+    return sum(1 for line in lines if RUN_HEADER_RE.match(line))
 
 
 def owner(lines):
     """The last owner line of the current run, or None."""
     found = None
-    for line in current_run(lines):
+    for line in unfenced(current_run(lines)):
         m = OWNER_RE.match(line.strip())
         if m and SESSION_RE.match(m.group(1)):
             found = m.group(1)
     return found
 
 
-def _verdict_pass(body):
-    """The canonical rule, unchanged in what it closes: `accept` before the line's first
-    `verdict`, and that first verdict is `pass`. Any spelling of the fields around it
-    (`—`, `-`, `|`, `--`, `:`) reads, as it did before this parser existed; a later
-    `verdict pass` in prose does not (`verdict pending, next: verdict pass`)."""
-    m = VERDICT_RE.search(body)
-    return bool(m and m.group(1).lower() == "pass" and re.search(r"(?i)accept", body[:m.start()]))
+def _old_rule(line):
+    """The closure rule the hook shipped with through v1.114.0, verbatim: a line that
+    starts `stage:` once stripped, with `verdict pass` and `accept` anywhere in it. It is
+    read first and never narrowed, so no line that closed a run before closes none now
+    (`test/ledger_test.py` checks that as a property over its whole corpus)."""
+    l = line.strip()
+    return l.startswith("stage:") and bool(re.search(r"verdict\s+pass", l)) \
+        and bool(re.search(r"accept", l, re.I))
 
 
-def _mark_after_name(body):
-    """`10 acceptance ✓`: the first mark on the line is a check, and only the stage's id
-    and a name ending in a word starting `accept` stand before it."""
-    m = re.search(r"[✓✔✗]", body)
-    return bool(m and m.group(0) != "✗" and MARK_AFTER_NAME_RE.match(body[:m.start()]))
+def _added_rule(line):
+    """What this parser adds, for the spellings hosts write, read outside fenced
+    examples with markdown emphasis ignored:
+
+      - stage: 10 acceptance ✓       a list row; or `stage: 10 acceptance ✓` in column 0
+      - [x] 10 acceptance            a ticked box (`Stage 10: Acceptance` too)
+
+    A check closes only right after the stage id and a name ending in a word starting
+    `accept`; a box only when its id is followed by one such word and then the end or a
+    separator. Neither closes when the line says anything else happened (`✗`, fail,
+    pending, blocked, rejected, declined, reverted, rework, a verdict other than pass).
+    """
+    line = line.replace("**", "").replace("__", "").rstrip()
+    if NOT_PASSED_RE.search(line):
+        return False
+    m = BOX_RE.match(line)
+    if m:
+        return bool(BOX_NAME_RE.match(m.group(1)))
+    m = LIST_RE.match(line) or BARE_RE.match(line)
+    if not m:
+        return False
+    body = m.group(1)
+    mark = re.search(r"[✓✔]", body)
+    if mark and MARK_AFTER_NAME_RE.match(body[:mark.start()]):
+        return True
+    return _old_rule("stage:" + body)
 
 
 def is_closed(lines):
-    """True when the current run recorded acceptance as passed.
-
-    Three row forms, each starting in column 0, markdown emphasis ignored, fenced
-    examples and indented prose never read:
-
-      stage: 10 acceptance — gate manual — verdict pass — <ISO>   the canonical row
-      - stage: 10 acceptance ✓                                     the list form
-      - [x] 10 acceptance                                          a ticked box
-
-    The canonical and list forms close on `verdict pass` as the canonical rule always
-    did (`_verdict_pass`); the list form also on a check mark right after the name. A
-    box closes when ticked, its first word after any `stage` is a stage id and the next
-    starts with `accept`, and nothing after says it did not pass (`✗`, fail, pending,
-    blocked). The word `pass` in prose is not a verdict.
-    """
-    for raw in current_run(lines):
-        line = raw.replace("**", "").replace("__", "").rstrip()
-        m = CANONICAL_RE.match(line)
-        if m:
-            if _verdict_pass(m.group(1)):
-                return True
-            continue
-        m = BOX_RE.match(line)
-        if m:
-            words = m.group(2).split()
-            # The name is the id and one word starting `accept`, then the end of the line,
-            # a colon on that word, or a separator: never `3 acceptance criteria`.
-            if (m.group(1) in "xX" and len(words) >= 2 and re.match(r"^\d+\w*\.?$", words[0])
-                    and re.match(r"(?i)^accept\w*[:.]?$", words[1])
-                    and (len(words) == 2 or words[1].endswith(":")
-                         or re.match(r"^(?:[—–|-]+|\(.*)$", words[2]))
-                    and not NOT_PASSED_RE.search(" ".join(words[2:]))):
-                return True
-            continue
-        m = LIST_RE.match(line)
-        if m and (_verdict_pass(m.group(1)) or _mark_after_name(m.group(1))):
-            return True
-    return False
+    """True when the current run (the file's last `Run:` header on) recorded acceptance
+    as passed: the old rule on any of its lines, or an added form outside a fence."""
+    run = current_run(lines)
+    if any(_old_rule(l) for l in run):
+        return True
+    return any(_added_rule(l) for l in unfenced(run))
 
 
 def tracked(path):

@@ -419,12 +419,13 @@ or that memory was unavailable ([`continuity.md`](continuity.md) → *Part 3*).
 
 Once a stage line records acceptance as passed, the hook writes none of its three
 kinds: the run is closed, and a subagent or a compaction later in the same session
-belongs to other work, not to a ledger already committed as final. Passed is
-`verdict pass` (the first verdict on the line), a check mark right after the name in
-the list form (`- stage: 10 acceptance ✓`) or a ticked box (`- [x] 10 acceptance`):
-hosts write all three, and a test that read only the first filed every later session
-end of theirs as abandoned (cycle v2, 2026-11-29). Indented lines and fenced examples
-are never read as rows.
+belongs to other work, not to a ledger already committed as final. Passed is the
+rule the hook always had (a `stage:` row with `verdict pass` and `accept`), plus two
+spellings hosts write: a check right after the name in a list row (`- stage: 10
+acceptance ✓`) and a ticked box (`- [x] 10 acceptance`), neither when the line says it
+failed, was rejected or is pending. A test that read only the first filed every later
+session end of those hosts as abandoned (cycle v2, 2026-11-29). The added spellings are
+not read inside fenced examples.
 
 **It writes only for the session that owns the run.** The payload's `session_id`
 must be the ledger's last `owner: session <id>` line (`scripts/ledger.py start` writes
