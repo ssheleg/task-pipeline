@@ -594,5 +594,61 @@ class Review3(Base):
         self.assertEqual((m["units_closed"], m["green_to_merged_min"]), (1, []))
 
 
+
+class Review4(Base):
+    def test_s2_a_failed_attempt_with_nothing_recorded_still_gets_its_retries_then_the_judge(self):
+        # A first dispatch needs no --head, --load1 or --ground; its failure used to refuse every change as
+        # "(none recorded)", so the step had no retry and never reached the judge.
+        st = Stream(self, ttl=1440)
+        st.step("b", "light")
+        self.ok(st.dispatch("b"))
+        self.ok(st.result("S3-b-1", "failed", t=1))
+        self.refused(st.dispatch("b", "--changed", "head", t=4), "S-2")
+        self.ok(st.dispatch("b", "--changed", "head", "--head", "h1", t=4))
+        t2 = st.doc()["steps"][0]["attempts"][1]
+        self.assertEqual((t2["changed"], t2["head"], t2.get("changed_unverified")), ("head", "h1", True))
+        self.ok(st.result("S3-b-2", "failed", t=5))
+        self.refused(st.dispatch("b", "--changed", "head", "--head", "h1", t=14), "S-2")
+        self.ok(st.dispatch("b", "--changed", "head", "--head", "h2", t=14))
+        self.assertNotIn("changed_unverified", st.doc()["steps"][0]["attempts"][2])
+        self.ok(st.result("S3-b-3", "failed", t=15))
+        self.ok(st.dispatch("b", "--changed", "ground", "--ground", "studio2", t=46))
+        self.ok(st.result("S3-b-4", "failed", t=47))
+        self.refused(st.dispatch("b", "--changed", "head", "--head", "h3", t=200), "S-2")
+        self.assertTrue(any(e.get("event") == "finding" and e.get("step") == "b" for e in st.doc()["events"]))
+
+    def test_resume_with_facts_keeps_an_open_attempt_whose_check_cannot_read(self):
+        # A facts file that does not name the step, over a check that cannot read, proved nothing: the open attempt
+        # stays open and dispatch refuses a second run (a merge redone blind).
+        st = Stream(self)
+        st.step("m", "light", "--fact", "merged-sha", "--check", f"{sys.executable} -c \"raise SystemExit(1)\"")
+        self.ok(st.dispatch("m"))
+        self.ok(st.s("lease", "--holder", "orch-b", t=15))
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w") as fh:
+            json.dump({"steps": {}, "running": []}, fh)
+        out = self.ok(st.s("resume", "--holder", "orch-b", "--facts", p, t=15))
+        rep = json.loads(out.splitlines()[0])
+        self.assertEqual((rep["abandoned"], rep.get("unknown")), ([], ["S3-m-1"]))
+        self.assertIn("unknown: S3-m-1", out)
+        self.refused(st.dispatch("m", holder="orch-b", t=15), "S-4")
+        with open(p, "w") as fh:
+            json.dump({"steps": {"m": "merged-sha:abc"}, "running": []}, fh)
+        rep = json.loads(self.ok(st.s("resume", "--holder", "orch-b", "--facts", p, t=16)).splitlines()[0])
+        self.assertEqual(rep["adopted"], ["S3-m-1"])
+
+    def test_resume_abandons_an_open_attempt_only_when_a_source_read_its_fact_as_absent(self):
+        st = Stream(self)
+        st.step("a", "light", "--fact", "merged-sha")                                   # named absent in facts
+        st.step("b", "light", "--fact", "merged-sha", "--check", f"{sys.executable} -c \"pass\"")  # check: empty
+        st.step("c", "light", "--fact", "merged-sha")                                   # no source at all
+        for sid in ("a", "b", "c"):
+            self.ok(st.dispatch(sid))
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w") as fh:
+            json.dump({"steps": {"a": None}, "running": []}, fh)
+        rep = json.loads(self.ok(st.s("resume", "--holder", "orch-a", "--facts", p, t=1)).splitlines()[0])
+        self.assertEqual((sorted(rep["abandoned"]), rep.get("unknown")), (["S3-a-1", "S3-b-1"], ["S3-c-1"]))
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -314,13 +314,16 @@ def measures(doc):
 # ---- the rules at dispatch -----------------------------------------------------------------------------------------
 
 def retry_checks(doc, step, a):
-    """S-2. Returns the change named (None for a first attempt or a run after an abandoned one)."""
+    """S-2. Returns (the change named, whether the failed attempt recorded no value to compare it with); the change
+    is None for a first attempt or a run after an abandoned one. A failed attempt that recorded no --head, --load1 or
+    --ground cannot hold its retry: the retry names the new value, and the attempt records the change as unverified
+    rather than leaving the step with no retry and no judge."""
     # Abandoned attempts (closed by a resume) are skipped: rerunning one never launders a failure before it.
     settled = [t for t in step["attempts"] if t.get("outcome") not in (None, "abandoned")]
     if not settled or settled[-1]["outcome"] not in FAILING:
         if a.changed:
             raise Usage("--changed names a retry's change; this dispatch follows no failed attempt")
-        return None
+        return None, False
     last = settled[-1]
     retries = sum(1 for t in step["attempts"] if t.get("outcome") in FAILING)
     if retries > len(BACKOFF_MIN):
@@ -339,19 +342,17 @@ def retry_checks(doc, step, a):
     if not a.changed:
         raise Refused("S-2", f"retry of {step['id']} after {last['outcome']} attempt {last['intent']} names no change: "
                              "--changed head|load|ground; an unchanged retry is refused")
-    if a.changed == "head":
-        if not a.head or not last.get("head") or a.head == last["head"]:
-            raise Refused("S-2", f"--changed head needs a --head other than the failed attempt's "
-                                 f"{last.get('head') or '(none recorded)'}")
-    elif a.changed == "load":
-        if a.load1 is None or last.get("load1") is None or not a.load1 < last["load1"]:
-            raise Refused("S-2", f"--changed load needs a --load1 below the failed attempt's "
-                                 f"{last.get('load1') if last.get('load1') is not None else '(none recorded)'}")
-    elif a.changed == "ground":
-        if not a.ground or not last.get("ground") or a.ground == last["ground"]:
-            raise Refused("S-2", f"--changed ground needs a --ground other than the failed attempt's "
-                                 f"{last.get('ground') or '(none recorded)'}")
-    return a.changed
+    key, value = {"head": ("head", a.head), "load": ("load1", a.load1), "ground": ("ground", a.ground)}[a.changed]
+    flag = "--load1" if key == "load1" else f"--{key}"
+    if value is None or value == "":
+        raise Refused("S-2", f"--changed {a.changed} needs {flag} with the retry's own value")
+    before = last.get(key)
+    if before is None:
+        return a.changed, True  # nothing to compare with: the change is recorded, unverified
+    if (not value < before) if key == "load1" else value == before:
+        word = "below" if key == "load1" else "other than"
+        raise Refused("S-2", f"--changed {a.changed} needs a {flag} {word} the failed attempt's {before}")
+    return a.changed, False
 
 
 def cmd_dispatch(lg, a):
@@ -394,7 +395,7 @@ def cmd_dispatch(lg, a):
                 if a.load1 is not None and a.load1 > LOAD_HEAVY_MAX:
                     raise Refused("S-1", f"load1 {a.load1} is above {LOAD_HEAVY_MAX:g}: no new heavy step (load "
                                          "breaker)")
-            changed = retry_checks(doc, step, a)
+            changed, unverified = retry_checks(doc, step, a)
         except Refused as e:
             if getattr(e, "write", False):
                 lg.write(doc)
@@ -410,6 +411,8 @@ def cmd_dispatch(lg, a):
                 t[k] = getattr(a, k)
         if changed:
             t["changed"] = changed
+            if unverified:
+                t["changed_unverified"] = True  # the failed attempt recorded no value to compare with
         step["attempts"].append(t)
         event(doc, "dispatch", step=a.step, intent=intent, attempt=n, holder=a.holder,
               generation=doc["lease"]["generation"], changed=changed, heavy_token=a.heavy_token)
@@ -569,10 +572,14 @@ def cmd_resume(lg, a):
                 event(doc, "reopen", step=step["id"], reason="the result's fact was not read back")
                 report["reopened"].append(step["id"])
             if op:
+                # Abandon only when a source read the step's fact as absent: the facts file names the step, or its
+                # own check ran and printed nothing. A check that cannot read, or no source at all, proves nothing.
+                read_absent = step["id"] in facts["steps"] or (bool(step.get("check")) and not unreadable)
                 if op["intent"] in facts["running"]:
                     report["running"].append(op["intent"])
-                elif not a.facts:
-                    # No facts file: nothing says the run stopped, so it stays open and the step is not run twice.
+                elif not a.facts or not read_absent:
+                    # Nothing says the run stopped short of its effect, so it stays open and the step is not run
+                    # twice (a merge or release redone blind).
                     report.setdefault("unknown", []).append(op["intent"])
                 else:
                     op["outcome"], op["ended_at"] = "abandoned", iso(now_dt())
@@ -593,7 +600,7 @@ def cmd_resume(lg, a):
         if nxt.get("result") and nxt["result"].get("unread"):
             print(f"unread: {nxt['id']} {nxt['result']['fact']} (no facts file or check reads it; resume with --facts)")
         elif op and op["intent"] in report.get("unknown", []):
-            print(f"unknown: {op['intent']} (no facts file says whether it runs; resume with --facts)")
+            print(f"unknown: {op['intent']} (no source reads whether it ran; resume with --facts naming the step)")
         else:
             print(f"running: {op['intent']}" if op else f"next: {nxt['id']}")
     return 0

@@ -14,7 +14,8 @@ the two refusals the strategy assigns to this repository.
   the fact kind that proves them, an intent `<stream>-<step>-<attempt>` written before every dispatch, results as
   facts read again, a breaker, and `resume`, which reads the ledger, then the facts (a facts file or each step's own
   `check` command), adopts or verifies what a fact proves, reopens a recorded result no fact backs, abandons an open
-  intent that is not running, and prints the first step without a result. Rules S-1 to S-6 (heavy token and the
+  intent only when a source read its fact as absent (a check that cannot read keeps it open), and prints the first
+  step without a result. Rules S-1 to S-6 (heavy token and the
   load breaker at load1 above 32; a retry names a change the ledger can check, waits 2, 8 and 30 minutes, and the
   fourth goes to the stream's judge as one finding; only the live holder writes; one run per intent; two reds of one
   cause open the breaker; nothing dispatches after a takeover before `resume`). The four hourly measures (units
@@ -25,7 +26,8 @@ the two refusals the strategy assigns to this repository.
   recorded. S-2, when the frozen plan carries `retries` (`backoff_minutes`, rising, at most three): a retry after a
   failed, cut, unfinished or enqueue-failed call names `--changed head|load|ground` and the guard checks it against
   the failed attempt (another `--head`, a lower `--load1`, another machine, route or listed fallback), waits its
-  turn, and is refused after the last wait. `plan check` refuses an unknown class, a class on a non-mechanical gate,
+  turn, and is refused after the last wait. A failed attempt that recorded no head or load never holds its retry:
+  the retry names its own value and is journaled `changed_unverified` (the ledger does the same). `plan check` refuses an unknown class, a class on a non-mechanical gate,
   a malformed `heavy_tokens` and falling or too many waits. `route-plan/1` gains `class`, `heavy_tokens` and
   `retries`.
 - **Why S-2 is off in the guard without `retries`:** frozen plans of running iterations and fabric-workspace
@@ -33,8 +35,8 @@ the two refusals the strategy assigns to this repository.
   mid-iteration. The ledger applies S-2 always. Turning it on by default is B-317.
 - **Rule ids `S-1` and `S-2`, not W-17 and W-18:** the W- series is the spec's, and these rules come from the
   strategy; `guard_client.py` reads any id after `refused:`.
-- Tests: `test/streams_test.py` (44 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 140 (`test_s1_*`,
-  `test_s2_*`, and the blind round's findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
+- Tests: `test/streams_test.py` (47 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 141 (`test_s1_*`,
+  `test_s2_*`, and the blind rounds' findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
   scripts' docstrings (`stage_checkpoint.py`: profile authority, ledger root and recovery, the retried offer's key;
   `waves.py`: the `validate`, `assign` and `sync-graph` refusals), and `cycle-guard.md`'s commands table becomes a
   pointer to the guard's docstring.

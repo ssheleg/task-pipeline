@@ -1180,12 +1180,17 @@ def retry_checks(cy, a, step, evs, mine, fb_index):
     if not a.changed:
         raise Refused("S-2", f"retry of {a.step} after a {calls[-1]['outcome']} call names no change: --changed "
                              "head|load|ground; an unchanged retry is refused")
-    if a.changed == "head" and (not a.head or not last.get("head") or a.head == last["head"]):
+    # A failed attempt that recorded no --head or --load1 cannot hold its retry: the retry names its own value and
+    # the reservation records the change as unverified, rather than leaving the step with no retry.
+    if a.changed == "head" and (not a.head or (last.get("head") and a.head == last["head"])):
         raise Refused("S-2", f"--changed head needs a --head other than the failed attempt's "
                              f"{last.get('head') or '(none recorded)'}")
-    if a.changed == "load" and (a.load1 is None or last.get("load1") is None or not a.load1 < last["load1"]):
+    if a.changed == "load" and (a.load1 is None or (last.get("load1") is not None
+                                                    and not a.load1 < last["load1"])):
         raise Refused("S-2", f"--changed load needs a --load1 below the failed attempt's "
                              f"{last.get('load1') if last.get('load1') is not None else '(none recorded)'}")
+    if (a.changed == "head" and not last.get("head")) or (a.changed == "load" and last.get("load1") is None):
+        a.changed_unverified = True
     if a.changed == "ground" and (a.machine, a.route, a.provider, fb_index) == (
             last.get("machine"), last.get("route"), last.get("provider"), last.get("fallback_index")):
         raise Refused("S-2", f"--changed ground needs another machine, route or listed fallback than the failed "
@@ -1379,6 +1384,7 @@ def authorize_checks(cy, a, evs, res):
             "minutes_used": 0, "at": iso(now_dt()), "exempt": exempt,
             "attempt": len(mine) + 1, "fallback_index": fb_index, "exception": exception,
             "heavy_token": heavy_token, "changed": changed,
+            "changed_unverified": bool(getattr(a, "changed_unverified", False)) or None,
             "registry": granted_by if exception else None,
             "links": {"request": a.request, "thread": a.thread, "tags": tags}}
 
@@ -1431,7 +1437,7 @@ def cmd_authorize(a):
             ev["tags"] = r["links"]["tags"]
         if a.pulse_dir:
             ev["pulse_dir"] = a.pulse_dir
-        for k in ("heavy_token", "changed"):
+        for k in ("heavy_token", "changed", "changed_unverified"):
             if r.get(k):
                 ev[k] = r[k]
         for k in ("head", "load1"):

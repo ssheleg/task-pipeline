@@ -1477,6 +1477,20 @@ class S2(Base):
         ev = c.journal("authorize")[-1]
         self.assertEqual((ev["changed"], ev["head"], ev["attempt"]), ("head", "bbb", 2))
 
+    def test_s2_a_failed_call_with_no_head_or_load_recorded_still_gets_its_retry(self):
+        # Round 4: an authorize without --head or --load1 that failed refused every head and load change as
+        # "(none recorded)". The retry names its own value and is recorded as unverified.
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c)
+        self.refused(c.build(1, "b2", "--changed", "head", env=at(4)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(4)))
+        ev = c.journal("authorize")[-1]
+        self.assertEqual((ev["changed"], ev["head"], ev.get("changed_unverified")), ("head", "bbb", True))
+        c2 = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c2)
+        self.ok(c2.build(1, "b2", "--changed", "load", "--load1", "9", env=at(4)))
+        self.assertTrue(c2.journal("authorize")[-1].get("changed_unverified"))
+
     def test_s2_retry_waits_its_turn(self):
         c = Cycle(self, "slots", mutate=retries())
         self.failed_first(c, "--head", "aaa")
