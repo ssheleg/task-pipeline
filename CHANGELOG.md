@@ -2,9 +2,9 @@
 
 Guards: 541 → **541**.
 
-The owner's decision of 2026-11-27 20:29 UTC (Fabric question `19b148bf`, task `1878a280`): the judges-by-complexity
-work stays private, on the operator's machines, and this public skill gets only an interface without its algorithm,
-parameters or schema names. This release is that interface.
+On 2026-11-27 the owner decided (Fabric question `19b148bf`, task `1878a280`) that the judges-by-complexity work
+stays private on the operator's machines; this public skill gets only the place where a host plugs in its own council,
+and this release is that place.
 
 - **`scripts/consilium.py`**: when `$TASK_PIPELINE_CONSILIUM_OVERRIDE` or `~/.config/task-pipeline/consilium.override`
   names a script, the command runs that script with the same arguments and returns its exit code; `off`, a run already
