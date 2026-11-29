@@ -1,3 +1,36 @@
+## v1.121.0 candidate: the walking skeleton, a wave step asks the cycle guard first (2026-11-29, #cycle-v2, lane L7, WP-13)
+
+- **Objective.** Cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11,
+  section 7 WP-13, decisions D-41 and D-60): wire `scripts/cycle_guard.py` into the skill's waves so a wave step asks
+  the guard before it runs and records after it, and refuse the `e1-rebound` plan (an exception whose iteration was
+  rewritten together with the plan's). Stacked on PR #200 (branch `feat/cycle-guard`, v1.120.0).
+- **Done.** `waves.py claim` (authorize before `graph.py claim` when `run.cycle.routePlan` or `--route-plan` names the
+  cycle directory; a refusal stops the claim with the guard's line, exit 3; a lost claim journals `enqueue-failed`
+  and frees the reservation) and `waves.py close` (`graph.py close`, then `record`, and `release` with
+  `--release-evidence`, only when the node closed). `run.cycle.routePlan` in `pipeline.schema.json`. In the guard:
+  the D-60 registry binding in `plan check|freeze|amend` and `authorize --exception`; D-41 an exception used only
+  when named; `plan check` refuses an exception for a role other than verdict or more than one request. Fixtures
+  `test/fixtures/cycle_guard/e1/`, `e1-used/`, `e1-other-iteration/`, `e1-rebound/`, `registry/exceptions.json`.
+- **Decisions.** (1) PR #200's decision (3) (an exception applied by role without a flag) is reversed: FW
+  `fable_call.py` now forwards `--exception` (`fable_call.py:320-321` on FW main), and the spec's FW acceptance
+  refuses an unnamed E-1 request, so both doors agree. (2) The registry is read from Git (`HEAD:` blob and
+  `FETCH_HEAD:` blob after `git fetch origin <default>`, 10 s), never from an override; tests build a scratch checkout
+  with a local bare origin. (3) A lost claim spends the step's attempt (its authorize is journaled), and its
+  reservation is freed by `record --outcome enqueue-failed`. (4) `waves.py close` decides "closed" by reading the
+  graph after `graph.py close` (node `done` and not done before), not by exit code, since exit 1 means both a stop
+  after a close and a refusal.
+- **Checks run (Mac Studio).** `python3 -m unittest test/cycle_guard_test.py` OK (111 tests); `python3
+  test/waves_test.py` PASS (182 cases); `npm test` exit 0; the WP-13 command on `min/` prints `refused: W-1 step X is
+  not in the frozen plan`, exit 3. Probed both ways: 15 of 16 new guard tests fail on the v1.120.0 guard; the waves
+  suite fails with the guard call removed. IP gate on the added lines: pass. Blind round: see the PR.
+- **Open.** The FW half of WP-13 (`fable_call.py` acceptance, `npm run test:cycle`) is fabric-workspace's lane. TP-6
+  (`graph.py claim` refusing a tokens route) still open, so `waves.py claim` does not refuse a tokens step by itself
+  (W-4 holds only at authorize). `waves.py` carries no `exception-used` event yet (the guard writes `exception` on the
+  `authorize` event). Merge order: PR #200 first, then this PR.
+- **PR.** see the PR for branch `feat/cycle-guard-waves`, not merged.
+- **Next task.** After PR #200 and this PR merge: WP-1's remaining rules on the guard (W-14 lives in TP-12), or
+  WP-8 (`audit --observed`, W-11), whichever the cycle lead dispatches.
+
 ## v1.120.0 candidate: the cycle guard aligned to the cycle v2 spec r3 (2026-11-29, #cycle-v2, lane L2, WP-1)
 
 - **Objective.** The cycle v2 spec, revision 3 (fabric-workspace branch `cycle-v2/spec-20261129`,
