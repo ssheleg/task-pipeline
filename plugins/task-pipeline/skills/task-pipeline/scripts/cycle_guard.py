@@ -701,20 +701,6 @@ def raise_alarm(cy, rule, step, reason, actor, retry=True):
     return key
 
 
-@contextlib.contextmanager
-def alarms_lock(cy):
-    """alarm.py's own lock on alarms.jsonl, so the guard's append never interleaves with the hook's."""
-    if fcntl is None:
-        yield
-        return
-    with open(cy.alarms_path + ".lock", "a") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
-
-
 HOOK_BUDGET = 10  # seconds the guard waits on all hooks together; a slower hook goes on in its own session
 
 
@@ -728,19 +714,24 @@ def flush_alarms():
     batch, PENDING_ALARMS[:] = list(PENDING_ALARMS), []
     t = now_dt()
     for cy in {id(c): c for c, *_ in batch}.values():
-        with alarms_lock(cy):
-            have = cy.alarms()
-            with open(cy.alarms_path, "a", encoding="utf-8") as fh:
-                for c, key, rule, step, reason, actor in batch:
-                    if c is not cy or key in have:
-                        continue
-                    have[key] = {}
-                    fh.write(json.dumps({
-                        "schema": "cycle-alarm/1", "at": iso(t), "key": key, "event": "raise", "attempt": 1,
-                        "iteration": cy.iteration, "rule": rule, "step": step, "reason": reason[:1000],
-                        "actor": actor, "dir": cy.dir, "deadline": iso(t + datetime.timedelta(minutes=15)),
-                        "delivered": False, "by": "cycle_guard",
-                        "error": None if escalate_cmd(cy) else "no escalate hook"}, ensure_ascii=False) + "\n")
+        # One O_APPEND write per record, never waiting on alarm.py's lock (it holds that lock for a whole board
+        # call): an appended line cannot tear alarm.py's, and its newer record of a key wins over this one.
+        have = cy.alarms()
+        for c, key, rule, step, reason, actor in batch:
+            if c is not cy or key in have:
+                continue
+            have[key] = {}
+            line = json.dumps({
+                "schema": "cycle-alarm/1", "at": iso(t), "key": key, "event": "raise", "attempt": 1,
+                "iteration": cy.iteration, "rule": rule, "step": step, "reason": reason[:1000],
+                "actor": actor, "dir": cy.dir, "deadline": iso(t + datetime.timedelta(minutes=15)),
+                "delivered": False, "by": "cycle_guard",
+                "error": None if escalate_cmd(cy) else "no escalate hook"}, ensure_ascii=False) + "\n"
+            fd = os.open(cy.alarms_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(fd, line.encode("utf-8"))
+            finally:
+                os.close(fd)
     procs = []
     for cy, key, rule, step, reason, actor in batch:
         cmd = escalate_cmd(cy)
@@ -932,27 +923,34 @@ def authorize_checks(cy, a, evs, res):
 
     # W-2 and W-5: the route is the step's own or the next listed fallback.
     fbs = step.get("fallback") or []
-    used_fb = sum(1 for e in mine if e.get("fallback_index") is not None)
+    used_idx = [e["fallback_index"] for e in mine if isinstance(e.get("fallback_index"), int)]
+    used_fb = max(used_idx) + 1 if used_idx else 0  # fallback entries reached so far, in list order
+    cur = route_of(step, fbs[used_fb - 1]) if used_fb else None  # the entry in use, retried within W-6
     primary = route_of(step, {})
     primary["model"] = step.get("model")
     fb_index = None
     if a.fallback_from:
         if a.fallback_from not in (a.step, step.get("route"), step.get("provider")):
             raise Refused("W-5", f"--fallback-from {a.fallback_from} names neither step {a.step} nor its route")
-        if used_fb >= len(fbs):
+        want = route_of(step, fbs[used_fb]) if used_fb < len(fbs) else None
+        if want and matches(want, a):
+            fb_index = used_fb
+        elif cur and matches(cur, a):
+            fb_index = used_fb - 1
+        elif want is None:
             raise Refused("W-5", f"step {a.step} has no listed fallback left ({used_fb} used of {len(fbs)})")
-        want = route_of(step, fbs[used_fb])
-        if not matches(want, a):
+        else:
             listed = any(matches(route_of(step, f), a) for f in fbs)
             raise Refused("W-5", f"{a.route}/{a.provider}/{a.model}@{a.machine} is "
                                  + ("not the next listed fallback" if listed else "not a listed fallback")
                                  + f" of {a.step} (next: {want['route']}/{want['provider']}/"
                                    f"{want['model'] or 'any'}@{want['machine']})")
-        fb_index = used_fb
     elif not matches(primary, a):
         nxt = route_of(step, fbs[used_fb]) if used_fb < len(fbs) else None
         if nxt and matches(nxt, a):
             fb_index = used_fb
+        elif cur and matches(cur, a):
+            fb_index = used_fb - 1
         elif a.route == "tokens" and step.get("route") != "tokens":
             raise Refused("W-5", f"step {a.step} ({role}) never falls back to tokens")
         elif any(matches(route_of(step, f), a) for f in fbs):
@@ -1397,7 +1395,8 @@ def final_gate(cy, evs, g):
     # Only a fallback the guard authorized counts (it carries fallback_index), and its actor's call must be journaled.
     fb_actors = {e.get("actor") for e in evs if e.get("event") == "fallback" and e.get("step") == sid
                  and e.get("fallback_index") is not None and not e.get("imported_from")}
-    fell = any(e.get("event") == "call" and e.get("step") == sid and e.get("actor") in fb_actors for e in evs)
+    fell = any(e.get("event") == "call" and e.get("step") == sid and e.get("actor") in fb_actors
+               and e.get("outcome") == "done" for e in evs)
     if isinstance(nf, dict) and nf.get("final") is False and fell:
         return {"type": "final-verdict", "step": sid, "final": False, "ruling": "verdict-not-final.json",
                 "passed": True}
@@ -1421,7 +1420,8 @@ def cmd_gate(a):
             raise Refused("W-8", "the journal is sealed (seal-final)")
         und = cy.undelivered(evs)
         if und:
-            raise Refused("W-9", f"undelivered alarm {', '.join(und)}: the gate stays shut until it is delivered")
+            raise Refused("W-9", f"undelivered alarm {', '.join(und)}: the gate stays shut until it is delivered "
+                                 "(alarm.py retry --dir, or alarm.py --dir --key <key> for a key only the journal has)")
         try:
             check_plan_intact(cy, evs)
         except Refused as e:

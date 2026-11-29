@@ -10,7 +10,7 @@
   (also `queued`, `enqueue-failed` for the dispatcher) and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
   `audit`, `status --json`; exit 0, 2, 3 (`refused: W-<n> <reason>`), 4. `templates/route-plan.schema.json` (new, listed
   in `templates/README.md`), `references/cycle-guard.md` rewritten, `assets/cycle-route.example.json` removed (the old
-  shape). `test/cycle_guard_test.py` rewritten (95 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
+  shape). `test/cycle_guard_test.py` rewritten (98 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
   acceptance fixture, frozen; `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/`, `alarm_stub.py`);
   `test/__init__.py` makes `python3 -m unittest test/cycle_guard_test.py` work.
 - **Decisions.** (1) Watcher steps (`watch.peer.<role>`) and session-ladder events need no plan step: `record --event`
@@ -24,7 +24,7 @@
   (W-7) is cumulative USD (the reserve kept aside) and session minutes; slots, judge calls and token requests refuse
   only the steps that need them. (7) Version v1.120.0: PR #199 (lane L1, WP-2, first in the spec's order) claims
   v1.119.0.
-- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (95 tests); the WP-13 command
+- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (98 tests); the WP-13 command
   on `test/fixtures/cycle_guard/min` prints `refused: W-1 step X is not in the frozen plan`, exit 3, nothing written;
   `test/validate.py` PASS; `test/prompt_lint.py` PASS (words at or under the baseline 194,901); `npm test` exit 0. A blind
   unit-tier round (a fresh Claude subagent) found two blocking items: `record --outcome queued` (sent by
@@ -46,7 +46,12 @@
   lifts only the iteration's cap for a role's single request; requests count per step and actor as the larger of
   authorizes and calls; two tests. Decision (3) above is narrowed accordingly; `fable_call.py` is more permissive and
   is named in B-311. Round 6 (product tier, docs against code and spec) found one: `cycle-guard.md` no longer named
-  the unguarded token callers and `graph.py claim`, while B-205 and two references send readers there; fixed.
+  the unguarded token callers and `graph.py claim`, while B-205 and two references send readers there; fixed. Round 7
+  (one toy iteration through the real CLI and adapters) found every step as the spec asks, and one blocker: the
+  guard waited without limit on alarm.py's lock, which alarm.py holds for a whole board call, so a slow board still
+  got the guard killed after its grant was written. Fixed: one O_APPEND write per record, no lock wait; the W-9
+  refusal names how to deliver a journal-only key; a fallback is retried within its own attempts; a failed fallback
+  call does not close L5; three tests.
 - **Open.** WP-8: `audit --observed` (exits 2 now, never a silent pass) and W-11 pulses (`--pulse-dir` is journaled,
   not checked). TP-6 (WP-6): `graph.py claim` refusing a tokens route (`test_w4_tokens_route_cannot_claim`). B-205: this
   skill's own token callers do not call the guard. B-206: the alarm's hand-back and retro lines. For fabric-workspace:

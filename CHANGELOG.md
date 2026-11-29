@@ -22,7 +22,7 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   case), W-7 (USD, token requests, slots, session minutes and judge calls reserved under `fcntl.flock`; reserve roles
   exempt from the stop; a slot freed only by `release --evidence` with verified termination, expiry alarms and never
   frees; a release before the record keeps the reserved USD counted; the dispatcher's `queued` record keeps the
-  reservation open and closes no stage), the gate half of W-8, W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape written first, then the
+  reservation open and closes no stage), the gate half of W-8, W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
   hooks started in their own session after the journal lock is released, at most 10 s waited; a journaled alarm with
   no record counts as undelivered; an undelivered alarm in
   `alarms.jsonl` shuts every gate), W-10 (a Studio dispatch carries request id, thread id and tags; a restart inherits
@@ -38,7 +38,7 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   doctrine map and the portability manifest.
 - To hold the prompt-lint word ratchet, the lessons index mechanics move verbatim from `iteration.md` to a comment
   block at the end of `scripts/lessons.py`, so no line number cited elsewhere moves; `iteration.md` keeps a pointer.
-- **`test/cycle_guard_test.py`** (rewritten, in `npm test`): 95 cases named as the spec's table names them, over the
+- **`test/cycle_guard_test.py`** (rewritten, in `npm test`): 98 cases named as the spec's table names them, over the
   fixtures `test/fixtures/cycle_guard/` (`min/`, `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/` and a stub
   escalate hook), the two-process race for the last slot included. `test/__init__.py` lets
   `python3 -m unittest test/cycle_guard_test.py` find it.
