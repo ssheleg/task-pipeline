@@ -25,8 +25,9 @@ before intake, `full` after the planning step), `pools`, `budget` (`usd`,
 `reserve` (the verdict's money and request, and the exempt roles), `hooks.escalate`,
 `steps[]` (id, stage, role, route, provider, model as a tier, machine, budget,
 fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
-lifts the iteration's cap for one role's single request, never a retry, only with
-the owner's board message id (`owner_word`), only for its own iteration.
+lifts the iteration cap for a role's one request, never a retry: with an
+`owner_word`, in its iteration, named by `--exception`, held unchanged by the
+committed registry (D-60).
 
 ## The commands
 

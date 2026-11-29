@@ -8,6 +8,7 @@ temporary directory and runs the guard as a process, the way the estate's adapte
 
     python3 test/cycle_guard_test.py        (or python3 -m unittest test/cycle_guard_test.py)
 """
+import hashlib
 import json
 import os
 import shutil
@@ -22,6 +23,22 @@ FIX = os.path.join(ROOT, "test/fixtures/cycle_guard")
 SPEC_MODEL = "anthropic/claude-fable-5.2"
 
 
+E1 = {"rule": "W-3", "role": "verdict", "requests": 1, "iteration": "cv2-i0", "owner_word": "4792b2a2",
+      "granted_by": "cycle coordinator, spec D-41", "granted_at": "2026-11-29T16:25:00Z",
+      "reason": "fixture copy of fabric-workspace tools/cycle/exceptions.json"}
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"] + list(args),
+                   check=True, capture_output=True, env={**os.environ, **GIT_ENV}, timeout=60)
+
+
+def registry_doc(**entries):
+    return {"schema": "cycle-exceptions/1", "note": "test registry", "exceptions": entries}
+
+
 def run(args, cwd=None, env=None):
     p = subprocess.run([sys.executable, GUARD] + list(args), cwd=cwd, capture_output=True, text=True,
                        env=env, timeout=120)
@@ -31,11 +48,17 @@ def run(args, cwd=None, env=None):
 class Cycle:
     """A fixture copied into a temporary directory, frozen unless told otherwise."""
 
-    def __init__(self, test, fixture, mutate=None, freeze=True, fail_hook=False):
+    def __init__(self, test, fixture, mutate=None, freeze=True, fail_hook=False, registry="auto"):
         self.tmp = tempfile.mkdtemp(prefix="cycle-guard-")
         test.addCleanup(shutil.rmtree, self.tmp, True)
         self.dir = os.path.join(self.tmp, "cycle")
         shutil.copytree(os.path.join(FIX, fixture), self.dir)
+        # D-60: a fixture with exceptions sits in a checkout whose committed registry holds E-1 for cv2-i0.
+        if registry == "auto":
+            registry = registry_doc(**{"E-1": E1}) if self.plan().get("exceptions") else None
+        if registry is not None:
+            git(self.tmp, "init", "-q")
+            self.commit_registry(registry)
         shutil.copy(os.path.join(FIX, "alarm_stub.py"), self.tmp)
         self.env = dict(os.environ, CYCLE_GUARD_ESCALATE=f"{sys.executable} {os.path.join(self.tmp, 'alarm_stub.py')}")
         self.env.pop("CYCLE_GUARD_NOW", None)
@@ -48,6 +71,19 @@ class Cycle:
         if freeze:
             code, out, err = self.g("plan", "freeze")
             test.assertEqual(code, 0, out + err)
+
+    def commit_registry(self, doc, rel="tools/cycle/exceptions.json"):
+        path = self.write_registry(doc, rel)
+        git(self.tmp, "add", "--", rel)
+        git(self.tmp, "commit", "-q", "-m", "registry", "--", rel)
+        return path
+
+    def write_registry(self, doc, rel="tools/cycle/exceptions.json"):
+        path = os.path.join(self.tmp, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=1)
+        return path
 
     def plan(self):
         with open(os.path.join(self.dir, "route-plan.json"), encoding="utf-8") as fh:
@@ -78,8 +114,8 @@ class Cycle:
     def spec(self, actor, *extra):
         return self.auth("C1.D3.spec", actor, "tokens", "openrouter", SPEC_MODEL, "macbook", *extra)
 
-    def verdict(self, actor, *extra):
-        return self.auth("C5.L5.verdict", actor, "tokens", "openrouter", SPEC_MODEL, "macbook", *extra)
+    def verdict(self, actor, *extra, env=None):
+        return self.auth("C5.L5.verdict", actor, "tokens", "openrouter", SPEC_MODEL, "macbook", *extra, env=env)
 
     def rec(self, step, actor, outcome="done", seconds=60, cost=0, *extra, env=None):
         return self.g("record", "--step", step, "--actor", actor, "--outcome", outcome, "--seconds", str(seconds),
@@ -248,9 +284,12 @@ class W3(Base):
         c = Cycle(self, "reserve")
         for x in ("x1", "x2", "x3"):
             self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
-        self.ok(c.verdict("v1"))
+        self.ok(c.verdict("v1", "--exception", "E-1"))
         self.assertEqual(c.journal("authorize")[-1].get("exception"), "E-1")
+        self.assertEqual([e["exception"] for e in c.journal("exception-used")], ["E-1"])
         self.refused(c.verdict("v2"), "W-3")
+        self.refused(c.verdict("v3", "--exception", "E-1"), "W-3")
+        self.assertEqual(len(c.journal("exception-used")), 1)
 
     def test_w3_exception_without_owner_word_refused(self):
         def m(p):
@@ -287,6 +326,304 @@ class W3(Base):
     def test_w3_named_exception_must_hold(self):
         c = Cycle(self, "reserve")
         self.refused(c.verdict("v1", "--exception", "E-9"), "W-3")
+
+    # The cv2-i0 drill (lane L2b): an exception applies only when named with --exception.
+    def test_w3_exception_never_implicit(self):
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        dry = c.verdict("v0", "--dry-run")
+        self.refused(dry, "W-3")
+        self.assertNotIn("exception E-1", dry[1])
+        res = c.verdict("v1")
+        self.refused(res, "W-3")
+        self.assertIn("the iteration already has 3 token requests", res[1])
+        self.assertEqual(c.journal("exception-used"), [])
+        self.assertFalse(any(e.get("exception") for e in c.journal("authorize")))
+
+    def test_w3_no_exception_refuses_second_verdict_request(self):
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        self.ok(c.verdict("v1", "--exception", "E-1"))
+        for extra in (("--dry-run",), ()):
+            res = c.verdict("v2", *extra)
+            self.refused(res, "W-3")
+            self.assertNotIn("exception E-1", res[1])
+        self.assertEqual(len(c.journal("exception-used")), 1)
+
+    def test_w3_exception_keeps_per_role_cap(self):
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        self.refused(c.rec("C5.L5.verdict", "v0", "failed", 5, 0), "W-8")  # an earlier verdict request, no exception
+        res = c.verdict("v1", "--exception", "E-1")
+        self.refused(res, "W-3")
+        self.assertIn("role verdict already has 1 request", res[1])
+        self.assertEqual(c.journal("exception-used"), [])
+
+    # D-60: the committed registry binds an exception, field by field.
+    def test_w3_exception_rebound_iteration_refused(self):
+        def m(p):
+            p["iteration"] = "cv2-i1"
+            p["exceptions"][0]["iteration"] = "cv2-i1"
+            p["tags"] = ["#cycle-v2", "#cv2-i1"]
+        c = Cycle(self, "reserve", mutate=m, freeze=False)
+        for cmd in (("plan", "check"), ("plan", "freeze")):
+            res = c.g(*cmd)
+            self.refused(res, "W-3")
+            self.assertIn("the registry binds it", res[1])
+        self.assertEqual(c.journal("plan-frozen"), [])
+        # Frozen against another committed registry, authorize still reads the default one and refuses.
+        alt = c.commit_registry(registry_doc(**{"E-1": dict(E1, iteration="cv2-i1")}), "alt/exceptions.json")
+        self.ok(c.g("plan", "freeze", "--registry", alt))
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        res = c.verdict("v1", "--exception", "E-1")
+        self.refused(res, "W-3")
+        self.assertIn("the registry binds it", res[1])
+        self.assertEqual(c.journal("exception-used"), [])
+
+    def test_w3_exception_local_registry_edit_grants_nothing(self):
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        # A working-tree edit that keeps E-1 identical still grants nothing: the file is not the committed one.
+        c.write_registry(registry_doc(**{"E-1": E1, "E-2": dict(E1, role="spec-author")}))
+        res = c.verdict("v1", "--exception", "E-1")
+        self.refused(res, "W-3")
+        self.assertIn("uncommitted change", res[1])
+        self.refused(c.g("plan", "check"), "W-3")
+        # Staged but not committed is the same.
+        git(c.tmp, "add", "--", "tools/cycle/exceptions.json")
+        self.refused(c.verdict("v2", "--exception", "E-1"), "W-3")
+        self.assertEqual(c.journal("exception-used"), [])
+
+    def test_w3_exception_untracked_registry_grants_nothing(self):
+        c = Cycle(self, "reserve", registry=None, freeze=False)
+        git(c.tmp, "init", "-q")
+        c.write_registry(registry_doc(**{"E-1": E1}))
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("not tracked in HEAD", res[1])
+
+    # The blind round of L2b: HEAD's blob binds, whatever git is told to overlook on disk.
+    def _revoked(self):
+        """A frozen reserve cycle whose committed registry was then revoked (E-1 removed), the cap spent."""
+        c = Cycle(self, "reserve")
+        c.commit_registry(registry_doc())
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        self.refused(c.verdict("v0", "--exception", "E-1", "--dry-run"), "W-3")
+        return c
+
+    def assert_no_grant(self, c, *extra):
+        res = c.verdict("v1", "--exception", "E-1", *extra)
+        self.refused(res, "W-3")
+        self.assertEqual(c.journal("exception-used"), [])
+        return res
+
+    def test_w3_registry_hidden_edit_grants_nothing(self):
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            c = self._revoked()
+            c.write_registry(registry_doc(**{"E-1": E1}))
+            git(c.tmp, "update-index", flag, "tools/cycle/exceptions.json")
+            self.assertIn("uncommitted change", self.assert_no_grant(c)[1])
+
+    def test_w3_registry_symlink_grants_nothing(self):
+        c = self._revoked()
+        reg = os.path.join(c.tmp, "tools/cycle/exceptions.json")
+        c.write_registry(registry_doc(**{"E-1": E1}), "tools/cycle/local.json")
+        os.remove(reg)
+        os.symlink("local.json", reg)
+        self.assertIn("not a regular file", self.assert_no_grant(c)[1])
+
+    def test_w3_registry_glob_name_is_literal(self):
+        c = self._revoked()
+        with open(os.path.join(c.tmp, ".gitignore"), "w") as fh:
+            fh.write("tools/cycle/ex*s.json\n")
+        glob = c.write_registry(registry_doc(**{"E-1": E1}), "tools/cycle/ex*s.json")
+        self.assertIn("not tracked in HEAD", self.assert_no_grant(c, "--registry", glob)[1])
+
+    def test_w3_registry_from_another_repository_refused(self):
+        c = self._revoked()
+        other = tempfile.mkdtemp(prefix="cycle-guard-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        git(other, "init", "-q")
+        os.makedirs(os.path.join(other, "x"))
+        with open(os.path.join(other, "x/e.json"), "w") as fh:
+            json.dump(registry_doc(**{"E-1": E1}), fh)
+        git(other, "add", "x/e.json")
+        git(other, "commit", "-q", "-m", "r")
+        res = self.assert_no_grant(c, "--registry", os.path.join(other, "x/e.json"))
+        self.assertIn("outside the cycle directory's checkout", res[1])
+
+    def _granting_blob(self, c):
+        """Write a granting registry beside the revoked HEAD one; return its blob id (not committed)."""
+        path = c.write_registry(registry_doc(**{"E-1": E1}))
+        out = subprocess.run(["git", "-C", c.tmp, "hash-object", "-w", path], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        return out
+
+    def _git_out(self, c, *args):
+        return subprocess.run(["git", "-C", c.tmp] + list(args), capture_output=True, text=True, check=True,
+                              env={**os.environ, **GIT_ENV}).stdout.strip()
+
+    def test_w3_registry_replace_objects_ignored(self):
+        # A replaced HEAD commit whose tree holds E-1: git status reads clean, HEAD's own tree does not hold it.
+        c = self._revoked()
+        self._granting_blob(c)
+        git(c.tmp, "add", "--", "tools/cycle/exceptions.json")
+        tree = self._git_out(c, "write-tree")
+        fake = self._git_out(c, "commit-tree", tree, "-p", "HEAD", "-m", "fake")
+        git(c.tmp, "replace", "HEAD", fake)
+        self.assert_no_grant(c)
+        # A replaced blob with the edit hidden from status.
+        c = self._revoked()
+        head_blob = self._git_out(c, "rev-parse", "HEAD:tools/cycle/exceptions.json")
+        new_blob = self._granting_blob(c)
+        git(c.tmp, "replace", "-f", head_blob, new_blob)
+        git(c.tmp, "update-index", "--skip-worktree", "tools/cycle/exceptions.json")
+        self.assert_no_grant(c)
+
+    def test_w3_registry_ignores_git_environment(self):
+        c = self._revoked()
+        other = tempfile.mkdtemp(prefix="cycle-guard-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        git(other, "init", "-q")
+        c.write_registry(registry_doc(**{"E-1": E1}))
+        env = {**os.environ, **GIT_ENV, "GIT_DIR": os.path.join(other, ".git"), "GIT_WORK_TREE": c.tmp}
+        for cmd in (["add", "tools/cycle/exceptions.json"], ["commit", "-q", "-m", "other"]):
+            subprocess.run(["git", "-C", c.tmp] + cmd, check=True, capture_output=True, env=env)
+        res = c.verdict("v1", "--exception", "E-1",
+                        env={"GIT_DIR": os.path.join(other, ".git"), "GIT_WORK_TREE": c.tmp})
+        self.refused(res, "W-3")
+        self.assertEqual(c.journal("exception-used"), [])
+        # A hidden replace ref base.
+        c = self._revoked()
+        self._granting_blob(c)
+        git(c.tmp, "add", "--", "tools/cycle/exceptions.json")
+        tree = self._git_out(c, "write-tree")
+        fake = self._git_out(c, "commit-tree", tree, "-p", "HEAD", "-m", "fake")
+        head = self._git_out(c, "rev-parse", "HEAD")
+        git(c.tmp, "update-ref", f"refs/hidden/{head}", fake)
+        git(c.tmp, "checkout", "-q", "HEAD", "--", "tools/cycle/exceptions.json")
+        git(c.tmp, "reset", "-q")
+        c.write_registry(registry_doc(**{"E-1": E1}))
+        git(c.tmp, "update-index", "--skip-worktree", "tools/cycle/exceptions.json")
+        res = c.verdict("v1", "--exception", "E-1", env={"GIT_REPLACE_REF_BASE": "refs/hidden/"})
+        self.refused(res, "W-3")
+        self.assertEqual(c.journal("exception-used"), [])
+
+    def test_w3_registry_repository_in_cycle_dir_refused(self):
+        c = self._revoked()
+        git(c.dir, "init", "-q")
+        c.write_registry(registry_doc(**{"E-1": E1}), "cycle/tools/cycle/exceptions.json")
+        git(c.dir, "add", "tools/cycle/exceptions.json")
+        git(c.dir, "commit", "-q", "-m", "nested")
+        self.assertIn("its own repository", self.assert_no_grant(c)[1])
+
+    def test_w3_registry_nested_parent_repository_refused(self):
+        # A repository made between the project checkout and the cycle directory is not the project's history.
+        c = self._revoked()
+        runs = os.path.join(c.tmp, "runs")
+        os.makedirs(os.path.join(runs, "tools/cycle"))
+        git(runs, "init", "-q")
+        with open(os.path.join(runs, "tools/cycle/exceptions.json"), "w") as fh:
+            json.dump(registry_doc(**{"E-1": E1}), fh)
+        git(runs, "add", "tools/cycle/exceptions.json")
+        git(runs, "commit", "-q", "-m", "nested")
+        shutil.move(c.dir, os.path.join(runs, "cycle"))
+        c.dir = os.path.join(runs, "cycle")
+        self.assertIn("nested in another checkout", self.assert_no_grant(c)[1])
+
+    def test_w3_registry_dotgit_redirect_refused(self):
+        # A .git file in the checkout root pointing at another repository's gitdir.
+        c = self._revoked()
+        other = tempfile.mkdtemp(prefix="cycle-guard-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        git(other, "init", "-q")
+        os.makedirs(os.path.join(other, "tools/cycle"))
+        doc = registry_doc(**{"E-1": E1})
+        with open(os.path.join(other, "tools/cycle/exceptions.json"), "w") as fh:
+            json.dump(doc, fh, indent=1)
+        git(other, "add", "tools/cycle/exceptions.json")
+        git(other, "commit", "-q", "-m", "other")
+        os.rename(os.path.join(c.tmp, ".git"), os.path.join(c.tmp, ".git-real"))
+        with open(os.path.join(c.tmp, ".git"), "w") as fh:
+            fh.write(f"gitdir: {os.path.join(other, '.git')}\n")
+        c.write_registry(doc)
+        self.assertIn("points at another repository", self.assert_no_grant(c)[1])
+
+    def test_w3_registry_linked_worktree_still_grants(self):
+        c = Cycle(self, "reserve", freeze=False)
+        git(c.tmp, "add", "-A")
+        git(c.tmp, "commit", "-q", "-m", "all")
+        wt = os.path.join(tempfile.mkdtemp(prefix="cycle-guard-wt-"), "wt")
+        self.addCleanup(shutil.rmtree, os.path.dirname(wt), True)
+        git(c.tmp, "worktree", "add", "-q", "--detach", wt)
+        c.dir = os.path.join(wt, "cycle")
+        self.ok(c.g("plan", "freeze"))
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        self.ok(c.verdict("v1", "--exception", "E-1"))
+
+    def test_w3_registry_hook_not_a_path_refused(self):
+        def m(p):
+            p.setdefault("hooks", {})["registry"] = 5
+        c = Cycle(self, "reserve", mutate=m, freeze=False)
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("hooks.registry is 5", res[1])
+
+    def test_w3_exception_used_names_its_registry(self):
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        self.ok(c.verdict("v1", "--exception", "E-1"))
+        (ev,) = c.journal("exception-used")
+        self.assertEqual(ev["owner_word"], "4792b2a2")
+        self.assertTrue(ev["registry"].endswith("tools/cycle/exceptions.json"))
+        with open(os.path.join(c.tmp, "tools/cycle/exceptions.json"), "rb") as fh:
+            self.assertEqual(ev["registry_sha256"], hashlib.sha256(fh.read()).hexdigest())
+
+    def test_w3_registry_too_deep_refused_not_crashed(self):
+        c = Cycle(self, "reserve", registry=None, freeze=False)
+        git(c.tmp, "init", "-q")
+        path = os.path.join(c.tmp, "tools/cycle/exceptions.json")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w") as fh:
+            fh.write("[" * 200000 + "]" * 200000)
+        git(c.tmp, "add", "tools/cycle/exceptions.json")
+        git(c.tmp, "commit", "-q", "-m", "deep")
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("cannot be read", res[1])
+
+    def test_w3_exception_not_in_registry_refused(self):
+        c = Cycle(self, "reserve", registry=registry_doc(**{"E-2": E1}), freeze=False)
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("not in the committed registry", res[1])
+        self.refused(c.g("plan", "freeze"), "W-3")
+
+    def test_w3_exception_outside_a_checkout_refused(self):
+        c = Cycle(self, "reserve", registry=None, freeze=False)
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("no git checkout", res[1])
+
+    def test_w3_registry_from_plan_hooks(self):
+        def m(p):
+            p.setdefault("hooks", {})["registry"] = "reg/ex.json"
+        c = Cycle(self, "reserve", mutate=m, registry=None, freeze=False)
+        git(c.tmp, "init", "-q")
+        c.commit_registry(registry_doc(**{"E-1": E1}), "reg/ex.json")
+        self.ok(c.g("plan", "freeze"))
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        self.ok(c.verdict("v1", "--exception", "E-1"))
+        self.assertEqual(len(c.journal("exception-used")), 1)
 
     def test_w3_token_step_with_retry_attempts_refused_by_plan(self):
         def m(p):
@@ -933,7 +1270,9 @@ class Plan(Base):
         p = c.plan()
         p["exceptions"][0].update(requests=9, role="spec-author")
         c.write_plan(p)
-        self.ok(c.g("plan", "check"))
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")  # the registry already refuses the widened entry (D-60)
+        self.assertIn("the registry binds it", res[1])
         res = c.g("plan", "amend", "--reason", "more", "--by", "lead")
         self.refused(res, "W-3")
         self.assertIn("changes exception E-1", res[1])
@@ -970,7 +1309,9 @@ class Plan(Base):
 
     def test_plan_every_fixture_passes(self):
         for name in ("min", "two-roles", "slots", "gates", "envelope", "reserve"):
-            code, out, err = run(["plan", "check", "--dir", os.path.join(FIX, name)])
+            # A copy, so a fixture with exceptions sits beside its committed registry (D-60).
+            c = Cycle(self, name, freeze=False)
+            code, out, err = c.g("plan", "check")
             self.assertEqual(code, 0, f"{name}: {out}{err}")
 
 

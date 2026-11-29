@@ -44,7 +44,8 @@
       "type": "object",
       "properties": {
         "escalate": {"type": ["string", "array"], "description": "run with --dir --rule --step --reason --actor on every refusal, once per key"},
-        "plan_item": {"type": ["string", "array"]}
+        "plan_item": {"type": ["string", "array"]},
+        "registry": {"type": "string", "description": "the committed cycle-exceptions/1 registry, relative to the git root of the cycle directory (default tools/cycle/exceptions.json); an exception counts only when its entry here is identical and the file is unchanged against HEAD (spec D-60)"}
       }
     },
     "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},
