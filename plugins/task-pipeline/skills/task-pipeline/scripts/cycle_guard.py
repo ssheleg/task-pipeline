@@ -28,7 +28,7 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
     audit [--stage S]              the journal against the plan after the fact (W-2, W-8); exit 4 per finding
     status [--json]                budgets, reservations, token requests, alarms, gates, STOP reasons
 
-Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: W-<n> <reason>`), 4 deviation found.
+Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: <W-n|S-n> <reason>`), 4 deviation found.
 Every refusal outside --dry-run and `plan check` journals a `refuse` event and raises one alarm per key
 `W-<n>:<step>` through the plan's `hooks.escalate` (or $CYCLE_GUARD_ESCALATE), called with --dir --rule
 --step --reason --actor (S-1 and S-2 are journaled only). A hook that fails leaves an undelivered record in
@@ -633,13 +633,18 @@ def amend_problems(old, new):
         o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
         if o and o.get("class") == "heavy" and s.get("class") != "heavy":
             out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
-    def heavy_gates(gl):
-        return sorted(json.dumps([g.get("repo"), g.get("command")]) for g in (gl if isinstance(gl, list) else [])
-                      if isinstance(g, dict) and g.get("class") == "heavy")
+    # A heavy gate keeps its class (matched by repo and command) and a stage never holds fewer heavy gates; its
+    # command may change, since amend is the only way to fix one (W-13).
+    def gates_of(gl):
+        return [g for g in (gl if isinstance(gl, list) else []) if isinstance(g, dict)]
     for g_stage, gl in (old.get("gates") or {}).items():
-        kept = heavy_gates((new.get("gates") or {}).get(g_stage))
-        if any(g not in kept for g in heavy_gates(gl)):
+        was = [g for g in gates_of(gl) if g.get("class") == "heavy"]
+        now = gates_of((new.get("gates") or {}).get(g_stage))
+        ids = {json.dumps([g.get("repo"), g.get("command")]) for g in was}
+        if any(g.get("class") != "heavy" and json.dumps([g.get("repo"), g.get("command")]) in ids for g in now):
             out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
+        elif sum(1 for g in now if g.get("class") == "heavy") < len(was):
+            out.append(("S-1", f"amend leaves {g_stage} fewer heavy gates than {len(was)}"))
     ot, nt = old.get("heavy_tokens"), new.get("heavy_tokens")
     if isinstance(ot, list) and (not isinstance(nt, list) or set(nt) - set(ot)):
         out.append(("S-1", "amend widens heavy_tokens"))
@@ -981,6 +986,12 @@ def flush_alarms():
             pass  # it delivers on its own, or its record stays undelivered and the gate stays shut
 
 
+def lead_first(probs):
+    """The problems with the one a refusal is filed under first, so a reader of the first line reads the filed rule."""
+    top = lead(probs) if probs else None
+    return ([top] + [p for p in probs if p is not top]) if top else []
+
+
 def lead(probs):
     """The problem a refusal is filed under: the first W- one when there is one, since S- rules raise no alarm and
     an S- problem first would hide a W- problem's alarm until the next attempt."""
@@ -1022,7 +1033,7 @@ def cmd_plan(a):
         # D-60: an exception holds only when the committed registry holds an identical entry.
         probs += registry_problems(cy, plan, a.registry)
     if a.plan_cmd == "check":
-        for rule, reason in probs:
+        for rule, reason in lead_first(probs):
             print(f"refused: {rule} {reason}")
         if probs:
             return 3
@@ -1034,7 +1045,7 @@ def cmd_plan(a):
             print("refused: W-8 the journal is sealed (seal-final)")
             return 3
         if probs:
-            for rule, reason in probs:
+            for rule, reason in lead_first(probs):
                 print(f"refused: {rule} {reason}")
             if a.plan_cmd == "amend" or not a.check_only:
                 rule, reason = lead(probs)
@@ -1087,7 +1098,7 @@ def cmd_plan(a):
                           "plan", a.by)
         ap = amend_problems(old, plan)
         if ap:
-            for rule, reason in ap:
+            for rule, reason in lead_first(ap):
                 print(f"refused: {rule} {reason}")
             rule, reason = lead(ap)
             return refuse(cy, rule, f"plan amend: {reason}", "plan", a.by)

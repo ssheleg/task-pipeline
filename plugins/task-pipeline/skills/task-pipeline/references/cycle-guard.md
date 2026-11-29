@@ -2,7 +2,7 @@
 
 A cycle (an [`iteration`](iteration.md) around its [`waves`](waves.md)) spends only
 where its route plan said. `scripts/cycle_guard.py` is the watcher's rules W-1 to
-W-13 as refusals in code (exit 3, stdout `refused: W-<n> <reason>`), never warnings.
+W-13 as refusals in code (exit 3, stdout `refused: <rule> <reason>`), never warnings.
 The owner, 2026-11-29 (cycle v2): every step's route fixed in advance, tokens only
 for the spec and the final verdict, one request each; a fallback only as planned;
 budgets with a stop; every call journaled; an alarm on any deviation. Without it a

@@ -1519,9 +1519,34 @@ class S2(Base):
         code, out, _ = c.g("plan", "amend", "--reason", "probe", "--by", "ceo")
         self.assertEqual(code, 3, out)
         self.assertIn("refused: S-1 ", out)
+        self.assertTrue(out.startswith("refused: W-7 "), out)  # the first line names the filed rule
         self.assertEqual(c.journal("refuse")[-1]["rule"], "W-7")
         with open(os.path.join(c.dir, "hook.log"), encoding="utf-8") as fh:
             self.assertIn("W-7:plan", fh.read())
+
+    def test_s1_amend_may_change_a_heavy_gates_command_never_its_class_or_count(self):
+        # Unit and seam round 7: heavy gates were matched by (repo, command), so fixing a heavy gate's command was
+        # refused "makes a heavy gate light", although amend is the only way to change a command (W-13).
+        def m(p):
+            p["gates"]["B2"][0]["class"] = "heavy"
+        c = Cycle(self, "slots", mutate=m)
+        p = c.plan()
+        p["gates"]["B2"][0]["command"] = ["python3", "-c", "raise SystemExit(0)", "--extra"]
+        c.write_plan(p)
+        self.ok(c.g("plan", "amend", "--reason", "fix the command", "--by", "lead"))
+        light = c.plan()
+        light["gates"]["B2"][0]["class"] = "light"
+        c.write_plan(light)
+        res = c.g("plan", "amend", "--reason", "probe", "--by", "lead")
+        self.refused(res, "S-1")
+        self.assertIn("heavy gate of B2 light", res[1])
+        gone = c.plan()
+        gone["gates"]["B2"][0].pop("class")
+        gone["gates"]["B2"][0]["command"] = ["python3", "-c", "pass"]
+        c.write_plan(gone)
+        res = c.g("plan", "amend", "--reason", "probe", "--by", "lead")
+        self.refused(res, "S-1")
+        self.assertIn("fewer heavy gates", res[1])
 
     def test_s2_retry_waits_its_turn(self):
         c = Cycle(self, "slots", mutate=retries())

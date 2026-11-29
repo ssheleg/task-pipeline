@@ -43,7 +43,7 @@
     "hooks": {
       "type": "object",
       "properties": {
-        "escalate": {"type": ["string", "array"], "description": "run with --dir --rule --step --reason --actor on every refusal, once per key"},
+        "escalate": {"type": ["string", "array"], "description": "run with --dir --rule --step --reason --actor on every W- refusal, once per key W-<n>:<step>; S- refusals are journaled only"},
         "plan_item": {"type": ["string", "array"]},
         "registry": {"type": "string", "description": "the committed cycle-exceptions/1 registry, relative to the git root of the cycle directory (default tools/cycle/exceptions.json); an exception counts only when its entry here is identical and the file is unchanged against HEAD (spec D-60)"}
       }
