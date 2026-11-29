@@ -20,7 +20,8 @@
   first), r3-3 found `ledger.py` following a pointer whose target links out of the project (fixed: one rule in both
   scripts, tests seen failing first), r3-4 found the checkpoint's rule narrower for a relocated `--ledger` (fixed,
   test seen failing first) and older hand-made-shape paths (B-261), r3-5 (code and claims read apart) nothing
-  blocking in code and three doc claims fixed, r3-6 on the final commit; all in the plan's table. Filed: B-259 (writers still print the em dash),
+  blocking in code and three doc claims fixed, r3-6 nothing blocking (r3-5 code and r3-6: two clean rounds in a
+  row); all in the plan's table. Filed: B-259 (writers still print the em dash),
   B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
   `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package;
   PR #200 carries them at its head `2f3eaa9` (`valid_exceptions`).
