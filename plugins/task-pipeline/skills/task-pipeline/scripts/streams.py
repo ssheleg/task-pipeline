@@ -535,12 +535,18 @@ def cmd_resume(lg, a):
             return 3
         report = {"adopted": [], "reopened": [], "abandoned": [], "running": [], "verified": []}
         for step in doc["steps"]:
-            fact = parse_fact(facts["steps"].get(step["id"])) if step["id"] in facts["steps"] else read_check(step)
+            if step["id"] in facts["steps"]:
+                raw = facts["steps"][step["id"]]
+                # Only an explicit null says "read, absent"; a value that is not KIND:VALUE read nothing.
+                fact = None if raw is None else (parse_fact(raw) or UNREADABLE)
+            else:
+                fact = read_check(step)
             unreadable = fact == UNREADABLE
             if unreadable:
                 fact = None
             if fact and step.get("fact") and fact.split(":", 1)[0] != step["fact"]:
-                fact = None  # the wrong kind of fact proves nothing
+                # The wrong kind of fact proves nothing either way: neither done nor absent.
+                fact, unreadable = None, True
             op = open_attempt(step)
             if fact:
                 if op:
@@ -574,7 +580,7 @@ def cmd_resume(lg, a):
             if op:
                 # Abandon only when a source read the step's fact as absent: the facts file names the step, or its
                 # own check ran and printed nothing. A check that cannot read, or no source at all, proves nothing.
-                read_absent = step["id"] in facts["steps"] or (bool(step.get("check")) and not unreadable)
+                read_absent = not unreadable and (step["id"] in facts["steps"] or bool(step.get("check")))
                 if op["intent"] in facts["running"]:
                     report["running"].append(op["intent"])
                 elif not a.facts or not read_absent:

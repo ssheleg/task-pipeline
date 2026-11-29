@@ -650,5 +650,29 @@ class Review4(Base):
         rep = json.loads(self.ok(st.s("resume", "--holder", "orch-a", "--facts", p, t=1)).splitlines()[0])
         self.assertEqual((sorted(rep["abandoned"]), rep.get("unknown")), (["S3-a-1", "S3-b-1"], ["S3-c-1"]))
 
+
+class Review5(Base):
+    def test_a_facts_entry_of_another_kind_or_not_kind_value_reads_nothing(self):
+        # Round 5: a facts file naming the step with `merged:<sha>` on a `merged-sha` step, or with a bare word,
+        # was read as "checked, absent": a merged step reopened and an open intent abandoned, both run again.
+        st = Stream(self)
+        st.step("merge", "light", "--fact", "merged-sha")
+        st.step("rel", "light", "--fact", "version")
+        self.ok(st.dispatch("merge"))
+        self.ok(st.result("S3-merge-1", "done", "--fact", "merged-sha:abc", t=1))
+        self.ok(st.dispatch("rel", t=1))
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w") as fh:
+            json.dump({"steps": {"merge": "merged:abc", "rel": "unknown"}, "running": []}, fh)
+        rep = json.loads(self.ok(st.s("resume", "--holder", "orch-a", "--facts", p, t=2)).splitlines()[0])
+        self.assertEqual((rep["reopened"], rep["abandoned"]), ([], []))
+        self.assertEqual((rep.get("unread"), rep.get("unknown")), (["merge"], ["S3-rel-1"]))
+        self.refused(st.dispatch("merge", t=2), "S-6")
+        self.refused(st.dispatch("rel", t=2), "S-4")
+        with open(p, "w") as fh:
+            json.dump({"steps": {"merge": "merged-sha:abc", "rel": None}, "running": []}, fh)
+        rep = json.loads(self.ok(st.s("resume", "--holder", "orch-a", "--facts", p, t=3)).splitlines()[0])
+        self.assertEqual((rep["verified"], rep["abandoned"]), (["merge"], ["S3-rel-1"]))
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

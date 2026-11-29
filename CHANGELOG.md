@@ -14,7 +14,8 @@ the two refusals the strategy assigns to this repository.
   the fact kind that proves them, an intent `<stream>-<step>-<attempt>` written before every dispatch, results as
   facts read again, a breaker, and `resume`, which reads the ledger, then the facts (a facts file or each step's own
   `check` command), adopts or verifies what a fact proves, reopens a recorded result no fact backs, abandons an open
-  intent only when a source read its fact as absent (a check that cannot read keeps it open), and prints the first
+  intent only when a source read its fact as absent (a check that cannot read, or a facts entry of another kind or
+  not `KIND:VALUE`, keeps it open), and prints the first
   step without a result. Rules S-1 to S-6 (heavy token and the
   load breaker at load1 above 32; a retry names a change the ledger can check, waits 2, 8 and 30 minutes, and the
   fourth goes to the stream's judge as one finding; only the live holder writes; one run per intent; two reds of one
@@ -37,7 +38,7 @@ the two refusals the strategy assigns to this repository.
   mid-iteration. The ledger applies S-2 always. Turning it on by default is B-317.
 - **Rule ids `S-1` and `S-2`, not W-17 and W-18:** the W- series is the spec's, and these rules come from the
   strategy; `guard_client.py` reads any id after `refused:`.
-- Tests: `test/streams_test.py` (47 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 142 (`test_s1_*`,
+- Tests: `test/streams_test.py` (48 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 142 (`test_s1_*`,
   `test_s2_*`, and the blind rounds' findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
   scripts' docstrings (`stage_checkpoint.py`: profile authority, ledger root and recovery, the retried offer's key;
   `waves.py`: the `validate`, `assign` and `sync-graph` refusals), and `cycle-guard.md`'s commands table becomes a
