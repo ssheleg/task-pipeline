@@ -98,8 +98,8 @@ plan, with the shapes each defect can take and which are covered, are
   read only the canonical `stage:` closure grammar, so the list form fails closed there
   (a block, never a false pass); widening a gate's reading is its own decision. The route
   plan's `exceptions` (spec D-41, E-1) are checked by `cycle_guard.py plan check`, which
-  belongs to package WP-13 (PR #200), not to this one: the spec keeps the two packages'
-  files apart.
+  belongs to package WP-13 (PR #200, which carries them), not to this one: the spec keeps
+  the two packages' files apart.
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 

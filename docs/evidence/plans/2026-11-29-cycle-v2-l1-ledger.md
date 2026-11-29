@@ -152,7 +152,7 @@ branch met TP-2 and missed three things of TP-3 and WP-2:
 | Spec says | Branch had | Now |
 |---|---|---|
 | ledger per run in `.task-pipeline/runs/<run-id>.md`, `run.md` as a pointer | `run.md` was the ledger; a finished one was archived under `runs/` | `start` seeds `runs/<YYYY-MM-DD>-<topic>.md` and makes `run.md` a relative link to it |
-| `templates/run.md` with spaced hyphens; `grep -c` of the em dash prints 0 | 35 em dashes (the field separator) | 0; every line shape separates with ` - ` |
+| `templates/run.md` with spaced hyphens; `grep -c` of the em dash prints 0 | 35 lines with an em dash (88 dashes, the field separator) | 0; every line shape separates with ` - ` |
 | `python3 -m unittest test/ledger_test.py` prints OK | an import error: `test` resolved to the standard library's package | `test/__init__.py`; a `unittest` suite with the spec's four named checks and the whole suite |
 
 **Why a link is the pointer.** Every reader and writer of the ledger opens
@@ -179,10 +179,14 @@ package (B-259; the review's two narrower readings are B-260).
 
 **Route-plan exceptions (spec D-41, E-1).** They are checked by `cycle_guard.py plan
 check`, which is package WP-13's file (PR #200); the spec keeps the two packages' files
-apart (section 7), so nothing of it is in this package. PR #200's `plan check` reads no
-`exceptions` key at its head `dbab07a`: that is the next step there, with the checks
-`fable_call.py exception_allows` makes (rule W-3, the role, a request count, the plan's
-own iteration, an `owner_word` board message id, never carried to another iteration).
+apart (section 7), so nothing of it is in this package. PR #200 carries it: at its head
+`2f3eaa9` `cycle_guard.py` reads `exceptions` (`valid_exceptions`: rule W-3, a token role,
+a positive request count, the plan's own iteration, an `owner_word`), the checks
+`fable_call.py exception_allows` makes. At `dbab07a`, when this follow-up began, it read
+none.
+
+The template's line shapes also stand in `references/progress.md`'s examples (`holds:`,
+`gate:`, `event: memory`, the `stage:`/`iter:`/`touch:` trio); those now use ` - ` too.
 
 ## Review rounds (Claude subagents on the subscription, each blind to the others)
 
@@ -199,6 +203,7 @@ own iteration, an `owner_word` board message id, never carried to another iterat
 | r3-2 | `a9ecd07` | 0 | `ledger.py` took any link for its pointer and `stage_checkpoint.py` a linked `runs/`: both follow only `run.md` to `runs/<name>.md` with `runs/` a folder now, tests seen failing first; the gates' other separator readings added to B-260 |
 | r3-3 | `571f5c7` | 1 | `ledger.py` took a pointer whose target is itself a link out of the project (state and an `archived` line written outside): both scripts now read one rule (normalised `runs/<name>.md`, a regular-file target, `runs/` a folder); `start` refuses a linked `runs/` and a `run.md` that is a folder; tests seen failing first |
 | r3-4 | `555ed95` | 1 | the checkpoint's pointer rule kept a name test `ledger.py` lacks (`--ledger run.md` from inside `.task-pipeline/` was an alias): dropped, test seen failing first; the CHANGELOG line narrowed to `start`; older hand-made-shape paths filed as B-261 |
+| r3-5 | `e4332a1` | 1 (docs) | two readers, code and claims. Code: nothing blocking (the normal flow, a legacy ledger mid-run, the degraded path and both gates old against new on the same ledgers). Claims: the handoff's round count, PR #200's head moved on (it reads `exceptions` now), `progress.md`'s ledger examples still with the em dash: fixed; the template's `gate:` shape against its em-dash writer added to B-259 |
 
 The prompt-lint word ratchet (`test/prompt_lint.py`, never above the committed baseline)
 held the doctrine to one statement: `templates/run.md` *Lines* carries the rules, the

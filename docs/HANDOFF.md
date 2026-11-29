@@ -14,16 +14,16 @@
   TP-3 and WP-2 are closed: `ledger.py start` seeds `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md` and makes `run.md` a
   relative link to it (every reader follows it unchanged; `stage_checkpoint.py` follows that one link only, with the
   state beside `run.md`); `templates/run.md` carries no em dash (` - ` separators, readers take both); `python3 -m
-  unittest test/ledger_test.py` runs (`test/__init__.py`, a unittest suite with the spec's four named checks). Three
-  blind review rounds on the r3 delta (Claude subagents on the subscription): r3-1 found the checkpoint refusing the
+  unittest test/ledger_test.py` runs (`test/__init__.py`, a unittest suite with the spec's four named checks). Blind
+  review rounds on the r3 delta (Claude subagents on the subscription): r3-1 found the checkpoint refusing the
   link (fixed, test seen failing first), r3-2 nothing blocking (two narrowings done anyway, tests seen failing
   first), r3-3 found `ledger.py` following a pointer whose target links out of the project (fixed: one rule in both
   scripts, tests seen failing first), r3-4 found the checkpoint's rule narrower for a relocated `--ledger` (fixed,
-  test seen failing first) and older hand-made-shape paths (B-261), r3-5 on the final commit; all in the plan's
-  table. Filed besides: B-261. Filed: B-259 (writers still print the em dash),
+  test seen failing first) and older hand-made-shape paths (B-261), r3-5 (code and claims read apart) nothing
+  blocking in code and three doc claims fixed, r3-6 on the final commit; all in the plan's table. Filed: B-259 (writers still print the em dash),
   B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
-  `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package:
-  at PR #200's head `dbab07a` `plan check` reads no `exceptions` key, the next step there.
+  `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package;
+  PR #200 carries them at its head `2f3eaa9` (`valid_exceptions`).
 - **Decisions.** A ledger with no owner line is written as before, attributed (silence there blinded `checkup` to
   abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
   ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The

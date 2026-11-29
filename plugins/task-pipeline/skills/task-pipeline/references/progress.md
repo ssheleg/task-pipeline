@@ -331,8 +331,8 @@ given back. It lands in the ledger as a `holds:` line
 and one at stage 10 whatever the count.
 
 ```
-holds: 5 — 2 (worktree: build-csv-export, this run; container: pg-test, this run) — enumerated 8/8 classes
-holds: 10 — none — enumerated 7/8 classes, unlooked: containers (no docker on this host)
+holds: 5 - 2 (worktree: build-csv-export, this run; container: pg-test, this run) - enumerated 8/8 classes
+holds: 10 - none - enumerated 7/8 classes, unlooked: containers (no docker on this host)
 ```
 
 Three things make the line worth writing rather than a habit:
@@ -361,7 +361,7 @@ Doctrine, including the eight classes and what must **not** be torn down:
 A `stage:` verdict is written by the agent. Since v1.51.0 the ledger also carries
 
 ```
-gate:  <stage id> — command "<cmd>" — exit <N> — <ISO-8601>
+gate:  <stage id> - command "<cmd>" - exit <N> - <ISO-8601>
 ```
 
 written by `hooks/gate-observer.sh` and by nothing else: the **observed** exit code
@@ -407,7 +407,7 @@ Three moments the rail cannot show, recorded by `hooks/run-lifecycle.sh` as
 
 ```
 event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
-event: memory — <detail> — <ISO-8601>
+event: memory - <detail> - <ISO-8601>
 ```
 
 Readers take the first word and the last field, so both separators parse. The
@@ -439,9 +439,9 @@ and a count restated here drifted once already. The three these two readers
 consume:
 
 ```
-stage: 3 Spec — gate manual — verdict pass — 2026-08-10T14:02Z
-iter:  3 — item B-025 — closed at gate 6
-touch: test/validate.py — pass 2 (stage 7) — reason: F-014
+stage: 3 Spec - gate manual - verdict pass - 2026-08-10T14:02Z
+iter:  3 - item B-025 - closed at gate 6
+touch: test/validate.py - pass 2 (stage 7) - reason: F-014
 ```
 
 **The counter is a count of `iter:` lines, not a number the agent remembers.** After a
