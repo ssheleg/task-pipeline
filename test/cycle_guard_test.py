@@ -452,6 +452,35 @@ class W3(Base):
         os.symlink("local.json", reg)
         self.assertIn("not a regular file", self.assert_no_grant(c)[1])
 
+    # Codex judge round 2 on PR #207, blocking 1 (D-60): a symlinked ancestor redirects nothing. The judge's probe:
+    # tools/cycle made a symlink to alt, whose merged exceptions.json grants E-1, while the canonical one is revoked.
+    def _redirect(self, link, target, commit):
+        """Point link (tools/cycle or tools) at target, a committed and merged tree whose exceptions.json grants
+        E-1, on disk only or committed and pushed too."""
+        c = self._revoked()
+        alt = "alt" if link == "tools/cycle" else "alt-tools"
+        c.commit_registry(registry_doc(**{"E-1": E1}),
+                          "alt/exceptions.json" if link == "tools/cycle" else "alt-tools/cycle/exceptions.json")
+        if commit:
+            git(c.tmp, "rm", "-q", "-r", "--", link)
+        else:
+            shutil.rmtree(os.path.join(c.tmp, link))
+        os.makedirs(os.path.dirname(os.path.join(c.tmp, link)), exist_ok=True)  # git rm took an emptied tools/
+        os.symlink(os.path.relpath(os.path.join(c.tmp, alt), os.path.dirname(os.path.join(c.tmp, link))),
+                   os.path.join(c.tmp, link))
+        if commit:
+            git(c.tmp, "add", "--", link)
+            git(c.tmp, "commit", "-q", "-m", "redirect")
+            c.push()
+        return c
+
+    def test_w3_registry_symlinked_ancestor_grants_nothing(self):
+        for link in ("tools/cycle", "tools"):
+            for commit in (False, True):
+                with self.subTest(link=link, committed=commit):
+                    c = self._redirect(link, "alt", commit)
+                    self.assertIn("symlink", self.assert_no_grant(c)[1])
+
     # Codex judge round 1 on PR #200, finding 1 (D-60): the canonical path only, merged on origin.
     def test_w3_registry_override_refused(self):
         # No caller picks the registry: --registry is no flag of any command (exit 2), in a live run or a test.
@@ -1331,6 +1360,87 @@ class W12(Base):
         res = c.g("gate", "--stage", "B4")
         self.refused(res, "W-12")
         self.assertIn("'fail'", res[1])
+
+    # Codex judge round 2 on PR #207, blocking 2 (W-12): a call's provenance is its authorization's. The judge's
+    # probe: a claude-code judge authorized for a Claude-built unit, then a call imported under its reservation and
+    # actor claiming codex, with a matching verdict, closed B4.
+    def same_family_judge(self):
+        def m(p):
+            j = next(s for s in p["steps"] if s["id"] == "C2.B4.WP-1")
+            j.update(provider="claude-code", model="opus")
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0))
+        self.ok(c.auth("C2.B4.WP-1", "j1", "subscription", "claude-code", "opus", "macbook"))
+        rid = c.journal("authorize")[-1]["reservation"]
+        return c, rid, c.write("v.json", verdict_doc())  # the probe's file: codex, family openai, as the call claims
+
+    def claude_verdict(self, c):
+        return c.write("v-claude.json", dict(verdict_doc(family="anthropic"), judge={
+            "provider": "claude-code", "family": "anthropic", "model": "opus", "route": "subscription"}))
+
+    def codex_call(self, rid, ref, **over):
+        return dict({"event": "call", "step": "C2.B4.WP-1", "actor": "j1", "reservation": rid,
+                     "route": "subscription", "provider": "codex", "model": "default", "machine": "macbook",
+                     "outcome": "done", "seconds": 60, "cost_usd": 0, "ref": ref}, **over)
+
+    def test_w12_imported_call_cannot_change_provenance(self):
+        c, rid, p = self.same_family_judge()
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            fh.write(json.dumps(self.codex_call(rid, p)) + "\n")
+        res = c.g("record", "--import", w)
+        self.refused(res, "W-12")
+        self.assertIn("provider", res[1])
+        self.assertEqual([e for e in c.journal() if e.get("imported_from")], [])  # nothing imported
+        self.gate_closed_nothing(c)
+
+    def test_w12_imported_call_with_authorized_provenance_imports(self):
+        c, rid, p = self.same_family_judge()
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            fh.write(json.dumps(self.codex_call(rid, self.claude_verdict(c), provider="claude-code",
+                                                model="opus")) + "\n")
+        self.ok(c.g("record", "--import", w))
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("same as builder", res[1])
+
+    def test_w12_recorded_call_cannot_change_provenance(self):
+        for flag, value in (("--provider", "codex"), ("--model", "default"), ("--route", "tokens"),
+                            ("--machine", "studio-sshlg")):
+            with self.subTest(flag=flag):
+                c, rid, p = self.same_family_judge()
+                res = c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p, flag, value)
+                self.refused(res, "W-12")
+                self.assertIn(flag[2:], res[1])
+                # The call is journaled and counted, paired with nothing; the reservation stays open.
+                call = c.journal("call")[-1]
+                self.assertNotIn("reservation", call)
+                self.assertEqual(call[flag[2:]], value)  # journaled as claimed
+                self.gate_closed_nothing(c)
+
+    def test_w12_recorded_call_with_authorized_provenance_records(self):
+        c, rid, p = self.same_family_judge()
+        self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p, "--provider", "claude-code", "--model", "opus",
+                      "--route", "subscription", "--machine", "macbook"))
+        self.assertEqual(c.journal("call")[-1]["reservation"], rid)
+
+    def test_w12_gate_takes_judge_family_from_authorization(self):
+        # A journal line written past the guard (a hand edit) that claims codex still judges as its authorize.
+        c, rid, p = self.same_family_judge()
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict(self.codex_call(rid, p), at="2026-11-29T22:00:00Z")) + "\n")
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("provider 'codex' where its authorize recorded 'claude-code'", res[1])
+
+    def gate_closed_nothing(self, c):
+        """B4 stays shut: the authorized judge call is still owed (W-8) or the one paired claims another (W-12)."""
+        code, out, err = c.g("gate", "--stage", "B4")
+        self.assertEqual(code, 3, out + err)
+        self.assertRegex(out, r"(?m)^refused: W-(8|12) ")
+        self.assertNotIn("B4", c.status()["gates"])
 
     def test_w12_cross_family_pass_closes_stage(self):
         c = self.built()

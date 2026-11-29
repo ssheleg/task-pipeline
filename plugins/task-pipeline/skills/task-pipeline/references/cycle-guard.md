@@ -6,7 +6,7 @@ refusals in code (exit 3, `refused: W-<n> <reason>`), never warnings; `status --
 names what is not built. The owner, 2026-11-29: routes fixed in advance, tokens only
 for the spec and the final verdict, one request each; planned fallbacks; budgets
 with a stop; every call journaled; an alarm on any deviation. Without it a judge or
-a retry pays by tokens, found in a report, not at the call.
+retry pays by tokens, found in a report, not at the call.
 
 ## Contents
 
@@ -27,7 +27,8 @@ before intake, `full` after the planning step), `pools`, `budget` (`usd`,
 fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
 lifts the iteration cap for a role's one request, never a retry: with an
 `owner_word`, in its iteration, named by `--exception`, held unchanged by
-`tools/cycle/exceptions.json`, committed and merged on origin (D-60).
+`tools/cycle/exceptions.json`, merged on origin, at its literal path, no symlink
+(D-60).
 
 ## The commands
 
@@ -40,7 +41,7 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | `plan freeze [--check-only]` | needs `lessons-read.json`; journals `plan-frozen` with the plan's SHA-256 |
 | `plan amend --reason --by` | re-checks; refuses a lowered reserve, a raised token limit, a new exception |
 | `authorize ... [--dry-run]` | W-1 to W-7 and W-10 before a step; reserves its budget under the lock |
-| `record` | the call after it (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` for a watcher's observation, no plan step; `--import` a watcher journal, each line once |
+| `record` | the call after (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` a watcher's observation, no plan step; `--import` a watcher journal, each line once; W-12 refuses a call unlike its authorize |
 | `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`) |
 | `gate --stage` | every gate the frozen plan declares for the stage, by type |
 | `audit` | the journal against the plan: wrong route, pool or machine, an unauthorized call |
@@ -60,27 +61,27 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | W-8 | a stage where an `authorize` lacks its own `call` (same reservation, actor); a ghost call closes nothing |
 | W-9 | `gate` while `alarms.jsonl` holds an undelivered alarm; one alarm per key `W-<n>:<step>` |
 | W-10 | a Studio dispatch without request id, thread id, `#cycle-v2` and the iteration's tags; a restart inherits them |
-| W-12 | a judge gate without a `judge-verdict/1` pass for this iteration and step, with blocking points, by the builder or its family under `cross_family_of` (the journal names the judge) |
+| W-12 | a judge gate without a `judge-verdict/1` pass for this iteration and step, with blocking points, by the builder or its family under `cross_family_of` (its authorize names the judge) |
 | W-13 | a stage that runs steps without a gate; a mechanical command off its expected exit or edited after the freeze; an L5 gate with neither the verdict receipt nor the `not-final` ruling after a fallback |
 
 A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
 `--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per
-key; a hook that cannot run leaves the alarm undelivered, so every gate stays shut.
+key; a hook that cannot run leaves the alarm undelivered: every gate stays shut.
 A torn journal line stops the cycle (exit 2). Not built: `audit --observed` (exit 2),
 W-11, `graph.py claim` refusing a tokens route, and this skill's own token callers
 (`consilium.py`'s judge, `meanings.py`, `research validate`; B-205).
 
 ## Where it sits in a cycle
 
-The envelope is frozen before intake and amended at planning. The host's adapters
-call `authorize` before a step and `record` after, the watcher `release` on verified
-termination; a stage closes only through `gate`.
+The envelope is frozen before intake, amended in planning. Adapters call `authorize`
+before a step, `record` after, the watcher `release` on verified termination; a
+stage closes only through `gate`.
 
 ## Rationalizations
 
 | The excuse | Why it fails |
 |---|---|
 | "The answer was cut; one continuation finishes it." | A second request of the role: W-3. The subscription finishes it. |
-| "The subscription is out; a judge on tokens is cheaper." | W-5: it falls back along its list or waits. |
-| "The session ended on its own; free the slot." | Expiry is not termination: W-7 keeps the slot until `release` with evidence. |
-| "The budget was a guess; a little over is fine." | Amend the plan first; at run time it is a refusal. |
+| "The subscription is out; a judge on tokens is cheaper." | W-5: it falls back along its list, or waits. |
+| "The session ended on its own; free the slot." | Expiry is not termination: W-7 holds the slot until `release` with evidence. |
+| "The budget was a guess; a bit over is fine." | Amend the plan first; at run time it is refused. |

@@ -83,6 +83,8 @@ OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill
                    "owner-touch", "plan-item", "small-fix", "stop", "deviation", "control-takeover",
                    "control-handback", "seal-boundary", "seal", "seal-final", "judge")
 IMPORT_EVENTS = OBSERVED_EVENTS + ("call",)
+# A call's provenance: its authorize fixes all four, a call may repeat them, never change them (W-12).
+PROVENANCE = ("route", "provider", "model", "machine")
 EXPIRY_GRACE_MIN = 15
 GATE_TIMEOUT = 900
 REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max_tokens
@@ -340,15 +342,23 @@ def registry_blob(path, root):
         return None, ("the cycle directory is in no git checkout of the project (none; its own repository; a "
                       "repository nested in another checkout; or a .git that points at another repository), so no "
                       "committed registry can be read"), None, None
-    if not path or not os.path.lexists(path):
+    # The blob is read at the literal canonical Git path, never at where the disk resolves it: a symlinked
+    # ancestor (tools, tools/cycle) would point both the HEAD and the origin reads at another merged file (Codex
+    # round 2 on PR #207). So the path must be the canonical one under root, and no component of it a symlink.
+    if not path or os.path.normpath(path) != os.path.normpath(os.path.join(root, REGISTRY_DEFAULT)):
+        return None, f"the registry {path} is not {REGISTRY_DEFAULT} of the checkout {root}", None, None
+    parts = REGISTRY_DEFAULT.split(os.sep)
+    for i in range(1, len(parts)):
+        anc = os.path.join(root, *parts[:i])
+        if os.path.islink(anc):
+            return None, (f"the registry's ancestor {os.path.join(*parts[:i])} is a symlink: a redirected path "
+                          "grants nothing"), None, None
+    if not os.path.lexists(path):
         return None, f"no registry file at {path}", None, None
     if os.path.islink(path) or not os.path.isfile(path):
-        return None, f"the registry {path} is not a regular file", None, None
+        return None, f"the registry {path} is not a regular file (a symlink or another kind)", None, None
     real_root = os.path.realpath(root)
-    rel = os.path.relpath(os.path.realpath(path), real_root)
-    if rel == ".." or rel.startswith(".." + os.sep) or os.path.isabs(rel):
-        return None, f"the registry {path} is outside the cycle directory's checkout {root}", None, None
-    rel = rel.replace(os.sep, "/")
+    rel = "/".join(parts)
     t = _git(real_root, "ls-tree", "HEAD", "--", rel)
     if t is None or t.returncode != 0 or not t.stdout.strip():
         return None, f"the registry {path} is not tracked in HEAD", None, None
@@ -1497,21 +1507,24 @@ def cmd_record(a):
             if late:
                 rid, r = late["reservation"], dict(late)
         cost = a.cost_usd if cost_known else ((step or {}).get("budget") or {}).get("usd", 0) or 0
-        ev = {"event": "call", "step": a.step, "actor": a.actor,
-              "route": (r or {}).get("route") or a.route or (step or {}).get("route"),
-              "provider": (r or {}).get("provider") or a.provider or (step or {}).get("provider"),
-              "model": a.model or (r or {}).get("model") or (step or {}).get("model"),
+        # W-12: a call claiming a route, provider, model or machine its authorize did not record is another call.
+        # It is journaled and counted as claimed, paired with nothing, and its reservation stays open.
+        moved = provenance_moved(r, {k: getattr(a, k) for k in PROVENANCE}) if r is not None else []
+        prov = {k: (getattr(a, k) if moved else None) or (r or {}).get(k) or getattr(a, k) or (step or {}).get(k)
+                for k in PROVENANCE}
+        ev = {"event": "call", "step": a.step, "actor": a.actor, **prov,
               "account": hashed_account(a.account),
-              "machine": (r or {}).get("machine") or a.machine or (step or {}).get("machine"),
               "session": a.session, "seconds": a.seconds, "cost_usd": cost, "cost_known": cost_known,
               "tokens_in": a.tokens_in, "tokens_out": a.tokens_out, "outcome": a.outcome, "ref": a.ref,
               "finish": a.finish}
         if a.pool:
             ev["pool"] = a.pool
-        if rid:
+        if rid and not moved:
             ev["reservation"] = rid
         cy.append({k: v for k, v in ev.items() if v is not None})
-        if r is not None and late is None and a.outcome in OPEN_OUTCOMES:
+        if moved:
+            pass  # paired with nothing: the reservation is the authorized call's, still owed
+        elif r is not None and late is None and a.outcome in OPEN_OUTCOMES:
             pass  # the dispatch is journaled; the reservation waits for the session's own close
         elif r is not None and late is None and a.outcome == "enqueue-failed":
             del res[rid]
@@ -1531,6 +1544,9 @@ def cmd_record(a):
         if r is None:
             return refuse(cy, "W-8", f"a call of {a.step} by {a.actor} with no authorize before it was journaled "
                                      "and counted", a.step, a.actor)
+        if moved:
+            return refuse(cy, "W-12", f"the call of {a.step} by {a.actor} claims {moved_text(moved)}: journaled and "
+                                      "counted, paired with no authorize", a.step, a.actor)
         sb = (step.get("budget") or {}).get("usd", 0)
         spent = sum(e.get("cost_usd", 0) for e in cy.events() if e.get("event") == "call"
                     and e.get("step") == a.step and num(e.get("cost_usd")))
@@ -1543,6 +1559,17 @@ def cmd_record(a):
     print(f"recorded: call {a.step} {a.outcome}" + ("" if cost_known else " (cost unknown: counted as the step's "
                                                                           "whole budget)"))
     return 0
+
+
+def provenance_moved(auth, claimed):
+    """[(field, claimed, authorized)] where a call's claimed provenance differs from its authorize's. A field the
+    call leaves out is the authorize's; one the authorize left out (an older journal) binds nothing."""
+    return [(k, claimed.get(k), auth.get(k)) for k in PROVENANCE
+            if claimed.get(k) is not None and auth.get(k) is not None and claimed.get(k) != auth.get(k)]
+
+
+def moved_text(moved):
+    return "; ".join(f"{k} {have!r} where its authorize recorded {want!r}" for k, have, want in moved)
 
 
 def record_import(cy, a):
@@ -1573,12 +1600,28 @@ def record_import(cy, a):
             print("refused: W-8 the journal is sealed (seal-final)")
             return 3
         seen = {e.get("import_id") for e in evs if e.get("import_id")}
+        # W-12: an imported call under an authorize's reservation and actor carries that authorize's provenance.
+        # One that claims another route, provider, model or machine refuses the whole file, before anything lands.
+        auth_of = {(e.get("reservation"), e.get("actor")): e for e in evs
+                   if e.get("event") == "authorize" and e.get("reservation")}
+        fill = {}
+        for iid, x in recs:
+            au = auth_of.get((x.get("reservation"), x.get("actor"))) if x.get("event") == "call" else None
+            if au is None or au.get("step") != x.get("step"):
+                continue
+            moved = provenance_moved(au, x)
+            if moved:
+                return refuse(cy, "W-12", f"--import {src}: the call of {x['step']} by {x.get('actor')} under "
+                                          f"reservation {x.get('reservation')} claims {moved_text(moved)}; "
+                                          "nothing imported", x["step"], x.get("actor"))
+            fill[iid] = {k: au[k] for k in PROVENANCE if x.get(k) is None and au.get(k) is not None}
         n = 0
         for iid, x in recs:
             if iid in seen:
                 continue
             seen.add(iid)
             ev = {k: v for k, v in x.items() if k not in ("at", "iteration")}
+            ev.update(fill.get(iid, {}))
             ev.update({"import_id": iid, "imported_from": src, "source_at": x.get("at")})
             if "account" in ev:
                 ev["account"] = hashed_account(ev["account"])
@@ -1663,11 +1706,14 @@ def judge_gate(cy, evs, g):
     for j in g["judges"]:
         jstep = cy.step(j)
         auths, terminal = paired_calls(evs, j)
-        calls = sorted((e for e in terminal if e is not None and e.get("outcome") == "done"), key=evs.index)
-        if not calls:
+        pairs = sorted(((au, e) for au, e in zip(auths, terminal) if e is not None and e.get("outcome") == "done"),
+                       key=lambda x: evs.index(x[1]))
+        if not pairs:
             raise Refused("W-12", f"judge {j} has no done call, paired with its authorize, with a judge-verdict/1 "
                                   "file")
-        call = calls[-1]
+        # Who judged, on what, is the authorize's: the guard checked it against the plan. The paired call only
+        # carries the ref; a provenance it claims (an imported or hand-written line) changes nothing (W-12).
+        auth, call = pairs[-1]
         p = _ref_path(cy, call.get("ref"))
         v = _load(p) if p else None
         if not isinstance(v, dict) or v.get("schema") != "judge-verdict/1":
@@ -1682,13 +1728,16 @@ def judge_gate(cy, evs, g):
         if v.get("blocking"):
             raise Refused("W-12", f"judge {j} lists {len(v['blocking'])} blocking point(s)")
         judge = v.get("judge") if isinstance(v.get("judge"), dict) else {}
-        if judge.get("route") not in (None, "subscription") or call.get("route") != "subscription":
-            raise Refused("W-12", f"judge {j} ran on {call.get('route')}, not a subscription")
+        moved = provenance_moved(auth, call)
+        if moved:
+            raise Refused("W-12", f"judge {j}'s call claims {moved_text(moved)}")
+        if judge.get("route") not in (None, "subscription") or auth.get("route") != "subscription":
+            raise Refused("W-12", f"judge {j} ran on {auth.get('route')}, not a subscription")
         # Who judged is the journal's: the caller authorize recorded. The file may repeat it, never change it.
-        jactor = call.get("actor")
-        jfam = family_of(call.get("provider"), call.get("model"))
+        jactor = auth.get("actor")
+        jfam = family_of(auth.get("provider"), auth.get("model"))
         for k, have, want in (("actor", judge.get("actor"), jactor), ("family", judge.get("family"), jfam),
-                              ("provider", judge.get("provider"), call.get("provider"))):
+                              ("provider", judge.get("provider"), auth.get("provider"))):
             if have is not None and have != want:
                 raise Refused("W-12", f"judge {j}'s verdict file names {k} {have!r}; the journal recorded "
                                       f"{want!r} for its call")
@@ -1696,7 +1745,8 @@ def judge_gate(cy, evs, g):
         if jstep.get("cross_family_of") and cy.step(jstep["cross_family_of"]) not in builders:
             builders.append(cy.step(jstep["cross_family_of"]))
         for b in builders:
-            bcalls = [e for e in evs if e.get("event") == "call" and e.get("step") == b["id"]]
+            # The builder's side counts its authorizations and its calls both, so neither can hide a family.
+            bcalls = [e for e in evs if e.get("event") in ("authorize", "call") and e.get("step") == b["id"]]
             if any(e.get("actor") == jactor for e in bcalls):
                 raise Refused("W-12", f"judge {j} actor {jactor} also built {b['id']}")
             if jstep.get("cross_family_of") == b["id"]:

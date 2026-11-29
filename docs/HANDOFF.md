@@ -1,3 +1,33 @@
+## Lane L2d on PR #207: the two blocking findings of the Codex judge, round 2 at 70b1610 (2026-11-30, #cycle-v2)
+
+- **Objective.** Fix BLOCKING 1 (D-60) and 2 (W-12) of "Cross-family judge (Codex ...), round 2 at `70b1610`: FAIL
+  7/10" on PR #207, each with the judge's probe as a regression test red before the fix. Light lane, Mac Studio.
+- **Done** (`scripts/cycle_guard.py`, `references/cycle-guard.md`, CHANGELOG v1.120.0 entry):
+  1. D-60: `registry_blob` no longer resolves the path. It requires the literal `tools/cycle/exceptions.json` under
+     the checkout's root, refuses when `tools` or `tools/cycle` is a symlink ("ancestor ... is a symlink") or the
+     file is one, and reads HEAD and origin at that literal Git path, so a committed symlink tree has no blob there.
+  2. W-12: `PROVENANCE` (route, provider, model, machine). `record` compares the claimed fields with the paired
+     authorize (or the late release that carries them): a call that differs is journaled and counted as claimed,
+     without the reservation id (paired with nothing, the reservation stays open), and refused W-12. `record
+     --import` refuses the whole file when a call under an authorize's reservation and actor claims other provenance
+     (nothing imported) and fills fields the line leaves out from the authorize. `judge_gate` takes the judge's
+     actor, route, provider and family from the paired authorize, refuses a paired call whose provenance moved (a
+     hand-written journal line), and counts the builder's authorizations as well as its calls for `cross_family_of`.
+- **Checks run (Studio).** Red first: on the `70b1610` guard the new tests gave 10 failing subtests (4 D-60 variants:
+  `tools/cycle` or `tools` redirected, on disk or committed and pushed; 4 `record` fields; the import probe; the
+  hand-written line). After the fix: `python3 test/cycle_guard_test.py` 144 tests OK. `npm test` on the final head:
+  see the local gate comment on PR #207.
+- **Decisions.** (a) A provenance-mismatched `record` still journals the call, because money was spent (the W-8
+  rule for unauthorized calls); it never settles the reservation, so the authorized call stays owed and the stage
+  gate refuses W-8. (b) A field absent from the call or from an older authorize binds nothing; only a present,
+  different value refuses. (c) The four fabric-workspace adapters that call `record` (`dispatch.py`, `fable_call.py`,
+  `judge_sub.py`, `watch.py` on branch `cycle-v2/l13-guard-path`) pass no provenance flags, so the strict check
+  does not change their path.
+- **Open.** The non-blocking closing-sequence regression (`test_w7_closing_sequence_after_token_requests_spent`,
+  the `closing/` fixture) is still not built.
+- **Next task.** The coordinator runs Codex round 3 on the new head of `fix/cycle-guard-codex-r1`; merge only after
+  two clean rounds in a row (D-90) and `npm test` exit 0 on the final head.
+
 ## Lane L2c on PR #200: the five blocking findings of the Codex judge, round 1 at d84c270 (2026-11-29, #cycle-v2)
 
 - **Objective.** Fix the five blocking findings of "Cross-family judge (Codex on its subscription), round 1 at

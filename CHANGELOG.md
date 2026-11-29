@@ -23,7 +23,9 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   `hooks.registry` is refused) holds an identical entry, the file is tracked and unchanged, and its blob equals the
   one on origin's default branch after a bounded 10 s fetch (an unreachable origin refuses), D-60: the cv2-i0 drills
   showed `authorize` applying E-1 unasked and never reading the registry, and the Codex judge (round 1 on PR #200)
-  an unmerged registry commit granting it), W-4 (a token actor is single use), W-5
+  an unmerged registry commit granting it; the blob is read at the literal Git path in HEAD and on origin, and a
+  symlinked `tools`, `tools/cycle` or file grants nothing, since round 2 on PR #207 redirected both reads to a merged
+  `alt/exceptions.json`), W-4 (a token actor is single use), W-5
   (fallbacks in list order, never onto tokens, a builder's cross-machine move only with a pool), W-6 (attempts; the
   worst case plus what the step spent and holds in open reservations, so two reservations never pass one step's
   budget), W-7 (USD, token requests, slots, session minutes and judge calls reserved under `fcntl.flock`, each
@@ -38,7 +40,9 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   no record counts as undelivered; an undelivered alarm in
   `alarms.jsonl` shuts every gate), W-10 (a Studio dispatch carries request id, thread id and tags; a restart inherits
   them), W-12 (a verdict file bound to the iteration and the judge step; who judged, and in which family, is the
-  caller the journal recorded, never the file's claim) and W-13 (typed gates: `judge`, `mechanical` from the frozen plan with `expect_exit`, `final-verdict` on
+  judge's authorize, never the file's or the call's claim: `record` and `record --import` refuse a call whose route,
+  provider, model or machine differs from its authorize's, since round 2 on PR #207 imported a `codex` call under a
+  `claude-code` judge's reservation and closed B4) and W-13 (typed gates: `judge`, `mechanical` from the frozen plan with `expect_exit`, `final-verdict` on
   L5 with the receipt or the `not-final` ruling, which blocks cycle acceptance; a mechanical command runs outside
   the journal lock, so a gate command may call the guard itself, as D1's `plan freeze --check-only` does). The plan's envelope, reserve and
   answer-room rules are `plan check` refusals. Watcher events (`watch.peer.<role>`, the session ladder) are journaled
