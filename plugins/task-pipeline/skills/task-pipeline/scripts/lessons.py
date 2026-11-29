@@ -2374,3 +2374,16 @@ if __name__ == "__main__":
 # index holds that fails those checks is normalised when the index is read (one line, cut to 32
 # characters, or `stage`), and said, so the line and its memory id are never set aside; a name it cannot see stays the
 # writer's duty.
+#
+# A re-key can only judge the projects already seen, so ownership is made recoverable: the
+# re-keyed origin records its source key as `rekeyedFrom`. The first time that project is read
+# with an origin of the same class key (by `add` or `rebuild`), or records the id itself, it
+# takes the id back; the other origin keeps its place without it, and a `reclaimed:` line says
+# so. Read means an origin with provenance that is not carried: a v1.95.0 origin under that key
+# that could not be re-keyed is not a read, so the run that re-keys never hands the id back to
+# it. Whichever verb runs first, the final owner is the project whose key the legacy store used,
+# once that project is read. If that project already holds its own id for the class, nothing
+# moves, and that is named. An origin that loses its id to the one-project or the one-class rule
+# loses `rekeyedFrom` with it, so does an origin `record --replace` gives another id, and a
+# re-key records a source only for an id it moved from the legacy origin; and no verb writes an index line the loader would refuse: `save`
+# refuses instead, the previous index intact.

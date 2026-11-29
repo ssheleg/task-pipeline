@@ -489,6 +489,71 @@ refused(code, out, "grant_spent", "the same call reported twice")
 code, out, _ = run(f, "status")
 ok(out["spent_usd"] == 1.5, f"a duplicate report is journaled and not counted twice: {out}")
 
+# --- the round-3 findings --------------------------------------------------------------------
+
+f = cycle("abbrev")
+r = subprocess.run([sys.executable, str(GUARD), "record", "--pl", str(f), "--step", "spec", "--route", "tokens",
+                    "--model", "m", "--session", "s1", "--usd", "$1.20"], capture_output=True, text=True)
+calls = [x for x in lines(f.parent / "journal.jsonl") if x["event"] == "call"]
+ok(r.returncode == 2 and len(calls) == 1 and lines(f.parent / "alarms.jsonl"),
+   f"an abbreviated flag is refused, and the call still journaled and alarmed: {r.returncode} {calls}")
+
+f = cycle("non-utf8")
+(f.parent / "journal.jsonl").write_bytes(b"\xff\xfe\n")
+code, out, err = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main")
+ok(code == 2 and "Traceback" not in err and lines(f.parent / "alarms.jsonl"),
+   f"a journal that is not UTF-8 is a typed stop with an alarm: {code} {err[-200:]!r}")
+
+big = 10 ** 400
+f = cycle("huge-int")
+(f.parent / "plan.json").write_text(json.dumps(plan()).replace('"budget_usd": 10.0', f'"budget_usd": {big}'))
+code, out, err = run(f, "plan-check")
+ok(code == 2 and "Traceback" not in err, f"a number too large for a float is an invalid plan: {code} {err[-200:]!r}")
+f = cycle("huge-cost")
+(f.parent / "journal.jsonl").write_text('{"event": "call", "step": "build", "cost_usd": %d}\n' % big)
+code, out, err = run(f, "record", "--step", "build", "--route", "subscription", "--model", "main")
+ok(code in (0, 3) and "Traceback" not in err, f"a huge planted cost is counted, not a crash: {code} {err[-200:]!r}")
+
+f = cycle("dup-after-usage")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "4",
+                   "--session", "t")
+g = out["grant"]
+run(f, "claim", "--grant", g, "--session", "t")
+run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "4", "--grant", g,
+    "--generation", "G", raw=True)
+code, out, _ = run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "4",
+                   "--grant", g, "--generation", "G", "--session", "t")
+ok(code == 0 and out.get("duplicate") is True, f"the corrected report of a counted call is a duplicate: {code} {out}")
+code, out, _ = run(f, "status")
+ok(out["steps"]["spec"]["spent_usd"] == 4.0, f"one call counted once: {out}")
+code, out, _ = run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "3",
+                   "--grant", g, "--generation", "G", "--session", "other")
+code, out, _ = run(f, "status")
+ok(out["steps"]["spec"]["spent_usd"] == 7.0, f"another session reusing a generation id is counted: {out}")
+
+sink3 = TMP / "hook-noplan.json"
+r = subprocess.run([sys.executable, str(GUARD), "check-step", "--step", "x", "--route", "tokens", "--model", "m"],
+                   capture_output=True, text=True,
+                   env=dict(os.environ, TASK_PIPELINE_CYCLE_ALARM=f"{sys.executable} {hook} {sink3}"))
+ok(r.returncode == 2 and sink3.exists(), f"a writing verb with no --plan still runs the alarm: {r.returncode} {r.stderr!r}")
+
+f = cycle("stepless-subscription")
+r = subprocess.run([sys.executable, str(GUARD), "record", "--plan", str(f), "--route", "subscription", "--model", "m",
+                    "--session", "s"], capture_output=True, text=True)
+code, out, _ = run(f, "status")
+ok(r.returncode == 2 and out["spent_usd"] == 0, f"a stepless subscription record costs no tokens: {out}")
+
+f = cycle("recut")
+code, out, _ = run(f, "check-step", "--step", "spec", "--route", "tokens", "--model", "strongest", "--usd", "1",
+                   "--session", "r")
+run(f, "claim", "--grant", out["grant"], "--session", "r")
+run(f, "record", "--step", "spec", "--route", "tokens", "--model", "strongest", "--grant", out["grant"], "--session", "r")
+p2 = plan(budget_usd=40.0)
+p2["steps"][0]["budget_usd"] = 30.0
+(f.parent / "plan.json").write_text(json.dumps(p2))
+code, out, _ = run(f, "status")
+ok(out["spent_usd"] == 4.0, f"a re-cut plan does not re-price a line already counted: {out}")
+
 # --- status and usage ------------------------------------------------------------------------
 
 f = cycle("status")

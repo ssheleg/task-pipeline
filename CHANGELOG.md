@@ -17,12 +17,15 @@ the rule forbids was found afterwards, in a report, not stopped at the call.
   the cycle's total (`cycle_budget_exceeded`). `--session` is required on every writing verb and `--usd` on a tokens
   `check-step`; a NaN or infinite amount is a usage error. `check-step` counts the estimates that other steps' live
   grants hold, so two token steps cannot each spend the same headroom, and a recorded cost above its grant's estimate
-  is `grant_exceeded`. The same generation reported twice is journaled once as a duplicate and never counted twice. A tokens call gets a single-use grant and a step holds one
+  is `grant_exceeded`. The same generation reported again by the same or an unnamed session is journaled as a duplicate
+  and never counted twice. A line keeps the amount it was counted at (`counted_usd`), so a re-cut plan never re-prices it. A tokens call gets a single-use grant and a step holds one
   live grant (granting its fallback voids the earlier one): `claim` takes it once (`grant_spent` on a second claim),
   and the claiming session is spent with it (`token_agent_ended` on any later step or record).
   `record` journals the real cost and re-checks both budgets; a refused record is still written, because the money is
   spent, the record of an unplanned step included; an unknown or non-numeric cost counts as the step's whole budget.
-  A record refused before its checks ran (no `--session`, an argument argparse refuses) is still a journaled call.
+  A record refused before its checks ran (no `--session`, an argument argparse refuses, abbreviated flags included) is
+  still a journaled call; a writing verb with no `--plan` at all still runs the alarm. A state file that is not UTF-8,
+  or a number too large for a float, is a typed stop, never a traceback.
   A journal or grants file that is not the shape it should be stops the cycle (exit 2) instead of being read as zero. Every decision is a `cycle-journal/1` line (at, step, agent,
   session, machine, route, model, account, cost, generation id); every refusal appends an alarm record and runs the
   host's command (`$TASK_PIPELINE_CYCLE_ALARM`, else the plan's `alarm_command`), the default prints the CEO line; an
@@ -33,7 +36,7 @@ the rule forbids was found afterwards, in a report, not stopped at the call.
   and `spec-protocol.md` (inside a cycle the council's panel and a spec's validators run on the subscription), the
   doctrine map and the portability manifest. `assets/cycle-route.example.json` is the plan to copy.
 - To hold the prompt-lint word ratchet, the lessons index mechanics (the project key, counting, shallow clones, memory
-  ids, messages, exit codes, the index path's full rule) move verbatim from `iteration.md` to a comment block at the end
+  ids, messages, exit codes, the index path's full rule, re-keyed ids, what a lesson's text may not carry) move verbatim from `iteration.md` to a comment block at the end
   of `scripts/lessons.py`, so no line number cited elsewhere moves; `iteration.md` keeps a pointer.
 - **`test/cycle_guard_test.py`** (new, in `npm test`): one case or more per rule (route not planned, tokens for a
   non-spec step, fallback not allowed, step budget, cycle budget, single-use grant, the token session ending, the

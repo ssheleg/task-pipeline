@@ -52,7 +52,7 @@ reason. "It is quick" is not one of the five entries.
 
 | # | Step | Produces | Done when |
 |---|---|---|---|
-| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id |
+| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id; a cycle's route plan passes `plan-check` |
 | 2 | Module dossiers | one dossier per cluster of items, written in parallel | every inventory item sits in exactly one dossier |
 | 3 | Integration | the canvas of the next version ([`waves.md`](waves.md) → *The canvas*) | a pass changes no dossier, or the remaining conflict became a question |
 | 4 | Question round | answers from the sources, then one batch to the operator | every question is answered, assumed, or blocks a named node |
@@ -306,18 +306,8 @@ given never decide who owns an id), when two keys could claim it, or when the co
 id (then it stays carried, and that is named). A monorepo that merged another repository's
 history therefore never takes that repository's origin.
 
-A re-key can only judge the projects already seen, so ownership is made recoverable: the
-re-keyed origin records its source key as `rekeyedFrom`. The first time that project is read
-with an origin of the same class key (by `add` or `rebuild`), or records the id itself, it
-takes the id back; the other origin keeps its place without it, and a `reclaimed:` line says
-so. Read means an origin with provenance that is not carried: a v1.95.0 origin under that key
-that could not be re-keyed is not a read, so the run that re-keys never hands the id back to
-it. Whichever verb runs first, the final owner is the project whose key the legacy store used,
-once that project is read. If that project already holds its own id for the class, nothing
-moves, and that is named. An origin that loses its id to the one-project or the one-class rule
-loses `rekeyedFrom` with it, so does an origin `record --replace` gives another id, and a
-re-key records a source only for an id it moved from the legacy origin; and no verb writes an index line the loader would refuse: `save`
-refuses instead, the previous index intact. The reasons are:
+How a re-keyed id goes back to its project (`rekeyedFrom`, `reclaimed:`) is at the end of
+`scripts/lessons.py`. The reasons are:
 
 - `checkout not read`: the checkout was not discovered, or a problem is owned by it. That
   problem may be an unreadable retro, a refused `git worktree list`, a shallow clone, a broken

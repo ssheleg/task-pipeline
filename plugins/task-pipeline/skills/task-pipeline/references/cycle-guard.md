@@ -24,7 +24,8 @@ the paid agent takes the next step, found in a report, not at the call.
 `cycle`, the cycle's `budget_usd`, an optional `alarm_command`, and `steps[]`, each
 with `id`, `role`, `route`, `model` (a tier in shipped files), `fallbacks[]`
 (`{route, model}`) and `budget_usd` (`0` on a subscription step). Tokens, as a step's
-route or as a fallback, only on `role: spec` and `role: verdict`: a token fallback
+route or as a fallback, only on `role: spec` and `role: verdict` (the final verdict,
+not the council's judge): a token fallback
 elsewhere is a paid call by the side door. `plan-check` lists every
 problem; the verbs and their flags are in the script's `--help`.
 
@@ -45,7 +46,8 @@ problem; the verbs and their flags are in the script's `--help`.
 
 `check-step` counts the estimates other steps' live grants hold. A token call with no
 headroom is refused even at `--usd 0`. A refused `record` is still journaled, because the money is spent; an
-unknown cost counts as the step's whole budget, never as zero.
+unknown cost counts as the step's whole budget, never as zero. A line keeps the amount it
+was counted at, so a re-cut never re-prices it; a call reported again is counted once.
 
 ## Grants, the journal, the alarm
 

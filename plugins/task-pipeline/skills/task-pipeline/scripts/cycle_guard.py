@@ -68,7 +68,12 @@ def now():
 
 def _num(v):
     """A finite, non-negative number: NaN or Infinity would make every budget comparison false."""
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v) and v >= 0
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 def plan_problems(p):
@@ -180,7 +185,12 @@ class Cycle:
         if not self.journal.exists():
             return []
         out = []
-        for n, raw in enumerate(self.journal.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            text = self.journal.read_text(encoding="utf-8")
+        except (OSError, ValueError) as e:
+            raise Refusal("plan_invalid", f"{self.journal.name} cannot be read ({e.__class__.__name__}); "
+                          "repair it before the cycle goes on", 2)
+        for n, raw in enumerate(text.splitlines(), 1):
             if not raw.strip():
                 continue
             try:
@@ -194,6 +204,8 @@ class Cycle:
         return out
 
     def append(self, path, rec):
+        if path == self.journal and rec.get("event") == "call" and "counted_usd" not in rec:
+            rec["counted_usd"] = self.counted(rec)  # frozen: a later re-cut of the plan never re-prices it
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
 
@@ -202,7 +214,7 @@ class Cycle:
             return {}
         try:
             g = json.loads(self.grants_file.read_text(encoding="utf-8"))
-        except ValueError:
+        except (OSError, ValueError):
             g = None
         def good(v):
             return (isinstance(v, dict) and all(isinstance(v.get(k), str) for k in ("state", "step", "route", "model"))
@@ -220,11 +232,18 @@ class Cycle:
     def counted(self, x):
         """What one call line counts: its cost, or when that is unknown or not a finite number, its
         step's whole budget (the cycle's for a step the plan does not name)."""
+        if _num(x.get("counted_usd")):
+            return float(x["counted_usd"])
         c = x.get("cost_usd")
         if _num(c):
             return float(c)
         st = self.step(x.get("step"))
-        return float((st or {}).get("budget_usd", 0) if st else self.plan.get("budget_usd", 0))
+        if st and _num(st.get("budget_usd")):
+            return float(st["budget_usd"])
+        if x.get("route") == "subscription":
+            return 0.0  # no tokens move on the subscription; a priced subscription step was handled above
+        cb = self.plan.get("budget_usd") if isinstance(self.plan, dict) else None
+        return float(cb) if _num(cb) else 0.0  # a plan too broken to price stops every verb anyway
 
     def spent(self, sid=None):
         return round(sum(self.counted(x) for x in self.lines()
@@ -297,7 +316,10 @@ def refuse(c, a, ref, journaled):
     rec = dict(line, schema="cycle-alarm/1", ceo_line=(
         f"ALARM cycle {c.cycle_id}: step {step or '?'} refused ({ref.reason}): {ref.detail}"))
     rec["hook"] = run_alarm(alarm_argv(c.plan), rec)
-    c.append(c.alarms, rec)
+    try:
+        c.append(c.alarms, rec)
+    except OSError:
+        rec["alarm_record"] = "not_written"
     return {"verdict": "invalid" if ref.code == 2 else "refused", "reason": ref.reason,
             "detail": ref.detail, "cycle": c.cycle_id, "step": step or ""}
 
@@ -309,9 +331,9 @@ def refuse_unloaded(plan_path, a, ref):
            **identity(a), "verdict": "refused", "reason": ref.reason, "detail": ref.detail,
            "ceo_line": f"ALARM cycle ?: step {step or '?'} refused ({ref.reason}): {ref.detail}"}
     rec["hook"] = run_alarm(alarm_argv(None), rec)
-    d = pathlib.Path(plan_path).parent
+    d = pathlib.Path(plan_path).parent if plan_path else None
     written = "not_written"
-    if d.is_dir():
+    if d is not None and d.is_dir():
         try:
             with open(d / "alarms.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
@@ -476,6 +498,28 @@ def cmd_record(c, a):
     if a.session in c.ended_sessions(g) and not own:
         stop(Refusal("token_agent_ended", f"session {a.session!r} claimed a token grant; it records its "
                      "own call and nothing else"))
+    # The same call reported again (same step and generation, by the same or an unnamed session, at the
+    # same or an unknown cost) is journaled as a duplicate and never counted twice.
+    dup = bool(a.generation) and any(
+        x.get("event") == "call" and x.get("step") == st["id"] and x.get("generation") == a.generation
+        and x.get("session") in ("", None, a.session)
+        and (x.get("cost_usd") is None or cost is None or x.get("cost_usd") == cost) for x in c.lines())
+    if dup:
+        line.update(event="duplicate")
+        if a.route == "tokens" and v is not None and v.get("state") == "spent":
+            line.update(verdict="refused", reason="grant_spent")
+            c.append(c.journal, line)
+            a._journaled = True
+            raise Refusal("grant_spent", f"generation {a.generation!r} is already recorded; this report is "
+                          "a duplicate and is not counted")
+        if (a.route == "tokens" and v is not None and v.get("state") == "claimed"
+                and v.get("session") == a.session and v.get("step") == st["id"]):
+            v.update(state="spent", spent_at=now(), usd=cost, generation=a.generation)
+            c.save_grants(g)
+        c.append(c.journal, line)
+        a._journaled = True
+        return 0, {"verdict": "allowed", "duplicate": True, "cycle": c.cycle_id, "step": st["id"],
+                   "cost_usd": cost, "step_spent_usd": prior_step, "cycle_spent_usd": prior_cycle}
     if a.route == "tokens":
         ref = None
         if not a.grant:
@@ -485,12 +529,6 @@ def cmd_record(c, a):
         elif v.get("step") != st["id"] or v.get("route") != a.route or v.get("model") != a.model:
             ref = Refusal("grant_step_mismatch", f"grant {a.grant!r} is for step {v.get('step')!r} "
                           f"{v.get('route')}/{v.get('model')}, not {st['id']!r} {a.route}/{a.model}")
-        elif v.get("state") == "spent" and a.generation and a.generation == v.get("generation"):
-            line.update(event="duplicate", verdict="refused", reason="grant_spent")
-            c.append(c.journal, line)  # the same call reported twice: journaled, never counted twice
-            a._journaled = True
-            raise Refusal("grant_spent", f"generation {a.generation!r} of grant {a.grant!r} is already "
-                          "recorded; this line is a duplicate and is not counted")
         elif v.get("state") == "spent":
             ref = Refusal("grant_spent", f"grant {a.grant!r} already has its call recorded")
         elif v.get("state") != "claimed":
@@ -549,20 +587,22 @@ class _Parser(argparse.ArgumentParser):
 def _loose(argv):
     """The flags of an argv argparse refused, read by hand, so its refusal can still be journaled."""
     ns = argparse.Namespace(verb=argv[0] if argv and argv[0] in VERBS else "")
-    for k in ("plan", "step", "route", "model", "usd", "grant", "generation", "agent", "session",
-              "machine", "account"):
-        v = None
-        for i, x in enumerate(argv):
-            if x == "--" + k and i + 1 < len(argv):
-                v = argv[i + 1]
-            elif x.startswith("--" + k + "="):
-                v = x.split("=", 1)[1]
-        setattr(ns, k, v)
+    keys = ("plan", "step", "route", "model", "usd", "grant", "generation", "agent", "session",
+            "machine", "account")
+    for k in keys:
+        setattr(ns, k, None)
+    for i, x in enumerate(argv):
+        if not x.startswith("--") or len(x) < 3:
+            continue
+        name, _, val = x[2:].partition("=")
+        hits = [k for k in keys if k.startswith(name)]  # the prefix a caller may have typed
+        if len(hits) == 1:
+            setattr(ns, hits[0], val if _ else (argv[i + 1] if i + 1 < len(argv) else None))
     return ns
 
 
 def parser():
-    ap = _Parser(description=__doc__.split("\n")[0],
+    ap = _Parser(description=__doc__.split("\n")[0], allow_abbrev=False,
                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="verb", required=True)
 
@@ -573,22 +613,22 @@ def parser():
                 p.add_argument("--" + k)
         return p
 
-    common(sub.add_parser("plan-check", help="validate the plan"), ident=False)
-    p = common(sub.add_parser("check-step", help="before a step: allowed or refused"))
+    common(sub.add_parser("plan-check", help="validate the plan", allow_abbrev=False), ident=False)
+    p = common(sub.add_parser("check-step", help="before a step: allowed or refused", allow_abbrev=False))
     p.add_argument("--step", required=True)
     p.add_argument("--route", required=True, choices=ROUTES)
     p.add_argument("--model", required=True)
     p.add_argument("--usd", type=float, help="the most the call may cost (required on tokens)")
-    p = common(sub.add_parser("claim", help="the token agent takes its grant, once"))
+    p = common(sub.add_parser("claim", help="the token agent takes its grant, once", allow_abbrev=False))
     p.add_argument("--grant", required=True)
-    p = common(sub.add_parser("record", help="after the call: its real cost"))
+    p = common(sub.add_parser("record", help="after the call: its real cost", allow_abbrev=False))
     p.add_argument("--step", required=True)
     p.add_argument("--route", required=True, choices=ROUTES)
     p.add_argument("--model", required=True)
     p.add_argument("--usd", type=float)
     p.add_argument("--grant")
     p.add_argument("--generation")
-    common(sub.add_parser("status", help="spend, grants, alarms; reads only"), ident=False)
+    common(sub.add_parser("status", help="spend, grants, alarms; reads only", allow_abbrev=False), ident=False)
     return ap
 
 
@@ -602,7 +642,10 @@ def main(argv=None):
         a = parser().parse_args(argv)
     except Refusal as ref:
         a = _loose(argv)
-        if a.verb not in WRITERS or not a.plan:
+        if a.verb in WRITERS and not a.plan:
+            print(json.dumps(refuse_unloaded("", a, ref)))
+            return 2
+        if a.verb not in WRITERS:
             print(json.dumps({"verdict": "invalid", "reason": ref.reason, "detail": ref.detail}))
             return 2
         try:
