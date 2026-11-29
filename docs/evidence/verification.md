@@ -2,7 +2,7 @@
 
 ## Shipped state — v1.122.0 (candidate 2026-11-29 on branch `feat/verify-behind-r57`: verify-behind, R57; not merged, not tagged, not on npm; merges in this repository wait for the GitHub billing unblock, so tag, run and npm version are added once shipped)
 
-- `graph.py` pass counter under `verification.policy: "verify-behind"`, six new cases in `test/graph_test.py`; doctrine in
+- `graph.py` pass counter under `verification.policy: "verify-behind"`, eleven new cases in `test/graph_test.py` (eight on 826abe4, three from the second review pass); doctrine in
   `references/certification.md` → *Verify-behind*, `waves.md`, `iteration.md`, `work-graph.md`, `model-tiering.md`.
   Local checks on the branch are listed in its PR (hosted CI does not run while billing is blocked).
 

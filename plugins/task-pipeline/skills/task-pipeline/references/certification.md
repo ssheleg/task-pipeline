@@ -290,22 +290,23 @@ owed rounds count *passing* ones.
 
 It is a different question, not a stricter reading: on 2026-10-12 one iteration's
 adversarial round on a spend-limits node found three breaks of a money invariant that two
-blind rounds had passed. That is why R3 keeps it and drops the second blind round. Record it with `certify --kind adversarial`.
+blind rounds had passed. That is why R3 keeps it and drops the second blind round.
 
 ## Verify-behind: a pass counter, two clean in a row, stuck at five
 
-The owner's standing rule of 2026-11-29 (agents base R57, decision D-121), taken by a graph
-with `"verification": {"policy": "verify-behind"}`; every new graph sets it
-([`work-graph.md`](work-graph.md)), an older one keeps the count above.
+The owner's standing rule of 2026-11-29 (agents base R57, decision D-121), for a graph with
+`"verification": {"policy": "verify-behind"}` (every new graph,
+[`work-graph.md`](work-graph.md)); an older one keeps the count above.
 
 - A pass is one `certify` round over the tiers the node owes. A clean pass has every tier
-  passing and no finding of any severity, so a `risk` finding breaks the streak.
-- Done: at least 3 passes, the last 2 clean on the same tree; a fix restarts the streak.
-  R3 and flagship nodes still owe a passing adversarial round.
-- Stuck: five passes with no clean pair park the node (`certification.stuck`, exit 7)
-  and a sixth is refused: re-plan it or `waive`. It replaces `--ceiling`.
-- Families alternate: each pass names its reader (`--family anthropic`), never the
-  same family twice in a row; another family on the same tree is a second opinion.
+  passing and no finding of any severity: a `risk` finding breaks the streak.
+- Done: at least 3 passes, the last 2 clean on one committed tree (`HEAD^{tree}`):
+  commit a fix before the next pass; any commit, another lane's too, restarts the streak.
+  No checkout, no pair. R3 and flagships still owe an adversarial pass.
+- Stuck: no clean pair in the last five passes parks the node (`certification.stuck`,
+  exit 7, replaces `--ceiling`); the next pass is refused: re-plan it or `waive`.
+- Families alternate: each pass names its reader (`--family anthropic`), never one
+  family twice in a row (`claude` folds to `anthropic`, `gemini` to `google`).
 - Each finding is fixed before the next pass or recorded ahead as a row with evidence.
 - Fix-behind lanes: when forward work cannot widen, free executors each take one landed
   file or module and run passes on it ([`waves.md`](waves.md) → *The wave loop*).

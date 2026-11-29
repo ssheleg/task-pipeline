@@ -2512,6 +2512,63 @@ def _():
     assert run(gr, "validate")[0] == 0, "a valid policy was refused"
 
 
+@case("verify-behind: one family under another name is the same family, case and spaces folded")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", " Anthropic ", git=True)
+    assert code == 0, out
+    assert _cert(d)["certification"]["families"] == ["anthropic"], _cert(d)
+    code, out, _ = certify(None, three(), "--family", "claude", workdir=d, same_tree=True)
+    assert code != 0 and "alternate" in out, "`claude` after `anthropic` was accepted: " + out
+    code, out, _ = certify(None, three(), "--family", "Gemini", workdir=d, same_tree=True)
+    assert code == 0, out
+    assert _cert(d)["certification"]["families"] == ["anthropic", "google"], _cert(d)
+
+
+@case("verify-behind: passes outside a git checkout never pair, so the node cannot close")
+def _():
+    d = residue.workspace("graph-nogit")
+    gp = pathlib.Path(d) / "graph.json"
+    gp.write_text(json.dumps(behind_graph()))
+    paths = []
+    for i, r in enumerate(three()):
+        tp = pathlib.Path(d) / ("tier%d.json" % i)
+        tp.write_text(json.dumps(r))
+        paths.append(str(tp))
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(pathlib.Path(d).parent))
+    outs = []
+    for fam in ("anthropic", "google", "anthropic", "google"):
+        argv = [sys.executable, str(GRAPH), "certify", "--node", "N-001", "--family", fam]
+        for tp in paths:
+            argv += ["--tier", tp]
+        r = subprocess.run(argv + ["--graph", str(gp)], capture_output=True, text=True,
+                           cwd=d, env=env)
+        outs.append(r.stdout + r.stderr)
+        assert r.returncode == 0, outs[-1]
+    cert = _cert(d)["certification"]
+    assert cert["trees"] == ["unavailable"] * 4, cert
+    assert "unknown tree" in outs[-1], outs[-1]
+    assert "clean streak 1 of 2" in outs[-1], outs[-1]
+    r = subprocess.run([sys.executable, str(GRAPH), "close", "--verdict",
+                        str(pathlib.Path(d) / "verdict-N-001.json"), "--graph", str(gp)],
+                       capture_output=True, text=True, cwd=d, env=env)
+    o = r.stdout + r.stderr
+    assert r.returncode != 0 and "1 of 2 consecutive clean" in o, "passes with no tree closed: " + o
+
+
+@case("verify-behind: an unknown or misaligned tree record pairs nothing")
+def _():
+    sys.path.insert(0, str(GRAPH.parent))
+    import importlib, graph as _g
+    importlib.reload(_g)
+    known = {"clean": [True, True], "trees": ["t1", "t1"]}
+    assert _g.clean_streak(known) == 2 and _g.clean_pair_in(known, 5)
+    unknown = {"clean": [True, True, True], "trees": ["unavailable"] * 3}
+    assert _g.clean_streak(unknown) == 1 and not _g.clean_pair_in(unknown, 5)
+    short = {"clean": [True, True, True], "trees": ["t1", "t1"]}
+    assert _g.clean_streak(short) == 1 and not _g.clean_pair_in(short, 5)
+    assert _g.clean_streak({"clean": [True, False], "trees": ["t1", "t1"]}) == 0
+
+
 # Before the verdict, and the position matters: `report()` is idempotent (the atexit
 # registration would find `_reported` already set), so a case defined BELOW this line
 # is created after the accounting and never appears in it. Found by planting a failing

@@ -754,6 +754,27 @@ VERIFY_BEHIND = "verify-behind"
 VERIFY_POLICIES = ("risk-class", VERIFY_BEHIND)
 MIN_PASSES, CLEAN_STREAK, MAX_PASSES = 3, 2, 5
 FAMILY = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+# One family under several names is still one family: a pass read by `claude` after one read
+# by `anthropic` is the same opinion twice, so names fold to one slug before they compare.
+FAMILY_ALIASES = {
+    "claude": "anthropic", "gemini": "google", "gpt": "openai", "codex": "openai",
+    "kimi": "moonshot", "moonshotai": "moonshot", "glm": "z-ai", "zai": "z-ai",
+    "zhipu": "z-ai", "grok": "xai", "x-ai": "xai", "qwen": "alibaba",
+}
+# What a pass records when it ran outside a git checkout: no tree identity, so it never
+# matches another pass, and a streak cannot be built from passes nobody can tell apart.
+UNKNOWN_TREE = "unavailable"
+
+
+def family_slug(name):
+    """The family a reader's name stands for, lowercase, aliases folded."""
+    f = (name or "").strip().lower()
+    return FAMILY_ALIASES.get(f, f)
+
+
+def same_tree(a, b):
+    """True only for two KNOWN, equal trees; an unknown tree vouches for nothing."""
+    return bool(a) and a != UNKNOWN_TREE and a == b
 
 
 def verify_policy(graph):
@@ -770,14 +791,15 @@ def clean_streak(cert):
     cert = cert or {}
     clean = list(cert.get("clean") or [])
     trees = list(cert.get("trees") or [])
-    if not clean:
+    if not clean or not clean[-1]:
         return 0
-    last_tree = trees[-1] if len(trees) == len(clean) else None
-    n = 0
-    for i in range(len(clean) - 1, -1, -1):
-        if not clean[i]:
-            break
-        if last_tree is not None and trees[i] != last_tree:
+    if len(trees) != len(clean):
+        # A hand-edited record whose trees do not line up with its passes: no pass can
+        # be placed on a tree, so none pairs (the same answer `clean_pair_in` gives).
+        trees = [None] * len(clean)
+    n = 1
+    for i in range(len(clean) - 2, -1, -1):
+        if not clean[i] or not same_tree(trees[i], trees[-1]):
             break
         n += 1
     return n
@@ -787,7 +809,7 @@ def clean_pair_in(cert, last):
     """True when the last `last` passes hold two consecutive clean passes on one tree."""
     clean = list((cert or {}).get("clean") or [])[-last:]
     trees = list((cert or {}).get("trees") or [])[-last:]
-    return any(clean[i] and clean[i + 1] and trees[i] == trees[i + 1]
+    return any(clean[i] and clean[i + 1] and same_tree(trees[i], trees[i + 1])
                for i in range(len(clean) - 1)) if len(trees) == len(clean) else False
 
 
@@ -1894,7 +1916,7 @@ def cmd_certify(graph, args):
         tree = ""
     prior_kinds = list(prior.get("kinds") or [])
     behind = verify_policy(graph) == VERIFY_BEHIND
-    family = (args.family or "").strip().lower()
+    family = family_slug(args.family)
     prior_families = list(prior.get("families") or [])
     if behind:
         if prior.get("stuck"):
@@ -1906,7 +1928,7 @@ def cmd_certify(graph, args):
             die("this graph runs verify-behind: name the model family that read this pass "
                 "with `--family` (a slug such as `anthropic`, `google`, `moonshot`), because "
                 "consecutive passes alternate families. Nothing was written.")
-        if prior_families and prior_families[-1] == family:
+        if prior_families and family_slug(prior_families[-1]) == family:
             die("%s: pass %d was read by the `%s` family too: consecutive passes alternate "
                 "model families, so a second pass is a second opinion and not the first "
                 "repeated (references/certification.md → *Verify-behind*). Nothing was written."
@@ -1940,13 +1962,16 @@ def cmd_certify(graph, args):
         cert = node["certification"]
         cert["families"] = prior_families + [family]
         cert["clean"] = list(prior.get("clean") or []) + [not failed and not findings_now]
-        cert["trees"] = list(prior.get("trees") or []) + [tree or "unavailable"]
+        cert["trees"] = list(prior.get("trees") or []) + [tree or UNKNOWN_TREE]
         streak = clean_streak(cert)
         print("%s: pass %d of at least %d (family %s): %s; clean streak %d of %d on this tree"
               % (nid, len(cert["clean"]), MIN_PASSES, family,
                  "clean" if cert["clean"][-1] else
                  "%d finding(s)" % len(findings_now) if findings_now else "failed",
                  streak, CLEAN_STREAK), file=sys.stderr)
+        if not tree:
+            print("  no git tree here: this pass is recorded on an unknown tree and pairs "
+                  "with no other, so two clean in a row need a checkout", file=sys.stderr)
         for x in tiers:
             for f in reports[x]["findings"]:
                 print("  finding [%s] %s: %s: fix it before the next pass, or record it "

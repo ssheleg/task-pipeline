@@ -12,8 +12,8 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   `graph.schema.json`). `certify` records per pass the model family (`--family`, required under the policy), whether
   the pass was clean (every tier passes and no finding of any severity) and the tree it read. `close` refuses until at
   least 3 passes ran and the last 2 were clean on the same tree (a fix restarts the streak); R3 and flagship nodes still
-  owe a passing adversarial round. The same family twice in a row is refused. Five passes with no clean pair park it
-  `stuck` (exit 7), and a further pass is refused. Each finding of a pass is printed with "fix it before the next
+  owe a passing adversarial round. The same family twice in a row is refused. When the last five passes hold no clean
+  pair the node is parked `stuck` (exit 7), and a further pass is refused. Each finding of a pass is printed with "fix it before the next
   pass, or record it ahead as a row". Under the policy the failing-round `--ceiling` gives way to the five-pass limit,
   and the same-tree refusal gives way to family alternation (the second clean pass is meant to read the same tree).
 - **Why opt-in by field, and every new graph sets it.** A graph without the field keeps the count by risk class, so a
@@ -27,6 +27,14 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   clean pair is not made stuck by a later pass; the ceiling does not park early; `validate` refuses an unknown policy
   or key). Stuck reads the last five passes: none of them holds a clean pair. Passes count only rounds recorded under
   the policy. A blind review pass found the later-pass case before release.
+- **Second blind pass (another model, 2026-11-29), fixed before release:** a pass outside a git checkout recorded the
+  tree `unavailable`, and equal `unavailable` trees paired, so passes over changing code could close a node; an unknown
+  or misaligned tree record now pairs with nothing (`same_tree`, `clean_streak`, `clean_pair_in`), and `certify` says
+  so. Family names fold before they compare (`claude` is `anthropic`, `gemini` is `google`, `kimi` is `moonshot`, case
+  and spaces ignored), so one family under two names no longer passes the alternation. The doctrine says the tree is
+  the committed one: commit a fix before the next pass, and another lane's commit restarts a streak too. Three new
+  cases. Recorded ahead as rows with evidence: B-313 (tree scoped to the node's files), B-314 (a host with one model
+  family cannot finish a verify-behind node), B-315 (untested branches).
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
