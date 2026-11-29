@@ -29,8 +29,10 @@ Rules (strategy-5h section 3.2), refused with exit 3 and one line `refused: S-<n
     S-2 a retry after a failed, red or cut attempt names what changed (a new head, a lower load1, another ground) and
         the change is checked against the failed attempt; at most 3 retries, after 2, 8 and 30 minutes; the fourth
         is refused and the step goes to the stream's judge as a finding
-    S-3 only the holder of the current, unexpired lease writes dispatches, steps, breakers and resumes (fenced by
-        generation); a live lease of another holder is never taken
+    S-3 only the holder of the current, unexpired lease writes dispatches, steps, breakers, heartbeats and resumes
+        (fenced by generation); a live lease of another holder is never taken. Results and notes are facts from
+        the artefact and come from anyone (the tick pulls them); a result for an abandoned intent whose step has
+        moved on is journaled as a late fact and settles nothing
     S-4 one run per intent: a step with an open attempt is not dispatched again; a step with a result is answered
         from it (exit 0, `done: <fact>`, nothing written)
     S-5 an open breaker refuses every dispatch; two red results of one cause open it (bisect, no third run)
@@ -44,6 +46,7 @@ import argparse
 import contextlib
 import datetime
 import json
+import math
 import os
 import shlex
 import statistics
@@ -176,6 +179,20 @@ def shape_problems(doc):
         if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not isinstance(s.get("attempts"), list):
             out.append("a step lacks an id or an attempts list")
             break
+        if not all(isinstance(t, dict) and isinstance(t.get("intent"), str) and isinstance(t.get("n"), int)
+                   for t in s["attempts"]):
+            out.append(f"an attempt of step {s['id']} lacks an intent or a number")
+            break
+    le = doc.get("lease")
+    if le is not None and not (isinstance(le, dict) and isinstance(le.get("holder"), str)
+                               and isinstance(le.get("generation"), int) and parse_iso(le.get("expires_at"))):
+        out.append("lease lacks a holder, a generation or a readable expires_at")
+    hb = doc.get("heartbeat")
+    if hb is not None and not (isinstance(hb, dict) and parse_iso(hb.get("at"))):
+        out.append("heartbeat lacks a readable at")
+    if any(not isinstance(e, dict) or not parse_iso(e.get("at")) or not isinstance(e.get("event"), str)
+           for e in doc.get("events") or []):
+        out.append("an event lacks a readable at or a name")
     return out
 
 
@@ -226,6 +243,12 @@ def need_holder(doc, holder):
                              "session takes it over")
 
 
+def check_ttl(ttl):
+    if ttl is None or not math.isfinite(ttl) or not 0 < ttl <= 24 * 60:
+        raise Usage("--ttl-min must be a number of minutes above 0 and at most 1440")
+    return ttl
+
+
 def renew(doc, holder, ttl):
     at = now_dt()
     le = doc["lease"]
@@ -261,6 +284,7 @@ def measures(doc):
                                               "returns_after_gate": 0})
 
     green = {}
+    closed = set()  # a step is one unit, however often a resume re-adopts its fact
     for ev in doc["events"]:
         kind = ev.get("event")
         if kind == "note" and ev.get("kind") == "green":
@@ -269,7 +293,8 @@ def measures(doc):
             h(ev["at"])["returns_after_gate"] += 1
         elif kind == "dispatch" and ev.get("attempt", 1) > 1:
             h(ev["at"])["reruns"] += 1
-        elif kind == "result" and ev.get("outcome") == "done":
+        elif kind == "result" and ev.get("outcome") == "done" and ev.get("step") not in closed:
+            closed.add(ev.get("step"))
             m = h(ev["at"])
             m["units_closed"] += 1
             fact_kind = (ev.get("fact") or "").split(":", 1)[0]
@@ -285,12 +310,13 @@ def measures(doc):
 
 def retry_checks(doc, step, a):
     """S-2. Returns the change named (None for a first attempt or a run after an abandoned one)."""
-    done = [t for t in step["attempts"] if t.get("outcome") is not None]
-    if not done or done[-1]["outcome"] not in FAILING:
+    # Abandoned attempts (closed by a resume) are skipped: rerunning one never launders a failure before it.
+    settled = [t for t in step["attempts"] if t.get("outcome") not in (None, "abandoned")]
+    if not settled or settled[-1]["outcome"] not in FAILING:
         if a.changed:
             raise Usage("--changed names a retry's change; this dispatch follows no failed attempt")
         return None
-    last = done[-1]
+    last = settled[-1]
     retries = sum(1 for t in step["attempts"] if t.get("outcome") in FAILING)
     if retries > len(BACKOFF_MIN):
         e = Refused("S-2", f"step {step['id']} failed {retries} times: no retry after the third; it goes to the "
@@ -335,12 +361,12 @@ def cmd_dispatch(lg, a):
             step = step_of(doc, a.step)
             if step is None:
                 raise Refused("S-4", f"step {a.step} is not declared in stream {doc['stream']}")
-            if step.get("result"):
-                print(f"done: {a.step} {step['result']['fact']} (attempt {step['result']['intent']}); nothing run")
-                return 0
             if doc.get("needs_resume"):
                 raise Refused("S-6", f"stream {doc['stream']} was taken over at generation "
                                      f"{doc['lease']['generation']}: run `resume` before the first dispatch")
+            if step.get("result"):
+                print(f"done: {a.step} {step['result']['fact']} (attempt {step['result']['intent']}); nothing run")
+                return 0
             op = open_attempt(step)
             if op:
                 raise Refused("S-4", f"intent {op['intent']} of {a.step} is open: one run per intent; record its "
@@ -399,7 +425,10 @@ def settle(doc, step, t, outcome, fact=None, cause=None, by=None, source="result
     event(doc, "result", step=step["id"], intent=t["intent"], outcome=outcome, fact=fact, cause=cause, by=by,
           source=source)
     if outcome == "red" and cause:
-        reds = [x for s in doc["steps"] for x in s["attempts"] if x.get("outcome") == "red" and x.get("cause") == cause]
+        since = max((e["at"] for e in doc["events"] if e.get("event") == "breaker" and e.get("state") == "closed"),
+                    default="")
+        reds = [e for e in doc["events"] if e.get("event") == "result" and e.get("outcome") == "red"
+                and e.get("cause") == cause and e["at"] > since]
         if len(reds) >= RED_SAME_CAUSE and doc["breaker"].get("state") != "open":
             doc["breaker"] = {"state": "open", "reason": f"{len(reds)} red results of cause {cause}: bisect, no "
                                                          "third run of the same batch", "at": at, "by": "rule"}
@@ -432,6 +461,13 @@ def cmd_result(lg, a):
         if fact and step.get("fact") and fact.split(":", 1)[0] != step["fact"]:
             print(f"refused: S-4 step {step['id']} is proved by a {step['fact']} fact, not {fact.split(':', 1)[0]}")
             return 3
+        if t.get("outcome") == "abandoned" and (step.get("result") or any(x["n"] > t["n"] for x in step["attempts"])):
+            # A fenced-out run reporting after its step moved on: kept as a late fact, never the step's result. The
+            # next resume reads the facts and decides; until then the live attempt owns the step.
+            event(doc, "late-result", step=step["id"], intent=a.intent, outcome=a.outcome, fact=fact, by=a.by)
+            lg.write(doc)
+            print(f"recorded: {a.intent} {a.outcome} as a late fact; the step moved on, so it settles nothing")
+            return 0
         settle(doc, step, t, a.outcome, fact, a.cause, a.by)
         lg.write(doc)
     print(f"recorded: {a.intent} {a.outcome}" + (f" {fact}" if fact else ""))
@@ -504,6 +540,9 @@ def cmd_resume(lg, a):
             if op:
                 if op["intent"] in facts["running"]:
                     report["running"].append(op["intent"])
+                elif not a.facts:
+                    # No facts file: nothing says the run stopped, so it stays open and the step is not run twice.
+                    report.setdefault("unknown", []).append(op["intent"])
                 else:
                     op["outcome"], op["ended_at"] = "abandoned", iso(now_dt())
                     event(doc, "result", step=step["id"], intent=op["intent"], outcome="abandoned", by=a.holder,
@@ -520,15 +559,17 @@ def cmd_resume(lg, a):
         print("done: every step has a result read back as a fact")
     else:
         op = open_attempt(nxt)
-        print(f"running: {op['intent']}" if op else f"next: {nxt['id']}")
+        if op and op["intent"] in report.get("unknown", []):
+            print(f"unknown: {op['intent']} (no facts file says whether it runs; resume with --facts)")
+        else:
+            print(f"running: {op['intent']}" if op else f"next: {nxt['id']}")
     return 0
 
 
 # ---- the small commands --------------------------------------------------------------------------------------------
 
 def cmd_init(lg, a):
-    if a.ttl_min <= 0:
-        raise Usage("--ttl-min must be positive")
+    check_ttl(a.ttl_min)
     with lg.lock():
         if os.path.exists(lg.path):
             print(f"refused: S-3 a ledger already exists at {lg.path}; take its lease with `lease`")
@@ -549,9 +590,7 @@ def cmd_lease(lg, a):
     with lg.lock():
         doc = lg.read()
         le = doc.get("lease") or {}
-        ttl = a.ttl_min or le.get("ttl_min") or TTL_MIN
-        if ttl <= 0:
-            raise Usage("--ttl-min must be positive")
+        ttl = check_ttl(a.ttl_min if a.ttl_min is not None else (le.get("ttl_min") or TTL_MIN))
         if le.get("holder") == a.holder and lease_live(doc):
             renew(doc, a.holder, ttl)
             lg.write(doc)

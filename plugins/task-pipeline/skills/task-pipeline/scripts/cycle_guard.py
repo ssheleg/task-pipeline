@@ -627,6 +627,26 @@ def amend_problems(old, new):
             b = (n or {}).get(dim) if isinstance(n, dict) else None
             if num(a) and (not num(b) or b < a):
                 out.append(("W-7", f"amend lowers reserve {k}.{dim} from {a} to {b}"))
+    # S-1 and S-2 once frozen: an amend never makes a heavy step light, drops or shortens the retry waits, or widens
+    # the heavy tokens.
+    for s in new.get("steps") or []:
+        o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
+        if o and o.get("class") == "heavy" and s.get("class") != "heavy":
+            out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
+    for g_stage, gl in (old.get("gates") or {}).items():
+        ngl = (new.get("gates") or {}).get(g_stage) or []
+        for i, g in enumerate(gl if isinstance(gl, list) else []):
+            if isinstance(g, dict) and g.get("class") == "heavy" and not (
+                    i < len(ngl) and isinstance(ngl[i], dict) and ngl[i].get("class") == "heavy"):
+                out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
+    ot, nt = old.get("heavy_tokens"), new.get("heavy_tokens")
+    if isinstance(ot, list) and (not isinstance(nt, list) or set(nt) - set(ot)):
+        out.append(("S-1", "amend widens heavy_tokens"))
+    ow = (old.get("retries") or {}).get("backoff_minutes") if isinstance(old.get("retries"), dict) else None
+    nw = (new.get("retries") or {}).get("backoff_minutes") if isinstance(new.get("retries"), dict) else None
+    if isinstance(ow, list) and (not isinstance(nw, list) or len(nw) > len(ow)
+                                 or any(num(x) and num(y) and y < x for x, y in zip(ow, nw))):
+        out.append(("S-2", "amend drops, shortens or adds retry waits"))
     oe = {e.get("id"): e for e in old.get("exceptions") or [] if isinstance(e, dict)}
     for e in new.get("exceptions") or []:
         if not isinstance(e, dict):
@@ -1136,11 +1156,14 @@ def retry_checks(cy, a, step, evs, mine, fb_index):
     rt = cy.plan.get("retries")
     if not isinstance(rt, dict) or not mine:
         return a.changed if mine else None
-    last = mine[-1]
-    calls = [e for e in evs if e.get("event") == "call" and e.get("reservation") == last.get("reservation")
-             and e.get("outcome") not in OPEN_OUTCOMES]
-    if not calls or calls[-1].get("outcome") not in FAILING:
+    # The step's last settled call decides, not its last authorize: an attempt released without a call never
+    # launders the failure before it.
+    settled = [e for e in evs if e.get("event") == "call" and e.get("step") == a.step
+               and e.get("outcome") not in OPEN_OUTCOMES]
+    if not settled or settled[-1].get("outcome") not in FAILING:
         return a.changed
+    calls = settled
+    last = next((e for e in reversed(mine) if e.get("reservation") == settled[-1].get("reservation")), mine[-1])
     waits = rt.get("backoff_minutes") or [2, 8, 30]
     failed_rids = {e.get("reservation") for e in evs if e.get("event") == "call" and e.get("step") == a.step
                    and e.get("outcome") in FAILING}
@@ -1754,6 +1777,11 @@ def cmd_gate(a):
             listed = cy.plan.get("heavy_tokens")
             if heavy and listed is not None and a.heavy_token not in listed:
                 raise Refused("S-1", f"heavy token {a.heavy_token} is not one of the plan's {', '.join(listed)}")
+            held = next((r for r in cy.reservations().values() if heavy and r.get("heavy_token") == a.heavy_token
+                         and not r.get("recorded")), None)
+            if held:
+                raise Refused("S-1", f"heavy token {a.heavy_token} is held by {held['step']} ({held['actor']}) until "
+                                     "its call is recorded")
         except Refused as e:
             return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
     # Phase 2, without the lock: a mechanical command may itself call the guard (D1's `plan freeze --check-only`)

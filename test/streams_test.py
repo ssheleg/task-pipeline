@@ -181,7 +181,7 @@ class S2(Base):
         self.ok(st.dispatch("gate-1", "--heavy-token", "cloud-1", "--changed", "ground", "--ground", "cloud", t=4))
 
     def test_s2_waits_2_8_30_then_the_judge(self):
-        st = Stream(self, ttl=2000)  # one long lease: this test is about the waits, not the heartbeat
+        st = Stream(self, ttl=1440)  # one long lease: this test is about the waits, not the heartbeat
         st.step("gate-1", "heavy")
         self.failed(st, "gate-1", "--head", "h0")
         t = 1
@@ -367,7 +367,7 @@ class Resume(Base):
 
 class Measures(Base):
     def test_four_measures_per_hour(self):
-        st = Stream(self, ttl=2000)
+        st = Stream(self, ttl=1440)
         st.step("gate-1", "heavy")
         st.step("merge-1", "light", "--fact", "merged-sha")
         self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1", "--head", "h0", t=1))
@@ -402,6 +402,98 @@ class Waves(Base):
         with open(st.ledger, "w") as fh:
             fh.write("{torn")
         self.assertEqual(st.s("status")[0], 2)
+
+
+# ---- round 1 of the blind review: each finding pinned ---------------------------------------------------------------
+
+class Review1(Base):
+    def facts(self, st, doc):
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        return p
+
+    def test_s2_an_abandoned_retry_never_launders_the_failure(self):
+        st = Stream(self)
+        st.step("a")
+        self.ok(st.dispatch("a", "--head", "X"))
+        self.ok(st.result("S3-a-1", "failed", t=2))
+        self.ok(st.dispatch("a", "--changed", "head", "--head", "Y", t=5))
+        self.ok(st.s("resume", "--holder", "orch-a", "--facts", self.facts(st, {"steps": {"a": None}}), t=5))
+        self.refused(st.dispatch("a", "--head", "X", t=5), "S-2")
+        self.refused(st.dispatch("a", "--changed", "head", "--head", "X", t=5), "S-2")
+        self.ok(st.dispatch("a", "--changed", "head", "--head", "Z", t=5))
+
+    def test_units_closed_counts_a_step_once(self):
+        st = Stream(self)
+        st.step("a", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("a"))
+        self.ok(st.result("S3-a-1", "done", "--fact", "merged-sha:abc", t=1))
+        self.ok(st.s("resume", "--holder", "orch-a", "--facts", self.facts(st, {"steps": {"a": None}}), t=2))
+        self.ok(st.s("resume", "--holder", "orch-a", "--facts", self.facts(st, {"steps": {"a": "merged-sha:abc"}}),
+                     t=3))
+        m = json.loads(self.ok(st.s("measures", "--json", t=4)))
+        self.assertEqual(m["2026-11-30T09"]["units_closed"], 1)
+
+    def test_a_fenced_out_holders_late_result_settles_nothing(self):
+        st = Stream(self)
+        st.step("a", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("a"))
+        self.ok(st.s("lease", "--holder", "orch-b", t=30))
+        self.ok(st.s("resume", "--holder", "orch-b", "--facts", self.facts(st, {"steps": {"a": None}}), t=30))
+        self.ok(st.dispatch("a", holder="orch-b", t=30))
+        out = self.ok(st.result("S3-a-1", "done", "--fact", "merged-sha:aaa", t=31))
+        self.assertIn("late fact", out)
+        d = st.doc()
+        self.assertIsNone(d["steps"][0]["result"])
+        self.assertIsNone(d["steps"][0]["attempts"][1]["outcome"])
+        self.ok(st.result("S3-a-2", "done", "--fact", "merged-sha:bbb", t=32))
+        d = st.doc()
+        self.assertEqual(d["steps"][0]["result"]["fact"], "merged-sha:bbb")
+        self.assertEqual(d["measures"]["2026-11-30T09"]["units_closed"], 1)
+
+    def test_resume_without_facts_keeps_an_open_intent(self):
+        st = Stream(self)
+        st.step("rel", "heavy")
+        self.ok(st.dispatch("rel", "--heavy-token", "studio-1"))
+        out = self.ok(st.s("resume", "--holder", "orch-a", t=1))
+        self.assertIn("unknown: S3-rel-1", out)
+        self.refused(st.dispatch("rel", "--heavy-token", "studio-1", t=1), "S-4")
+
+    def test_s6_comes_before_a_predecessors_result(self):
+        st = Stream(self)
+        st.step("a", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("a"))
+        self.ok(st.result("S3-a-1", "done", "--fact", "merged-sha:aaa", t=1))
+        self.ok(st.s("lease", "--holder", "orch-b", t=11))
+        self.refused(st.dispatch("a", holder="orch-b", t=11), "S-6")
+
+    def test_s5_counts_reds_since_the_last_close(self):
+        st = Stream(self)
+        for b in ("a", "b", "c", "d"):
+            st.step(b)
+        for n, b in enumerate(("a", "b")):
+            self.ok(st.dispatch(b, t=n))
+            self.ok(st.result(f"S3-{b}-1", "red", "--cause", "flaky-x", t=n))
+        self.ok(st.s("breaker", "--holder", "orch-a", "--close", "bisected", t=3))
+        self.ok(st.dispatch("c", t=4))
+        self.ok(st.result("S3-c-1", "red", "--cause", "flaky-x", t=4))
+        self.assertEqual(st.doc()["breaker"]["state"], "closed")
+        self.ok(st.dispatch("d", t=5))
+        self.ok(st.result("S3-d-1", "red", "--cause", "flaky-x", t=5))
+        self.assertEqual(st.doc()["breaker"]["state"], "open")
+
+    def test_bad_ttl_and_malformed_ledger_are_usage_errors(self):
+        st = Stream(self)
+        for v in ("nan", "inf", "0", "-1"):
+            self.assertEqual(st.s("lease", "--holder", "orch-a", "--ttl-min", v)[0], 2, v)
+        d = st.doc()
+        del d["lease"]["expires_at"]
+        with open(st.ledger, "w") as fh:
+            json.dump(d, fh)
+        code, _, err = st.s("status")
+        self.assertEqual(code, 2, err)
+        self.assertIn("usage:", err)
 
 
 if __name__ == "__main__":

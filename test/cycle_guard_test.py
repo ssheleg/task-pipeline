@@ -1532,5 +1532,45 @@ class S2(Base):
         self.assertIn("refused: S-2 retries.backoff_minutes", out)
 
 
+class S1S2Review1(Base):
+    def test_s1_gate_refuses_a_held_token(self):
+        def m(p):
+            heavy("C2.B2.WP-1")(p)
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0], **{"class": "heavy"})]
+        c = Cycle(self, "slots", mutate=m)
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+        res = c.g("gate", "--stage", "R1", "--heavy-token", "studio-1")
+        self.refused(res, "S-1")
+        self.assertIn("held by C2.B2.WP-1", res[1])
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
+
+    def test_s2_a_released_retry_never_launders_the_failure(self):
+        c = Cycle(self, "slots", mutate=retries(attempts=6))
+        self.ok(c.build(1, "b1", "--head", "aaa", env=at(0)))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 0, env=at(1)))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1", env=at(1)))
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(4)))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b2", "--evidence", "studio-absent:l-2", env=at(4)))
+        self.refused(c.build(1, "b3", "--head", "aaa", env=at(4)), "S-2")
+        self.refused(c.build(1, "b3", "--changed", "head", "--head", "aaa", env=at(4)), "S-2")
+
+    def test_s1_s2_an_amend_never_loosens_them(self):
+        def m(p):
+            retries()(p)
+            heavy("C2.B2.WP-1", tokens=["studio-1"])(p)
+        c = Cycle(self, "slots", mutate=m)
+        for change, rule in (("class", "S-1"), ("retries", "S-2"), ("tokens", "S-1")):
+            p = c.plan()
+            if change == "class":
+                p["steps"][0]["class"] = "light"
+            elif change == "retries":
+                del p["retries"]
+            else:
+                p["heavy_tokens"] = ["studio-1", "cloud-1"]
+            c.write_plan(p)
+            self.refused(c.g("plan", "amend", "--reason", "unblock", "--by", "x"), rule)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

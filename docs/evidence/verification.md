@@ -1,5 +1,16 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.123.0 (candidate 2026-11-29: a stream's ledger for waves and the guard's S-1 and S-2, #cycle-v2 lane L8; not tagged, not on npm; v1.121.0 and v1.122.0 are claimed by open PRs #203 and #205, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`scripts/streams.py` (`streams/1`, also `waves.py stream`) and S-1, S-2 in `scripts/cycle_guard.py`.
+`python3 test/streams_test.py` prints `OK` (35 tests); `python3 -m unittest test/cycle_guard_test.py` prints `OK`
+(138 tests, 121 before). Probed both ways: 12 of the 14 first S-1 and S-2 guard tests fail on the v1.120.0 guard (the
+other two pin unchanged behaviour). Blind unit round 1 (a fresh Claude subagent on the subscription) found five
+blocking items (the gate ignored a held token; S-2 laundered through an abandoned or a released retry, in the ledger
+and the guard; a re-adopted step counted twice; a fenced-out holder's late result set the step) and seven risks; all
+five and six of the risks are fixed with a test each (`Review1` in `streams_test.py`, `S1S2Review1` in
+`cycle_guard_test.py`); the seventh (a heavy dispatch without `--load1` is not load-checked) is B-318.
+
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,

@@ -33,8 +33,8 @@ the two refusals the strategy assigns to this repository.
   mid-iteration. The ledger applies S-2 always. Turning it on by default is B-317.
 - **Rule ids `S-1` and `S-2`, not W-17 and W-18:** the W- series is the spec's, and these rules come from the
   strategy; `guard_client.py` reads any id after `refused:`.
-- Tests: `test/streams_test.py` (28 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 135 (`test_s1_*`,
-  `test_s2_*`). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
+- Tests: `test/streams_test.py` (35 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 138 (`test_s1_*`,
+  `test_s2_*`, and the blind round's findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
   scripts' docstrings (`stage_checkpoint.py`: profile authority, ledger root and recovery, the retried offer's key;
   `waves.py`: the `validate`, `assign` and `sync-graph` refusals), and `cycle-guard.md`'s commands table becomes a
   pointer to the guard's docstring.
