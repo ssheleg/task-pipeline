@@ -51,9 +51,11 @@ is recorded `blind` and the run continues.
 | `/seo-aeo-audit` (seo-aeo-audit) | a public surface's search and answer-engine visibility | the question is whether a machine will find it |
 
 Read `references/portable-method.md` before phase 4. It carries the standalone
-audit floor and needs neither a sibling skill nor network access. The companion
-task-pipeline audit, backlog and prioritisation references are optional deeper
-reading when installed; their absence never blocks this procedure.
+audit floor and needs neither a sibling skill nor network access. Task-pipeline's
+audit, backlog and prioritisation references are optional; their absence never
+blocks this.
+
+Refusal phrase: "no diagnosis" / «без диагностики».
 
 ## The six phases
 

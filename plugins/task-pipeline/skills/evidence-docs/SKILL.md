@@ -73,9 +73,9 @@ Not through this skill: a draft, thinking out loud, an answer in chat, a commit
 message, a code comment. Demanding a `file:line` for "let me check that" is the fastest
 way to teach an agent to route around the rule where it actually protects something.
 
-Refusal phrase: "без доков" / "on my word". It works on a task that would otherwise
-pass through here: do it directly and say out loud that the claim is unbacked, rather
-than presenting an estimate as a measurement (canon 8).
+Refusal phrase: "no docs" / "on my word" / «без доков» / «на словах». On a task
+that would otherwise pass through here, do it directly and say the claim is unbacked;
+never present an estimate as a measurement (canon 8).
 
 ## Whom the canons serve
 
