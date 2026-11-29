@@ -11,9 +11,11 @@
 - **Decisions.** Version 1.117.0: 1.115.0, 1.115.1 and 1.116.0 are claimed by open PRs #191 to #194. The tier word
   `fable` is built in (a tier name, not a vendor id); a host renames it in `~/.config/task-pipeline/models.json`.
 - **Checks run.** `npm test` exit 0 on the branch head (model_policy 19 cases, graph 188, spend 36, plan_audit
-  self-test 13, prompt-lint ratchet 195,098).
+  self-test 13, prompt-lint ratchet 195,098). Re-run 2026-11-29 ~20:05 UTC on `ce7dc93` (after the IP-gate wording
+  and the `certify_mutations` fixture count): `npm test` exit 0.
 - **Prerequisite, the owner's.** GitHub's billing hold: the default-branch ruleset requires CI, which cannot run (open
-  board question f7680f80); the merge is not forced with admin rights.
+  board question f7680f80); the merge is not forced with admin rights. Still on at 2026-11-29 19:30 UTC: run
+  46301284414 annotates every job "account is locked due to a billing issue"; PR #197 reads `BLOCKED`, `MERGEABLE`.
 - **Next task.** When CI runs: PR #197 checks green, squash-merge, tag `v1.117.0` on the merge commit, watch the
   release run, `npm view task-pipeline-skill version`, move the family pin in sshlg-skills, `npx --yes
   sshlg-skills@latest update`, record the shipped state in `docs/evidence/verification.md`.
