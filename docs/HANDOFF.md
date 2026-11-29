@@ -21,7 +21,11 @@
   scripts, tests seen failing first), r3-4 found the checkpoint's rule narrower for a relocated `--ledger` (fixed,
   test seen failing first) and older hand-made-shape paths (B-261), r3-5 (code and claims read apart) nothing
   blocking in code and three doc claims fixed, r3-6 nothing blocking (r3-5 code and r3-6: two clean rounds in a
-  row); all in the plan's table. Filed: B-259 (writers still print the em dash),
+  row); all in the plan's table. Checks run (Mac Studio): `python3 -m unittest test/ledger_test.py` OK; the template's
+  em dash count 0; `npm test` exit 0 and `npm run test:negatives` exit 0 (all 541 guards) on `e4332a1`, the later
+  commits documentation only (`validate.py`, `prompt_lint.py` PASS). The REPORT line was not posted to board
+  thread 4792b2a2: this project's Fabric session reads it as `not_authorized` (another project's thread); it is in
+  the PR and the session's answer. Filed: B-259 (writers still print the em dash),
   B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
   `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package;
   PR #200 carries them at its head `2f3eaa9` (`valid_exceptions`).
