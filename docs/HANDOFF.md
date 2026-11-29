@@ -43,7 +43,7 @@
   (also `queued`, `enqueue-failed` for the dispatcher) and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
   `audit`, `status --json`; exit 0, 2, 3 (`refused: W-<n> <reason>`), 4. `templates/route-plan.schema.json` (new, listed
   in `templates/README.md`), `references/cycle-guard.md` rewritten, `assets/cycle-route.example.json` removed (the old
-  shape). `test/cycle_guard_test.py` rewritten (95 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
+  shape). `test/cycle_guard_test.py` rewritten (99 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
   acceptance fixture, frozen; `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/`, `alarm_stub.py`);
   `test/__init__.py` makes `python3 -m unittest test/cycle_guard_test.py` work.
 - **Decisions.** (1) Watcher steps (`watch.peer.<role>`) and session-ladder events need no plan step: `record --event`
@@ -57,7 +57,7 @@
   (W-7) is cumulative USD (the reserve kept aside) and session minutes; slots, judge calls and token requests refuse
   only the steps that need them. (7) Version v1.120.0: PR #199 (lane L1, WP-2, first in the spec's order) claims
   v1.119.0.
-- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (95 tests); the WP-13 command
+- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (99 tests); the WP-13 command
   on `test/fixtures/cycle_guard/min` prints `refused: W-1 step X is not in the frozen plan`, exit 3, nothing written;
   `test/validate.py` PASS; `test/prompt_lint.py` PASS (words at or under the baseline 194,901); `npm test` exit 0. A blind
   unit-tier round (a fresh Claude subagent) found two blocking items: `record --outcome queued` (sent by
@@ -79,7 +79,14 @@
   lifts only the iteration's cap for a role's single request; requests count per step and actor as the larger of
   authorizes and calls; two tests. Decision (3) above is narrowed accordingly; `fable_call.py` is more permissive and
   is named in B-311. Round 6 (product tier, docs against code and spec) found one: `cycle-guard.md` no longer named
-  the unguarded token callers and `graph.py claim`, while B-205 and two references send readers there; fixed.
+  the unguarded token callers and `graph.py claim`, while B-205 and two references send readers there; fixed. Round 7
+  (one toy iteration through the real CLI and adapters) found every step as the spec asks, and one blocker: the
+  guard waited without limit on alarm.py's lock, which alarm.py holds for a whole board call, so a slow board still
+  got the guard killed after its grant was written. Fixed: one O_APPEND write per record, no lock wait; the W-9
+  refusal names how to deliver a journal-only key; a fallback is retried within its own attempts; a failed fallback
+  call does not close L5; three tests. Round 8 (unit tier) found one regression of round 2's fix: `gate` did not
+  re-run W-8 and the judge and final-verdict gates after its unlocked commands, so a step authorized meanwhile
+  stayed hidden; fixed (all journal checks re-run on the fresh events under the final lock), one test.
 - **Open.** WP-8: `audit --observed` (exits 2 now, never a silent pass) and W-11 pulses (`--pulse-dir` is journaled,
   not checked). TP-6 (WP-6): `graph.py claim` refusing a tokens route (`test_w4_tokens_route_cannot_claim`). B-205: this
   skill's own token callers do not call the guard. B-206: the alarm's hand-back and retro lines. For fabric-workspace:
@@ -92,9 +99,13 @@
   became cases of the new suite. (3) The prompt-lint word ratchet decides how long a reference may grow. The
   `docs/evidence/retro.md` entry and its stamp belong to the release that tags this.
 - **PR.** https://github.com/ssheleg/task-pipeline/pull/200 (branch `feat/cycle-guard`), not merged.
-- **Next task.** WP-8 on this branch's successor: `audit --observed` over `test/fixtures/cycle_guard/unjournaled/` and
-  `observed.json` (exit 4 with one finding) and W-11 (`test_w11_token_step_needs_both_pulses`,
-  `test_w11_control_lease_handback`), after WP-1 merges.
+- **Next task.** (1) Lane L2b (spec revision 7, D-60: the committed exception registry, `--exception` required) works
+  in this same worktree since 2026-11-29 20:38 CET; its commit lands on this branch. 3bfabd6 carried one paragraph of
+  its CHANGELOG text (D-60) ahead of its code, picked up with the shared file; its commit makes it true. (2) After L2b
+  lands, run blind verification rounds on that head until two consecutive rounds find nothing blocking (rounds 1 to 8
+  here each found and fixed blockers; round 8's fix is in 3bfabd6). (3) WP-8: `audit --observed` over
+  `test/fixtures/cycle_guard/unjournaled/` and `observed.json` (exit 4, one finding) and W-11
+  (`test_w11_token_step_needs_both_pulses`, `test_w11_control_lease_handback`), after WP-1 merges.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 

@@ -49,12 +49,16 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   refused with stdout `refused: W-<n> <reason>`, 4 deviation. Rules: W-1 (only frozen-plan steps, the plan's hash
   checked against the last freeze or amend), W-2 (route, provider, model, machine), W-3 (two token roles, one request
   each, every request counted, failed and cut ones included; an `exceptions` entry with an `owner_word` board message
-  id lifts the iteration's cap for that role's single request, never a retry, never across iterations, D-41 E-1), W-4 (a token actor is single use), W-5
+  id lifts the iteration's cap for that role's single request, never a retry, never across iterations, D-41 E-1;
+  it applies only when named with `authorize --exception <id>`, and only when the committed registry
+  `tools/cycle/exceptions.json` (`cycle-exceptions/1`, or `--registry`, or `hooks.registry`) holds an identical entry
+  and the file is tracked and unchanged, D-60: the cv2-i0 drills showed `authorize` applying E-1 unasked and never
+  reading the registry), W-4 (a token actor is single use), W-5
   (fallbacks in list order, never onto tokens, a builder's cross-machine move only with a pool), W-6 (attempts, worst
   case), W-7 (USD, token requests, slots, session minutes and judge calls reserved under `fcntl.flock`; reserve roles
   exempt from the stop; a slot freed only by `release --evidence` with verified termination, expiry alarms and never
   frees; a release before the record keeps the reserved USD counted; the dispatcher's `queued` record keeps the
-  reservation open and closes no stage), the gate half of W-8, W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape written first, then the
+  reservation open and closes no stage), the gate half of W-8, W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
   hooks started in their own session after the journal lock is released, at most 10 s waited; a journaled alarm with
   no record counts as undelivered; an undelivered alarm in
   `alarms.jsonl` shuts every gate), W-10 (a Studio dispatch carries request id, thread id and tags; a restart inherits
@@ -70,7 +74,7 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   doctrine map and the portability manifest.
 - To hold the prompt-lint word ratchet, the lessons index mechanics move verbatim from `iteration.md` to a comment
   block at the end of `scripts/lessons.py`, so no line number cited elsewhere moves; `iteration.md` keeps a pointer.
-- **`test/cycle_guard_test.py`** (rewritten, in `npm test`): 95 cases named as the spec's table names them, over the
+- **`test/cycle_guard_test.py`** (rewritten, in `npm test`): 99 cases named as the spec's table names them, over the
   fixtures `test/fixtures/cycle_guard/` (`min/`, `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/` and a stub
   escalate hook), the two-process race for the last slot included. `test/__init__.py` lets
   `python3 -m unittest test/cycle_guard_test.py` find it.

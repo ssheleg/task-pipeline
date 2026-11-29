@@ -398,6 +398,20 @@ class W5(Base):
         self.assertIn("not the next listed fallback", res[1])
 
 
+    def test_w5_current_fallback_retried_within_its_attempts(self):
+        def m(p):
+            p["steps"][0]["fallback"][0]["budget"] = {"usd": 0, "attempts": 2}
+        c = Cycle(self, "two-roles", mutate=m)
+        self.ok(c.spec("a1"))
+        self.ok(c.rec("C1.D3.spec", "a1", "cut", 900, 4, "--finish", "length"))
+        opus = ("C1.D3.spec", "subscription", "claude-code", "opus", "macbook", "--fallback-from", "C1.D3.spec")
+        self.ok(c.auth(opus[0], "o1", *opus[1:]))
+        self.ok(c.rec("C1.D3.spec", "o1", "failed", 60, 0))
+        self.ok(c.auth(opus[0], "o2", *opus[1:]))
+        self.ok(c.rec("C1.D3.spec", "o2", "failed", 60, 0))
+        self.refused(c.auth(opus[0], "o3", *opus[1:]), "W-6")
+
+
 # ---- W-6 step budget ----------------------------------------------------------------------------------------------
 
 class W6(Base):
@@ -710,6 +724,19 @@ class W9(Base):
         self.assertEqual(c.hook_log().count("W-6:C2.B2.WP-1"), 1)
 
 
+    def test_w9_record_written_while_alarm_py_holds_its_lock(self):
+        import fcntl
+        import time
+        c = Cycle(self, "gates")
+        with open(os.path.join(c.dir, "alarms.jsonl.lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)  # alarm.py holds this for a whole board call
+            t0 = time.time()
+            self.refused(c.auth("X", "a", "subscription", "claude-code", "opus", "studio-sshlg"), "W-1")
+            self.assertLess(time.time() - t0, 12)
+        with open(os.path.join(c.dir, "alarms.jsonl"), encoding="utf-8") as fh:
+            self.assertIn("W-1:X", fh.read())
+
+
 # ---- W-10 tags and links ------------------------------------------------------------------------------------------
 
 class W10(Base):
@@ -824,6 +851,24 @@ class W13(Base):
         res = c.g("gate", "--stage", "K3", "--repo", f"TP={c.tmp}")
         self.ok(res)
 
+    def test_w8_step_authorized_while_mechanical_gate_runs_keeps_stage_open(self):
+        import time
+
+        def m(p):
+            p["gates"]["B2"] = [{"type": "mechanical", "repo": "TP", "timeout_s": 30,
+                                 "command": [sys.executable, "-c", "import time; time.sleep(3)"], "expect_exit": 0}]
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 0))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1"))
+        p = subprocess.Popen([sys.executable, GUARD, "gate", "--dir", c.dir, "--stage", "B2"], cwd=c.tmp, env=c.env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(1)
+        self.ok(c.build(1, "b2"))  # a restart while the gate's command runs
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 3, out + err)
+        self.assertIn("refused: W-8", out)
+
     def test_w13_mechanical_command_not_in_plan_refused(self):
         c = Cycle(self, "gates")
         p = c.plan()
@@ -852,6 +897,16 @@ class W13(Base):
         self.ok(c.verdict("v1"))
         self.ok(c.rec("C5.L5.verdict", "v1", "failed", 10, 0))
         self.ok(c.g("record", "--event", "fallback", "--step", "C5.L5.verdict", "--actor", "anyone"))
+        c.write("verdict-not-final.json", {"schema": "cycle-verdict/1", "final": False})
+        self.refused(c.g("gate", "--stage", "L5"), "W-13")
+
+    def test_w13_failed_fallback_does_not_close_l5(self):
+        c = Cycle(self, "gates")
+        self.ok(c.verdict("v1"))
+        self.ok(c.rec("C5.L5.verdict", "v1", "failed", 10, 0))
+        self.ok(c.auth("C5.L5.verdict", "opus-1", "subscription", "claude-code", "opus", "macbook",
+                       "--fallback-from", "C5.L5.verdict"))
+        self.ok(c.rec("C5.L5.verdict", "opus-1", "failed", 60, 0))
         c.write("verdict-not-final.json", {"schema": "cycle-verdict/1", "final": False})
         self.refused(c.g("gate", "--stage", "L5"), "W-13")
 
