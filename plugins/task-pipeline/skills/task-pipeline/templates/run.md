@@ -10,6 +10,10 @@
 > run's position lives in a context window that will not survive one.
 
 Run: `<topic>` · started `<YYYY-MM-DD>` · module map: `<path or "none">`
+owner: session <session-id> - <ISO-8601>
+
+> Seed it with `scripts/ledger.py start --topic <topic>`: it files a finished run's ledger
+> under `.task-pipeline/runs/`, refuses to bury an open one, and writes the `owner:` line.
 
 ## Contents
 
@@ -69,7 +73,9 @@ hand:  <N|10> — task "<quoted>" — done <n> — surfaced <n> — decisions <n
        scope <commit>/<env>/<REQ ids> — unverified <n|none-in-scope> (<what, or the literal>)
 holds: <stage id> — <n> (<class: what, owner>; … or "none") — enumerated <n>/8 classes, <unlooked: classes not enumerable>
 gate:  <stage id> — command "<cmd>" — exit <N> — <ISO-8601>
-event: <compact|session-end|subagent> - <detail> - <ISO-8601>
+owner: session <session-id> - <ISO-8601>
+event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
+event: archived - not closed - session <session-id> - <ISO-8601>
 event: memory — <detail> — <ISO-8601>
 review: <stage id> — surface <name> — rounds <N> — <returned|approved|unresolved> — <ISO-8601>
 finding: <id> — blocking:B<n> | deferred:B-NNN | noise — round <N> — base-repro yes|no|n/a
@@ -102,6 +108,23 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   something to be checked against other than itself (`unknown` when the payload
   names no agent type). After acceptance the hook writes none of the three. Its fields
   are separated by ` - `, not an em dash.
+
+  **Only the session that owns the run writes them, and the line names it.** The hook
+  once wrote every session's events in a folder into one shared ledger with no session
+  id (cycle v2, 2026-11-29: 55 lines in one host's ledger, two same-second pairs nobody
+  could attribute). Now the payload's `session_id` must be the run's last `owner:`
+  line; an unowned ledger takes nothing. **Acceptance** is read in the spellings hosts
+  write: `stage: 10 acceptance ... verdict pass`, the list form `- stage: 10 acceptance
+  ✓`, a ticked `- [x] 10 acceptance`. An unticked box, `verdict fail`, `✗`, or the word
+  `pass` in prose leave the run open. Both are read from the **current run**: the
+  file's last `Run:` header on. The parser is `scripts/ledger.py`, which the hook calls.
+- **`owner:`**: which session owns the run. Written by `scripts/ledger.py start` when
+  the run is seeded, and by `ledger.py own` when a successor session takes it over after
+  a lost or ended session; the last one wins. The id is the one the host gives the
+  session (`CLAUDE_CODE_SESSION_ID` in a Claude Code shell, `session_id` in every hook
+  payload), a token of letters, digits and `. _ : -`.
+- **`event: archived`**: written by `ledger.py start --archive-open` on an open run it
+  files away unclosed, so the archive says the run was never accepted, and by whom.
 
   **It never writes a `hand:` line.** That shape carries `done`, `surfaced`,
   `decisions` and `amb`: judgements only the agent holds, and a hook filling them
@@ -150,6 +173,7 @@ never entered look identical from outside, and they mean opposite things.
 ## Log
 
 ```
+owner: session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T11:10Z
 read:  references/grill.md
 read:  references/knowledge-sources.md
 stage: 0 Intake — gate manual — verdict pass — 2026-08-10T11:14Z
@@ -158,8 +182,8 @@ stage: 1 Docs study — gate auto — verdict pass — 2026-08-10T11:31Z
 touch: src/export.ts — pass 1 (stage 5) — reason: TASK-3
 touch: src/export.ts — pass 2 (stage 5) — reason: F-014
 touch: src/export.ts — pass 3 (stage 5) — reason: F-014
-event: compact - auto - 2026-08-10T11:58Z
-event: subagent - general-purpose - 2026-08-10T12:00Z
+event: compact - auto - session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T11:58Z
+event: subagent - general-purpose - session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T12:00Z
 gate:  6 — command "npm test" — exit 0 — 2026-08-10T12:02Z
 review: 6 — surface landing — rounds 1 — returned — 2026-08-10T12:02Z
 finding: F-021 — blocking:B3 — round 1 — base-repro no
@@ -203,6 +227,16 @@ So stage 10 **reads it and copies out what outlives the run**: the pass counts a
 any loop-guard ruling go into the acceptance file and the retro stamp, which are
 committed. What is not carried out is gone when the directory is cleared, and that is
 the correct outcome for a `touch:` line whose finding has been closed.
+
+**One file per run, and the next run does not write into this one.** `scripts/ledger.py
+start --topic <topic>` moves a finished ledger to `.task-pipeline/runs/<started>-<topic>.md`
+(never overwriting one) with the run's workflow state (`memory.json`) beside it, then
+seeds the new run. Over an **open** run it refuses: resume it (`ledger.py own`), or file
+it unclosed with `--archive-open`. A run in progress in another session belongs in that
+session's own worktree. `ledger.py check` prints how many runs the file holds, its owner,
+whether it closed, and whether git tracks it; it fails over one run or a tracked file.
+A host that committed this file gets the migration note from `check` and from
+`references/artifacts.md` inside the skill.
 
 Never treat it as evidence in a later run. A file that is not in git cannot be quoted
 at a commit, and a claim nobody can navigate to is the thing this repository's

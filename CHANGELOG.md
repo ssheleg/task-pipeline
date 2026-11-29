@@ -1,3 +1,55 @@
+## v1.119.0: one run ledger per run, owned by one session (#cycle-v2, lane L1)
+
+Guards: 539 → **541**.
+
+Cycle v2's analysis A (fabric-workspace, branch `cycle-v2/spec-20261129`,
+`docs/plans/2026-11-29-cycle-v2/analysis/a-task-pipeline-engine.md` section 3) read a
+host's run ledger and found the record the pipeline resumes from was not one run's
+record: three defects, each measured there, each fixed here with its tests. The spec and
+plan, with the shapes each defect can take and which are covered, are
+`docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md`.
+
+- **The lifecycle hook writes only for the session that owns the run, and names it.**
+  `hooks/run-lifecycle.sh` appended every session's compactions, subagent stops and
+  session ends in a folder to the one ledger there, with no session id: the host's
+  ledger held 55 such lines, two same-second pairs nobody could attribute. A ledger now
+  carries `owner: session <id>`, and the hook writes only when the payload's
+  `session_id` is the last owner; the line is
+  `event: <kind> - <detail> - session <id> - <ISO-8601>` (readers still take the first
+  word and the last field). An unowned ledger, every one written before this release,
+  takes nothing until a session claims it.
+- **Acceptance is read in the spellings hosts write.** The closure test read only lines
+  starting `stage:` with `verdict pass`, so the host's `- stage: 10 acceptance ✓` was
+  never closed and every later session end filed the run as abandoned. It now reads the
+  list form, a check mark and a ticked `- [x] 10 acceptance`, and only from the file's
+  last run; an unticked box, `verdict fail`, `✗` and the word `pass` in prose stay open.
+- **One ledger per run.** **`scripts/ledger.py`** (new, stdlib only) is the one parser
+  the hook calls, and the tool a run uses: `start --topic` files a finished ledger under
+  `.task-pipeline/runs/<started>-<topic>.md` with its workflow state (`memory.json`,
+  which `stage_checkpoint.py` binds to one run and refuses the next with) and seeds the
+  new run with its owner, refusing an open run unless `--archive-open` and a ledger git
+  tracks (exit 3) unless `--allow-tracked`; `own` lets a successor session claim a run;
+  `check` fails over several runs in one file or a tracked ledger and prints the
+  migration note. The note, for a host that committed `run.md` (the host analysed did):
+  `git rm --cached .task-pipeline/run.md`, ignore `.task-pipeline/`, commit; the next
+  `start` archives the old file. Interleaved runs are not split by the tool: a split
+  that guessed would be evidence nobody wrote.
+- **Doctrine in the same change.** `templates/run.md` (the `owner:` and `event:` shapes,
+  the archive), `references/progress.md` (*The run's own lifecycle*),
+  `references/artifacts.md` (one file per run, the migration note),
+  `references/exposure.md` (checkup reads the archive too), `references/continuity.md`
+  (a resuming session claims the run), `SKILL.md` (stage 0 seeds with `ledger.py start`).
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 128 cases over the owner rules,
+  thirteen spellings of acceptance, the four verbs and the hook end to end, seen failing
+  on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
+  fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
+  `562` (another session's events written into the run) and `563` (a run closed in the
+  list form read as open) new.
+- **Not in this change, filed.** The release and build gates and `memory-nudge.sh` still
+  read only the canonical `stage:` grammar, so the list form fails closed there (a block,
+  never a false pass); widening a gate's reading is its own decision. The ledger grammar's
+  em dashes (analysis A, defect 4) are another lane's.
+
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
 Guards: 539 → **539**.

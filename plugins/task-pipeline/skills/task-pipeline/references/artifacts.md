@@ -102,6 +102,27 @@ returns, an `iter:` line when an iteration closes, and a
 context, and [`progress.md`](progress.md) derives the stage rail and the iteration
 counter from the other two. A run that skips the `touch:` lines leaves the guard blind.
 
+**One file per run, owned by one session.** Stage 0 seeds it with
+`scripts/ledger.py start --topic <topic>`, which writes the `owner: session <id>` line
+and files a finished predecessor under `.task-pipeline/runs/<started>-<topic>.md`
+(git-ignored with the rest of `.task-pipeline/`), its workflow state `memory.json`
+beside it; over an open run it refuses unless `--archive-open`. A successor session
+that resumes the run claims it with `ledger.py own`. `hooks/run-lifecycle.sh` writes
+only for the owning session and reads only the file's last run. The rule existed and
+was not followed: on 2026-11-29 a host's tracked ledger held three runs interleaved and
+55 hook lines from several sessions (cycle v2, lane L1; the plan is this repository's
+`docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md`).
+
+**A host that committed `.task-pipeline/run.md`** stops tracking it once, keeping the
+file on disk and its history in git: `git rm --cached .task-pipeline/run.md`, add
+`.task-pipeline/` to `.gitignore` if it is not there, commit. `ledger.py check` prints
+the runs the old file holds; the next `ledger.py start` files it under `runs/`
+(`--archive-open` when its last run never closed). Interleaved runs are not split by the
+tool: a parser cannot cut them back into runs, and a split that guessed would be evidence
+nobody wrote. What outlives a run is copied out at stage 10 into committed files, as
+always. A host that decides to commit its ledgers anyway passes `--allow-tracked` and
+records that decision; `start` otherwise refuses a tracked ledger (exit 3).
+
 Stage 5 also creates a **git-ignored** scratch workspace per plan at
 `.task-pipeline/build/<plan-basename>/` — ledger, task briefs, implementer reports,
 review packages. It is deleted when the final review is clean; git history is the

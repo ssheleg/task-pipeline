@@ -4,7 +4,7 @@
 #
 # One line shape for all three:
 #
-#     event: <kind> - <detail> - <ISO-8601>
+#     event: <kind> - <detail> - session <session-id> - <ISO-8601>
 #
 # The separator is a spaced hyphen, not the em dash the agent-written lines use
 # (board request 9d0eeb27, 2026-11-18): these lines land in a project's committed
@@ -39,63 +39,36 @@
 # exists to provide. So it records what it can actually see (a subagent of this
 # type stopped) and leaves the accounting to whoever can account.
 #
+# WHOSE RUN IT IS (cycle v2, lane L1, 2026-11-29)
+#
+# The hook wrote every session's events in a folder into one shared ledger with no
+# session id: a host's ledger held 55 lines from several sessions, two same-second
+# pairs nobody could attribute. A line is now written only for the run the session
+# OWNS: the ledger's last `owner: session <id>` line (written by `ledger.py start`
+# at stage 0, or `ledger.py own` by a successor) must be the payload's `session_id`,
+# and the line carries it:
+#
+#     event: <kind> - <detail> - session <session-id> - <ISO-8601>
+#
+# An unowned ledger takes nothing. Ownership, closure (`stage:` with `verdict pass`,
+# the list form `- stage: 10 acceptance ✓`, a ticked `- [x] 10 acceptance`) and the
+# current run (the file's last `Run:` header on) are parsed in one place,
+# `scripts/ledger.py`, which this hook calls; the parser and the tool that seeds the
+# ledger cannot drift apart.
+#
 # Silent with no ledger, and never blocking: none of these events should ever cost
 # a session. `SessionEnd` hooks share a 1.5-second budget, so this appends one line
 # and exits.
 set -uo pipefail
 
-input=$(cat 2>/dev/null || true)
 project="${CLAUDE_PROJECT_DIR:-$PWD}"
 ledger="$project/.task-pipeline/run.md"
 [ -f "$ledger" ] || exit 0
-
-HOOK_INPUT="$input" python3 - "$ledger" <<'PY' 2>/dev/null || true
-import json, os, sys, datetime, re
-
-ledger = sys.argv[1]
-try:
-    data = json.loads(os.environ.get("HOOK_INPUT", ""))
-except Exception:
-    raise SystemExit(0)
-
-event = data.get("hook_event_name")
-
-
-def clean(text, limit=90):
-    """One line, no separators that would break the ledger's own grammar."""
-    s = re.sub(r"\s+", " ", str(text or "")).replace("—", "-").strip()
-    return s[:limit]
-
-
-if event not in ("PreCompact", "SessionEnd", "SubagentStop"):
-    raise SystemExit(0)
-
-# A run that reached acceptance is finished. None of the three events belongs to it
-# any more: an end would file it as abandoned in `checkup`, and a compaction or a
-# subagent of the same session (a review after stage 10, an unrelated task) would
-# append to a ledger already committed as final. That last case reached a project's
-# history on 2026-11-11 (board finding a6a2f281): `event: subagent ... unknown`
-# written after stage 10, which its own pre-commit check then refused.
-try:
-    text = open(ledger, encoding="utf-8").read()
-except Exception:
-    raise SystemExit(0)
-stages = [l.strip() for l in text.splitlines() if l.strip().startswith("stage:")]
-if any(re.search(r"verdict\s+pass", l) and re.search(r"accept", l, re.I) for l in stages):
-    raise SystemExit(0)
-
-if event == "PreCompact":
-    kind, detail = "compact", clean(data.get("trigger") or "unknown")
-elif event == "SessionEnd":
-    kind = "session-end"
-    detail = "%s - run not closed, no acceptance recorded" % clean(data.get("reason") or "other", 40)
-else:
-    # `unknown`: the SubagentStop payload carried no `agent_type`.
-    kind = "subagent"
-    detail = clean(data.get("agent_type") or "unknown", 40)
-
-stamp = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-with open(ledger, "a", encoding="utf-8") as fh:
-    fh.write('event: %s - %s - %s\n' % (kind, detail, stamp))
-PY
+# The scripts directory without `$(cd "$(dirname ...)" && pwd)`, as memory-nudge.sh
+# finds it (hub B-310): no extra processes on the SessionEnd budget.
+here=${BASH_SOURCE[0]}
+case "$here" in */*) here=${here%/*} ;; *) here=. ;; esac
+script="$here/../skills/task-pipeline/scripts/ledger.py"
+[ -f "$script" ] || exit 0
+python3 "$script" hook --ledger "$ledger" 2>/dev/null || true
 exit 0

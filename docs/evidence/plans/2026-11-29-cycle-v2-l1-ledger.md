@@ -1,0 +1,121 @@
+# Cycle v2, lane L1: one ledger per run, owned by one session (#cycle-v2)
+
+Spec and plan of the change, 2026-11-29. Input: fabric-workspace branch
+`cycle-v2/spec-20261129`, `docs/plans/2026-11-29-cycle-v2/analysis/a-task-pipeline-engine.md`
+section 3, defects 1 to 3 (analysis A, read at that branch's tip on 2026-11-29). The
+owner's binding words for the cycle are in the same folder, `input/owner-words.md`.
+
+## The three defects, as measured
+
+| # | Defect | Evidence (before this change) |
+|---|---|---|
+| D1 | `hooks/run-lifecycle.sh` appends to `.task-pipeline/run.md` for **every** session in the folder, with no session id in the line | `run-lifecycle.sh:48-49` (path from `CLAUDE_PROJECT_DIR`, no ownership test), `:98-99` (the line has no session field); fabric-workspace's ledger held 55 hook lines from several sessions, two same-second pairs unattributable |
+| D2 | The closure test reads only lines that start with `stage:` and carry `verdict pass`, so a host writing `- stage: 10 acceptance ✓` is read as never closed, and every later session end files the run as abandoned | `run-lifecycle.sh:83-85`; fabric-workspace `run.md` lines 146 and 192 (list form, check mark), line 62 (a checkbox, `- [ ] 10 acceptance`) |
+| D3 | Three runs in one tracked file, against the doctrine that the ledger is git-ignored and one file per run | `references/artifacts.md:95`, `references/progress.md:431`; fabric-workspace tracks `.task-pipeline/run.md` and holds runs HB-24, F-15 and N-6 interleaved |
+
+## Shapes each defect can take, and which this change covers (R-008)
+
+D1, who may write: (a) a second session in the same checkout while the run is open
+(covered: ownership); (b) the same session after the run closed (already covered by the
+closure exit, kept); (c) a successor session resuming after a lost session (covered:
+`ledger.py own` appends a new owner line, the last one wins); (d) a payload with no
+`session_id` (covered: nothing is written when the ledger has an owner, since the line
+could not be attributed); (e) a ledger with no owner line, every ledger written before
+this change (covered: the hook writes nothing; the ledger is claimed with `ledger.py own`).
+
+D2, how acceptance is spelled: `stage: 10 acceptance ... verdict pass` (kept);
+`- stage:` / `* stage:` / `+ stage:` / `1. stage:` list forms (covered); `✓` or `✔`
+in place of `verdict pass` (covered); `- [x] 10 acceptance` and `- [x] stage: 10
+acceptance` checkboxes (covered); an unticked `- [ ]` box, `verdict fail`, `✗` (stay
+open, tested); `acceptance: ... pass 10/10` with no verdict word or mark (stays open:
+the word `pass` inside prose is not a verdict, and guessing it would close runs that
+are not closed).
+
+D3, how runs pile up: (a) a new run seeded over a finished one (covered: `ledger.py
+start` archives it to `.task-pipeline/runs/`); (b) a new run seeded over an open one
+(covered: refused unless `--archive-open`, which files it as archived open); (c) a
+ledger tracked by git (covered: `start` refuses and `check` fails with the migration
+note; `--allow-tracked` for a host that decided to commit ledgers); (d) a file that
+already holds several runs (covered: `check` counts the `Run:` headers and fails over
+one; the hook reads only the last run in the file).
+
+## Contract
+
+**Owner line**, a new ledger shape:
+
+```
+owner: session <session-id> - <ISO-8601>
+```
+
+Written by `scripts/ledger.py start` when the run is seeded, and by `ledger.py own`
+when a successor session takes the run over. Append-only; the last `owner:` line of
+the current run is the owner. The session id is the one Claude Code gives the session
+(`CLAUDE_CODE_SESSION_ID` in its shell, `session_id` in every hook payload).
+
+**Event line**, the hook's shape, one field added before the stamp:
+
+```
+event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
+```
+
+Readers take the kind as the first word and the stamp as the last field, as before, so
+an old reader still parses the new line.
+
+**The current run** of a ledger is everything from its last `Run:` header line to the
+end (the whole file when there is none). Ownership and closure are read from it only.
+
+**The hook writes a line only when** the event is one of its three, the current run
+is not closed, the current run has an owner, and the payload's `session_id` is that
+owner. Every other case exits 0 silently, as before.
+
+**Closed** means a stage line (after any list marker or checkbox) whose name contains
+`accept` and that carries `verdict pass`, `✓` or `✔`, or a ticked checkbox.
+
+**`scripts/ledger.py`**, stdlib only, the one parser the hook calls:
+
+| Verb | Does | Exit |
+|---|---|---|
+| `start --topic T [--session ID] [--archive-open] [--allow-tracked]` | archives an existing ledger to `.task-pipeline/runs/<started>-<topic>.md`, seeds a fresh one with its `Run:` header and `owner:` line | 0 seeded; 2 an open run is in the way, or no session id; 3 the ledger is tracked by git |
+| `own [--session ID]` | appends an `owner:` line for a successor session | 0; 2 no ledger or no session id |
+| `check` | prints runs in the file, owner, closed or open, tracked or not | 0 one run, ignored; 1 several runs or tracked (with the migration note) |
+| `hook` | the hook's body: reads the payload on stdin, appends the event line under the rules above | always 0 |
+
+## Plan
+
+1. Tests first: `test/ledger_test.py` (the four verbs, the closure shapes, the owner
+   rules, the hook end to end) and the existing lifecycle cases in
+   `test/release_gate_test.py` moved to owned fixtures; seen failing on the old hook.
+2. `scripts/ledger.py`; `hooks/run-lifecycle.sh` delegates to its `hook` verb.
+3. Negative self-test `005` re-anchored on the new closure branch; a new negative for
+   the ownership branch.
+4. Doctrine in the same change: `templates/run.md` (the `owner:` and event shapes),
+   `references/progress.md` (*The run's own lifecycle*), `references/artifacts.md`
+   (one ledger per run, the archive, the migration note), `references/exposure.md`
+   (checkup reads the archive too), `references/continuity.md` (a resuming session
+   claims the run), `commands/task-pipeline.md` is unchanged (it already says resume).
+5. `npm test` and `npm run test:hooks` green; version, CHANGELOG, handoff.
+
+## Migration note for a host that committed `run.md`
+
+A host that tracks `.task-pipeline/run.md` (fabric-workspace does) stops tracking it
+once, keeping the file on disk and its history in git:
+
+```
+git rm --cached .task-pipeline/run.md
+printf '.task-pipeline/\n' >> .gitignore      # if not already ignored
+git commit -m "chore: the run ledger is per run and git-ignored (task-pipeline v1.119.0)"
+python3 <skill>/scripts/ledger.py check       # prints the runs the old file holds
+```
+
+Then the next run starts with `ledger.py start --topic <slug>`, which files the old
+file under `.task-pipeline/runs/` (`--archive-open` when its last run never closed). The
+old interleaved runs are not split by the tool: a file whose runs interleave cannot be
+cut back into runs by a parser, and a split that guessed would be evidence nobody wrote.
+What outlives a run is copied out at stage 10 into committed files, as before.
+
+## Out of scope, filed
+
+The release and build gates (`release-gate.sh:174`, `build-gate.sh:82`) and
+`memory-nudge.sh:40` also read only the canonical `stage:` grammar. They are gates, so
+the list form fails closed there (a block, never a false pass); widening a gate's
+reading is a separate decision, filed as a board row rather than folded into this fix.

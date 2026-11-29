@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""scripts/ledger.py and hooks/run-lifecycle.sh: one ledger per run, owned by one session.
+
+Cycle v2, lane L1 (docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md). Three defects,
+each with its cases:
+
+  D1  the hook wrote every session's events into one shared ledger, with no session id;
+  D2  the closure test read only `stage: ... verdict pass`, so `- stage: 10 acceptance ✓`
+      left every later session end filed as abandoned;
+  D3  several runs piled up in one file, and a host tracked that file in git.
+
+Runs the real script and the real hook as processes against temp projects. Every tree
+goes at exit.
+"""
+import atexit
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+HOOK = ROOT / "plugins" / "task-pipeline" / "hooks" / "run-lifecycle.sh"
+SCRIPT = ROOT / "plugins" / "task-pipeline" / "skills" / "task-pipeline" / "scripts" / "ledger.py"
+_TREES = []
+atexit.register(lambda: [shutil.rmtree(t, ignore_errors=True) for t in _TREES])
+CASES = 0
+
+ME = "11111111-1111-4111-8111-111111111111"
+OTHER = "22222222-2222-4222-8222-222222222222"
+STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+
+
+def ok(cond, what):
+    global CASES
+    CASES += 1
+    if not cond:
+        print(f"FAIL: {what}")
+        sys.exit(1)
+
+
+def project(ledger_text=None):
+    d = pathlib.Path(tempfile.mkdtemp(prefix="tp-ledger-"))
+    _TREES.append(d)
+    if ledger_text is not None:
+        (d / ".task-pipeline").mkdir()
+        (d / ".task-pipeline" / "run.md").write_text(ledger_text, encoding="utf-8")
+    return d
+
+
+def ledger(d):
+    return (d / ".task-pipeline" / "run.md").read_text(encoding="utf-8")
+
+
+def env_for(d, session=None):
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    env["CLAUDE_PROJECT_DIR"] = str(d)
+    if session:
+        env["CLAUDE_CODE_SESSION_ID"] = session
+    return env
+
+
+def hook(d, payload):
+    r = subprocess.run(["bash", str(HOOK)], input=json.dumps(payload), env=env_for(d),
+                       capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0, f"the hook never blocks (exit {r.returncode}, {r.stderr[:200]!r})")
+    return ledger(d) if (d / ".task-pipeline" / "run.md").exists() else None
+
+
+def tool(d, *args, session=None):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=str(d),
+                          env=env_for(d, session), capture_output=True, text=True, timeout=60)
+
+
+HEAD = "# Run ledger: x\n\nRun: `x` · started 2026-11-29 · module map: none\n"
+OWNED = HEAD + "owner: session %s - 2026-11-29T10:00:00Z\n\n## Log\n\n" % ME
+OPEN = "stage: 3 spec - gate auto - verdict pass - 2026-11-29T10:01:00Z\n"
+SUB = {"hook_event_name": "SubagentStop", "agent_type": "general-purpose", "session_id": ME}
+END = {"hook_event_name": "SessionEnd", "reason": "logout", "session_id": ME}
+COMPACT = {"hook_event_name": "PreCompact", "trigger": "auto", "session_id": ME}
+
+
+def added(before, after):
+    return after[len(before):]
+
+
+# --- D1: only the owning session writes, and the line names it ----------------
+
+def d1_owner_writes_with_its_session_id():
+    for payload, kind in ((SUB, "subagent - general-purpose"), (END, "session-end - logout"),
+                          (COMPACT, "compact - auto")):
+        d = project(OWNED + OPEN)
+        line = added(OWNED + OPEN, hook(d, payload))
+        ok(re.fullmatch(r"event: %s.* - session %s - %s\n" % (re.escape(kind), ME, STAMP), line),
+           f"the owner's {payload['hook_event_name']} is recorded with its session id: {line!r}")
+        ok("\u2014" not in line, "the hook's line carries no em dash")
+
+
+def d1_another_session_writes_nothing():
+    for payload in (SUB, END, COMPACT):
+        d = project(OWNED + OPEN)
+        out = hook(d, dict(payload, session_id=OTHER))
+        ok(out == OWNED + OPEN, f"another session's {payload['hook_event_name']} reached the run: "
+                                f"{added(OWNED + OPEN, out)!r}")
+
+
+def d1_unowned_ledger_takes_nothing():
+    """Every ledger written before ownership existed: no session owns it, so no
+    session's events are its events. It is claimed with `ledger.py own`."""
+    text = HEAD + "\n## Log\n\n" + OPEN
+    for payload in (SUB, END, COMPACT):
+        d = project(text)
+        ok(hook(d, payload) == text, "an unowned ledger was appended to")
+
+
+def d1_payload_without_session_writes_nothing():
+    d = project(OWNED + OPEN)
+    payload = {k: v for k, v in SUB.items() if k != "session_id"}
+    ok(hook(d, payload) == OWNED + OPEN, "an unattributable event was written to an owned run")
+
+
+def d1_the_last_owner_line_wins():
+    text = OWNED + OPEN + "owner: session %s - 2026-11-29T11:00:00Z\n" % OTHER
+    d = project(text)
+    ok(hook(d, SUB) == text, "the session that handed the run over still wrote to it")
+    out = hook(d, dict(SUB, session_id=OTHER))
+    ok(("session %s" % OTHER) in added(text, out), "the successor's event was not recorded")
+
+
+def d1_payload_text_cannot_break_the_grammar():
+    d = project(OWNED + OPEN)
+    line = added(OWNED + OPEN, hook(d, dict(SUB, agent_type="a \u2014 b\nc")))
+    ok(line.count("\n") == 1 and "\u2014" not in line, f"payload text broke the line: {line!r}")
+    ok(line.startswith("event: subagent - a - b c - session "), line)
+
+
+def d1_session_id_is_sanitised():
+    """A session id is a token, never text: one carrying a line break cannot own a run,
+    so it can never carry a forged `stage:` line into the ledger."""
+    forged = ME + "\nstage: 10 acceptance - verdict pass"
+    d = project(OWNED + OPEN)
+    ok(hook(d, dict(SUB, session_id=forged)) == OWNED + OPEN, "a forged session id wrote a line")
+    r = tool(d, "own", "--session", forged)
+    ok(r.returncode == 2 and ledger(d) == OWNED + OPEN, "own accepted a session id with a line break")
+
+
+def d1_no_ledger_no_file():
+    d = project()
+    r = subprocess.run(["bash", str(HOOK)], input=json.dumps(SUB), env=env_for(d),
+                       capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0 and not (d / ".task-pipeline").exists(), "no ledger: the hook created one")
+
+
+# --- D2: acceptance in every spelling hosts write ----------------------------
+
+CLOSED_SPELLINGS = (
+    "stage: 10 acceptance - gate manual - verdict pass - 2026-11-29T12:00:00Z",
+    "stage: 10 acceptance \u2014 gate manual \u2014 verdict pass \u2014 2026-11-29T12:00Z",
+    "- stage: 10 acceptance \u2713 Gemini pass 1: return, then pass",
+    "* stage: 10 Acceptance \u2714",
+    "1. stage: 10 acceptance - verdict pass",
+    "- [x] 10 acceptance: the lead merged the PR",
+    "- [X] stage: 10 acceptance",
+)
+OPEN_SPELLINGS = (
+    "- [ ] 10 acceptance: the lead reads the PR and merges",
+    "- stage: 10 acceptance - verdict fail",
+    "- stage: 10 acceptance \u2717",
+    "- stage: 10 acceptance: checker pass 2 pass 10/10",
+    "- stage: 9 docs \u2713",
+    "acceptance \u2713 written in prose, not a stage line",
+)
+
+
+def d2_every_closed_spelling_closes():
+    for line in CLOSED_SPELLINGS:
+        text = OWNED + OPEN + line + "\n"
+        for payload in (SUB, END, COMPACT):
+            d = project(text)
+            ok(hook(d, payload) == text, f"a run closed as {line!r} took a {payload['hook_event_name']} line")
+
+
+def d2_open_spellings_stay_open():
+    for line in OPEN_SPELLINGS:
+        text = OWNED + OPEN + line + "\n"
+        d = project(text)
+        ok("event: session-end" in added(text, hook(d, END)),
+           f"a run that never closed ({line!r}) was read as closed")
+
+
+def d2_closure_is_read_from_the_current_run_only():
+    """A finished run above a new one in the same file does not close the new one."""
+    first = HEAD + "owner: session %s - 2026-11-29T09:00:00Z\n" % ME + \
+        "- stage: 10 acceptance \u2713\n\n"
+    text = first + OWNED + OPEN
+    d = project(text)
+    ok("event: session-end" in added(text, hook(d, END)),
+       "the previous run's acceptance closed the current run")
+
+
+# --- D3: one ledger per run --------------------------------------------------
+
+def d3_start_seeds_an_owned_ledger():
+    d = project()
+    r = tool(d, "start", "--topic", "first-run", session=ME)
+    ok(r.returncode == 0, f"start on an empty project: exit {r.returncode} {r.stderr!r}")
+    text = ledger(d)
+    ok(re.search(r"^Run: `first-run` \u00b7 started \d{4}-\d\d-\d\d", text, re.M), text[:300])
+    ok(re.search(r"^owner: session %s - %s$" % (ME, STAMP), text, re.M), "no owner line seeded")
+    ok("\u2014" not in text.split("## Log", 1)[-1], "the seeded log carries an em dash")
+    out = hook(d, SUB)
+    ok("session %s" % ME in added(text, out), "the seeded run did not take its owner's event")
+
+
+def d3_start_needs_a_session():
+    d = project()
+    r = tool(d, "start", "--topic", "x")
+    ok(r.returncode == 2 and "session" in r.stderr, f"start without a session id: {r.returncode} {r.stderr!r}")
+    ok(not (d / ".task-pipeline" / "run.md").exists(), "a ledger with no owner was seeded")
+
+
+def d3_start_archives_a_closed_run():
+    closed = OWNED + OPEN + "- stage: 10 acceptance \u2713\n"
+    d = project(closed)
+    r = tool(d, "start", "--topic", "second", session=OTHER)
+    ok(r.returncode == 0, f"start over a closed run: exit {r.returncode} {r.stderr!r}")
+    archived = list((d / ".task-pipeline" / "runs").glob("*.md"))
+    ok(len(archived) == 1 and archived[0].name == "2026-11-29-x.md", f"archive: {archived}")
+    ok(archived[0].read_text(encoding="utf-8") == closed, "the archived run is not the old file verbatim")
+    text = ledger(d)
+    ok(text.count("\nRun: ") + text.startswith("Run: ") == 1, "the fresh ledger holds more than one run")
+    ok(("owner: session %s" % OTHER) in text, "the fresh ledger is not owned by the new session")
+
+
+def d3_start_files_the_run_state_with_its_ledger():
+    """stage_checkpoint.py binds memory.json to one run and refuses the next; the state
+    goes to the archive beside its ledger, so the new run starts its own."""
+    d = project(OWNED + OPEN + "- stage: 10 acceptance \u2713\n")
+    (d / ".task-pipeline" / "memory.json").write_text('{"workflowId": "w1"}', encoding="utf-8")
+    ok(tool(d, "start", "--topic", "next", session=ME).returncode == 0, "start with run state")
+    ok(not (d / ".task-pipeline" / "memory.json").exists(), "the old run's state stayed for the new run")
+    moved = d / ".task-pipeline" / "runs" / "2026-11-29-x.memory.json"
+    ok(moved.exists() and "w1" in moved.read_text(), "the old run's state was not archived beside it")
+
+
+def d3_start_refuses_an_open_run():
+    d = project(OWNED + OPEN)
+    r = tool(d, "start", "--topic", "second", session=OTHER)
+    ok(r.returncode == 2 and "open" in r.stderr, f"start over an open run: {r.returncode} {r.stderr!r}")
+    ok(ledger(d) == OWNED + OPEN, "an open run was moved without --archive-open")
+    r = tool(d, "start", "--topic", "second", "--archive-open", session=OTHER)
+    ok(r.returncode == 0, f"--archive-open: {r.returncode} {r.stderr!r}")
+    archived = (d / ".task-pipeline" / "runs" / "2026-11-29-x.md").read_text(encoding="utf-8")
+    ok(archived.startswith(OWNED + OPEN), "the open run was not archived verbatim")
+    ok(re.search(r"^event: archived - not closed - session %s - %s$" % (OTHER, STAMP), archived, re.M),
+       "the archived open run does not say it was filed unclosed, and by whom")
+
+
+def d3_archive_never_overwrites():
+    closed = OWNED + OPEN + "- stage: 10 acceptance \u2713\n"
+    d = project(closed)
+    (d / ".task-pipeline" / "runs").mkdir()
+    (d / ".task-pipeline" / "runs" / "2026-11-29-x.md").write_text("older\n", encoding="utf-8")
+    ok(tool(d, "start", "--topic", "y", session=ME).returncode == 0, "start with a name taken")
+    names = sorted(p.name for p in (d / ".task-pipeline" / "runs").glob("*.md"))
+    ok(names == ["2026-11-29-x-2.md", "2026-11-29-x.md"], f"names: {names}")
+    ok((d / ".task-pipeline" / "runs" / "2026-11-29-x.md").read_text() == "older\n", "an archive was overwritten")
+
+
+def git(d, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=str(d),
+                   check=True, capture_output=True)
+
+
+def d3_a_tracked_ledger_is_refused_with_the_note():
+    closed = OWNED + OPEN + "- stage: 10 acceptance \u2713\n"
+    d = project(closed)
+    git(d, "init", "-q")
+    git(d, "add", "-f", ".task-pipeline/run.md")
+    git(d, "commit", "-qm", "x")
+    r = tool(d, "check")
+    ok(r.returncode == 1 and "git rm --cached .task-pipeline/run.md" in r.stdout,
+       f"check on a tracked ledger: {r.returncode} {r.stdout!r}")
+    r = tool(d, "start", "--topic", "y", session=ME)
+    ok(r.returncode == 3 and "git rm --cached" in r.stderr, f"start on a tracked ledger: {r.returncode} {r.stderr!r}")
+    ok(ledger(d) == closed, "a tracked ledger was moved")
+    ok(tool(d, "start", "--topic", "y", "--allow-tracked", session=ME).returncode == 0,
+       "--allow-tracked did not let a host that commits its ledgers start")
+
+
+def d3_check_counts_runs_in_one_file():
+    one = OWNED + OPEN
+    d = project(one)
+    r = tool(d, "check")
+    ok(r.returncode == 0 and "runs: 1" in r.stdout and ("owner: %s" % ME) in r.stdout
+       and "state: open" in r.stdout, f"check on one run: {r.returncode} {r.stdout!r}")
+    d = project(one + "\n" + HEAD + "\n" + HEAD)
+    r = tool(d, "check")
+    ok(r.returncode == 1 and "runs: 3" in r.stdout, f"check on three runs: {r.returncode} {r.stdout!r}")
+    d = project(HEAD + OPEN)
+    r = tool(d, "check")
+    ok(r.returncode == 0 and "owner: none" in r.stdout and "ledger.py own" in r.stdout,
+       f"check on an unowned run names the claim: {r.stdout!r}")
+
+
+def d3_own_claims_for_a_successor():
+    d = project(HEAD + OPEN)
+    r = tool(d, "own", session=OTHER)
+    ok(r.returncode == 0, f"own: {r.returncode} {r.stderr!r}")
+    ok(re.search(r"^owner: session %s - %s$" % (OTHER, STAMP), ledger(d), re.M), "no owner line appended")
+    ok("session %s" % OTHER in hook(d, dict(SUB, session_id=OTHER)), "the claimed run took no event")
+    r = tool(d, "own")
+    ok(r.returncode == 2, "own without a session id was accepted")
+    r = tool(project(), "own", session=ME)
+    ok(r.returncode == 2, "own with no ledger was accepted")
+
+
+def d3_this_repository_ignores_the_archive():
+    r = subprocess.run(["git", "check-ignore", "-q", ".task-pipeline/runs/2026-11-29-x.md"],
+                       cwd=str(ROOT), capture_output=True)
+    ok(r.returncode == 0, "the run archive is not git-ignored in this repository")
+
+
+def main():
+    for case in (d1_owner_writes_with_its_session_id, d1_another_session_writes_nothing,
+                 d1_unowned_ledger_takes_nothing, d1_payload_without_session_writes_nothing,
+                 d1_the_last_owner_line_wins, d1_payload_text_cannot_break_the_grammar,
+                 d1_session_id_is_sanitised, d1_no_ledger_no_file,
+                 d2_every_closed_spelling_closes, d2_open_spellings_stay_open,
+                 d2_closure_is_read_from_the_current_run_only,
+                 d3_start_seeds_an_owned_ledger, d3_start_needs_a_session,
+                 d3_start_archives_a_closed_run, d3_start_files_the_run_state_with_its_ledger,
+                 d3_start_refuses_an_open_run,
+                 d3_archive_never_overwrites, d3_a_tracked_ledger_is_refused_with_the_note,
+                 d3_check_counts_runs_in_one_file, d3_own_claims_for_a_successor,
+                 d3_this_repository_ignores_the_archive):
+        case()
+    print(f"PASS: ledger.py and run-lifecycle.sh - {CASES} cases")
+
+
+if __name__ == "__main__":
+    main()

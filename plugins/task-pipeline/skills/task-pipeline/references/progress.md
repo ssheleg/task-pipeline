@@ -406,7 +406,7 @@ again, and it looks like enforcement while being a mirror.
 Three moments the rail cannot show, recorded by `hooks/run-lifecycle.sh` as
 
 ```
-event: <compact|session-end|subagent> - <detail> - <ISO-8601>
+event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
 event: memory — <detail> — <ISO-8601>
 ```
 
@@ -417,9 +417,20 @@ The fourth kind, `memory`, is appended by `scripts/stage_checkpoint.py` rather t
 by the hook. It records a workflow checkpoint written at a stage boundary, a refusal,
 or that memory was unavailable ([`continuity.md`](continuity.md) → *Part 3*).
 
-Once a `stage:` line records acceptance with `verdict pass`, the hook writes none
-of its three kinds: the run is closed, and a subagent or a compaction later in the
-same session belongs to other work, not to a ledger already committed as final.
+Once a stage line records acceptance as passed, the hook writes none of its three
+kinds: the run is closed, and a subagent or a compaction later in the same session
+belongs to other work, not to a ledger already committed as final. Passed is
+`verdict pass`, a check mark (`- stage: 10 acceptance ✓`) or a ticked box (`- [x] 10
+acceptance`): hosts write all three, and a test that read only the first filed every
+later session end of theirs as abandoned (cycle v2, 2026-11-29).
+
+**It writes only for the session that owns the run.** The payload's `session_id`
+must be the ledger's last `owner: session <id>` line (`scripts/ledger.py start` writes
+it at stage 0, `ledger.py own` when a successor takes the run over), and the line
+carries it. An unowned ledger takes nothing: before this, every session in a folder
+wrote into the one ledger there, and a host's held 55 lines nobody could attribute.
+Ownership, closure and the current run (the file's last `Run:` header on) are parsed
+by `scripts/ledger.py` alone, which the hook calls.
 
 The rail reads none of them; `checkup` reads `session-end`, so an abandoned run
 is no longer indistinguishable from one still in progress (*absent is a word,
