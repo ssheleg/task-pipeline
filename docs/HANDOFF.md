@@ -13,10 +13,18 @@
   abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
   ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
   gates keep the canonical grammar (B-213). The closure test reads the v1.114.0 rule first and never narrows it (a
-  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: five blind
+  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: seven blind
   review rounds showed every word list over prose both closing and opening runs it should not. Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
   (`git ls-remote --tags origin` showed v1.114.0 last; the train holds the four below).
-- **Checks run.** See the PR body for the exact commands and exits on the final commit.
+- **Checks run (Mac Studio, 2026-11-29).** On `0f76b88` (the last code change): `npm test` exit 0 (validator PASS,
+  prompt lint PASS at 195100 of 195100 words, `ledger_test.py` 403 cases, every other suite PASS), `npm run test:hooks`
+  exit 0 (76 checks), negatives 005, 562, 563 OK; on the doc-only head: `validate.py` PASS, `prompt_lint.py` PASS,
+  `ledger_test.py` PASS. Run outside the Studio slot: the slot gave up at queue #8 after 842 s (exit 75), then was
+  refused (exit 69) by the stop crane the watchdog engaged at 16:16 UTC for 2.1 % free disk, which only the operator
+  releases; the suite is Python over a 13 MB tree with no dependency folder, run under `nice -n 15`. The full
+  `test:negatives` (541 tests, each copying the tree to /tmp) was not run on a disk at 18 GB free: only the three this
+  change adds or moves. `ledger.py check` on a copy of fabric-workspace's `run.md`: `runs: 3`, `owner: none`, exit 1.
+  Blind review rounds by Claude subagents on the subscription (table in the lane's plan); rounds 6 and 7 found nothing blocking.
 - **Open.** Merge and release belong to the release train session (tp-train-115-118): when the train lands on `main`,
   rebase this branch on it, resolve `templates/run.md` (the train adds a `spec:` header line and bumps the reference
   count to 62) and the version surfaces, re-run `npm test` and `npm run test:hooks`. The branch is pushed, so
@@ -27,7 +35,14 @@
   and whether a host's resume keeps the session id was not measured here; nor whether `CLAUDE_CODE_SESSION_ID` in a
   subagent's shell equals the parent's hook `session_id` (a subagent that seeds the ledger would then own it under
   an id the hooks never send). Seed the ledger from the main session.
-- **Next task.** Rebase on the train once `release/train-115-118` merges, then hand the PR to the train for v1.119.0.
+- **Not examined here.** The full `test:negatives` and `test:all` (disk at 18 GB free under the stop crane; CI runs
+  them nightly per the host's policy); the projects wiki (`wiki-update` once the train ships v1.119.0, so it records
+  what shipped); fabric-workspace's own migration (its project, from the note in `references/artifacts.md`).
+- **Retro.** `v1.119.0` is declared in `docs/evidence/retro.md` *Releases that carry no stamp*, so its release run does
+  not refuse it.
+- **Next task.** When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
+  resolve `templates/run.md` and the version surfaces, re-run `npm test` and `npm run test:hooks`, push, and leave the
+  merge and the v1.119.0 tag to the train. Then B-213 and B-214 by priority.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 

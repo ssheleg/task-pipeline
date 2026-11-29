@@ -31,7 +31,7 @@ plan, with the shapes each defect can take and which are covered, are
   the line wins (`✗`, a `verdict` other than pass, fail, skip, rejected, declined, not
   accepted, not passed). Within a run's own lines, nothing that closed a run on v1.114.0 opens
   one now, and `test/ledger_test.py` checks that as a property over its corpus; what
-  changed is that only the file's last run is read. Five blind review rounds (Claude
+  changed is that only the file's last run is read. Seven blind review rounds (the last two found nothing blocking) (Claude
   subagents on the subscription) found false closes, lost spellings and a template line
   read as a row; each is a case now.
 - **One ledger per run.** **`scripts/ledger.py`** (new, stdlib only) is the one parser

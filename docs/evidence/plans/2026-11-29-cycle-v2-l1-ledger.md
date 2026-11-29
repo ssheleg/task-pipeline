@@ -141,3 +141,19 @@ The release and build gates (`release-gate.sh:174`, `build-gate.sh:82`) and
 `memory-nudge.sh:40` also read only the canonical `stage:` grammar. They are gates, so
 the list form fails closed there (a block, never a false pass); widening a gate's
 reading is a separate decision, filed as a board row rather than folded into this fix.
+
+## Review rounds (Claude subagents on the subscription, each blind to the others)
+
+| Round | Commit read | Blocking | What changed after it |
+|---|---|---|---|
+| 1 | `f2cd655` | 1 | an unowned ledger went silent (checkup blind to runs in flight): written as before, attributed; the seeded `Run:` date between backticks; fenced examples own nothing |
+| 2 | `2a44a41` | 3 | a wrapped template line closed copied ledgers; stricter parsing reopened old spellings; the state archive could be lost half way |
+| 3 | `5851c41` | 3 | old spellings still reopened: the v1.114.0 rule is read first, verbatim, with a property test |
+| 4 | `769fc4d` | 1 | a word list over prose closed and opened runs wrongly: in the added forms the mark is the verdict, prose is evidence |
+| 5 | `c8d7018` | 1 | a list row with `verdict pass` closed on any name (`5 build`): the added forms need the acceptance name; `verdict passed` is no counter-verdict |
+| 6 | `0f76b88` | 0 | doc wording fixed; verdict words inside evidence prose filed as B-214 |
+| 7 | `e82f3ed` | 0 | documentation-only delta verified true against the code; this table added |
+
+The prompt-lint word ratchet (`test/prompt_lint.py`, never above the committed baseline)
+held the doctrine to one statement: `templates/run.md` *Lines* carries the rules, the
+other references point there, and `SKILL.md` is unchanged.
