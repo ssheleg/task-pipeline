@@ -1,3 +1,18 @@
+## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
+
+- **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies
+  name every refusal phrase the hub's routing block gives them, descriptions unchanged (hub B-374).
+- **Done.** PR #202, branch `fix/b375-refusal-phrases`. `evidence-docs`: "no docs" / "on my word" / «без доков» /
+  «на словах»; `project-audit`: "no diagnosis" / «без диагностики». Neighbouring sentences tightened so the
+  prompt-lint word ratchet stays at its baseline.
+- **Checks run.** `npm test` exit 0 locally on the PR's first commit; hosted checks blocked by the account's billing
+  lock (run 46217786313).
+- **Open.** Merge and release wait on the GitHub billing unlock (operator's question f7680f80, a payment gate). No
+  version bump: the fix rides the next queued release (#197..#200), whose CHANGELOG names it. Owner wait
+  0f85ea37 holds the promise to sshlg-skills until 2026-12-06 18:00 UTC.
+- **Next task.** Once Actions run: checks green on #202, squash-merge, list it in the next release's CHANGELOG, tag,
+  then tell thread 182754fe the published version so the hub re-pins.
+
 ## Lane L2b on PR #200: the exception named, and bound to the committed registry (2026-11-29, #cycle-v2)
 
 - **Objective.** Two cycle guard defects found by the cv2-i0 live drills (fabric-workspace main
