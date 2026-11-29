@@ -62,8 +62,8 @@ S-1 and S-2 are the stream rules of [`streams.md`](streams.md). S-2 waits for
 `retries` until the estate's adapters pass `--changed` (B-317).
 
 A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
-`--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per
-key; a hook that cannot run leaves the alarm undelivered, so every gate stays shut.
+`--dry-run` and `plan check` journals `refuse`; a W- one runs the escalate hook once
+per key, and a hook that cannot run leaves it undelivered, so every gate stays shut.
 A torn journal line stops the cycle (exit 2). Not in this build: `audit --observed`
 (exits 2), W-11, `graph.py claim` refusing a tokens route, and this skill's own token
 callers (`consilium.py`'s judge, `meanings.py`, `research validate`), still paying
