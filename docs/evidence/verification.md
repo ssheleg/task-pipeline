@@ -4,8 +4,8 @@
 
 `scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,
 `authorize`, `record` (`--event`, `--import`), `release`, `gate`, `audit`, `status --json`, with
-`test/cycle_guard_test.py` (80 cases over `test/fixtures/cycle_guard/`). `python3 -m unittest test/cycle_guard_test.py`
-prints `OK` (80 tests); the WP-13 acceptance command, `cycle_guard.py authorize --dir test/fixtures/cycle_guard/min --step
+`test/cycle_guard_test.py` (85 cases over `test/fixtures/cycle_guard/`). `python3 -m unittest test/cycle_guard_test.py`
+prints `OK` (85 tests); the WP-13 acceptance command, `cycle_guard.py authorize --dir test/fixtures/cycle_guard/min --step
 X ... --dry-run`, prints `refused: W-1 step X is not in the frozen plan` with exit 3 and writes nothing (a test
 compares the fixture's bytes before and after). The first draft of this PR (163 cases, three blind rounds: 10, 5 and 5
 blocking items) had another CLI and was replaced; its findings (NaN amounts, abbreviated flags, torn or non-UTF-8

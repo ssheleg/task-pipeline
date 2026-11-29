@@ -63,7 +63,10 @@ STAGES = tuple([f"I{n}" for n in range(1, 8)] + [f"D{n}" for n in range(1, 6)]
                + [f"R{n}" for n in range(1, 4)] + [f"L{n}" for n in range(1, 9)])
 ENVELOPE_STAGES = tuple([f"I{n}" for n in range(1, 8)] + ["D1", "D2", "D3"])
 GATE_TYPES = ("judge", "mechanical", "final-verdict")
-OUTCOMES = ("done", "cut", "failed", "unfinished")
+OUTCOMES = ("done", "cut", "failed", "unfinished", "queued", "enqueue-failed")
+# `queued` (the dispatcher's record after `studio idle queue --add`) journals the call and keeps the reservation
+# open for the session's own close; `enqueue-failed` journals it and frees it, since no session started.
+OPEN_OUTCOMES = ("queued",)
 EVIDENCE = ("studio-absent", "idle-stop", "dispatch-ended", "process-exit")
 # Events a caller may journal with `record --event` or `--import`: observations, never grants.
 OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill", "fallback", "degraded",
@@ -77,9 +80,9 @@ REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max
 
 
 class Refused(Exception):
-    def __init__(self, rule, reason, step=None):
+    def __init__(self, rule, reason, step=None, extra=None):
         super().__init__(reason)
-        self.rule, self.reason, self.step = rule, reason, step
+        self.rule, self.reason, self.step, self.extra = rule, reason, step, extra
 
 
 class Usage(Exception):
@@ -584,9 +587,15 @@ def usage(cy, evs, res):
                 used["session_minutes"] += e["seconds"] / 60.0
         elif e.get("event") == "authorize" and e.get("role") == "judge":
             used["judge_calls"] += 1
-        elif e.get("event") == "release" and num(e.get("minutes_counted")) and not any(
-                x.get("event") == "call" and x.get("reservation") == e.get("reservation") for x in evs):
-            used["session_minutes"] += e["minutes_counted"]
+        elif e.get("event") == "release" and not any(
+                x.get("event") == "call" and x.get("reservation") == e.get("reservation")
+                and x.get("outcome") not in OPEN_OUTCOMES for x in evs):
+            # Released before its call was recorded: the elapsed minutes and the reserved USD stay counted
+            # until a late `record` replaces them.
+            if num(e.get("minutes_counted")):
+                used["session_minutes"] += e["minutes_counted"]
+            if num(e.get("usd_counted")):
+                used["usd"] += e["usd_counted"]
     used["token_requests"] = len(token_requests(evs))
     for r in res.values():
         held["usd"] += r.get("usd_open", 0)
@@ -956,7 +965,7 @@ def authorize_checks(cy, a, evs, res):
             for k in ("request", "thread"):
                 if not getattr(a, k):
                     raise Refused("W-10", f"missing --{k}: a dispatch carries request id, thread id and tags")
-        need = [t for t in (plan.get("tags") or ["#cycle-v2"]) if isinstance(t, str)]
+        need = [t for t in (plan.get("tags") or ["#cycle-v2", "#" + plan["iteration"]]) if isinstance(t, str)]
         if "#cycle-v2" not in need:
             need.append("#cycle-v2")
         if (slot and not linked) or a.tags:
@@ -1089,7 +1098,8 @@ def cmd_record(a):
         late = None
         if r is None:
             # A session released before its call was recorded: the authorize stands, nothing is left to settle.
-            calls = {e.get("reservation") for e in evs if e.get("event") == "call"}
+            calls = {e.get("reservation") for e in evs if e.get("event") == "call"
+                     and e.get("outcome") not in OPEN_OUTCOMES}
             late = next((e for e in reversed(evs) if e.get("event") == "release" and e.get("step") == a.step
                          and e.get("actor") == a.actor and e.get("reservation") not in calls), None)
             if late:
@@ -1109,7 +1119,12 @@ def cmd_record(a):
         if rid:
             ev["reservation"] = rid
         cy.append({k: v for k, v in ev.items() if v is not None})
-        if r is not None and late is None:
+        if r is not None and late is None and a.outcome in OPEN_OUTCOMES:
+            pass  # the dispatch is journaled; the reservation waits for the session's own close
+        elif r is not None and late is None and a.outcome == "enqueue-failed":
+            del res[rid]
+            cy.save_reservations(res)
+        elif r is not None and late is None:
             r["recorded"] = True
             r["usd_open"] = 0
             if r.get("slot"):
@@ -1204,9 +1219,12 @@ def cmd_release(a):
         cy.save_reservations(res)
         ev = {"event": "release", "step": a.step, "actor": a.actor, "reservation": rid, "evidence": a.evidence,
               "slot": bool(r.get("slot"))}
-        if r.get("slot") and not r.get("recorded"):
-            # No call yet: the elapsed minutes count until the call is recorded (a late record replaces them).
-            ev["minutes_counted"] = round(r["minutes_used"], 2)
+        if not r.get("recorded"):
+            # No call yet: the elapsed minutes and the reserved USD count until the call is recorded (a late
+            # record replaces them), so a paid request whose record failed never leaves the cycle's cap.
+            if r.get("slot"):
+                ev["minutes_counted"] = round(r["minutes_used"], 2)
+            ev["usd_counted"] = r.get("usd_open", 0)
             ev.update({k: r[k] for k in ("route", "provider", "model", "machine")})
         cy.append(ev)
     print(f"released: {a.step} reservation {rid} ({kind})")
@@ -1282,7 +1300,7 @@ def mechanical_gate(cy, g, repos):
            "expect_exit": g["expect_exit"], "output_sha256": hashlib.sha256(out).hexdigest()}
     if code != g["expect_exit"]:
         raise Refused("W-13", f"mechanical gate {shlex.join(g['command'])} exited {code}, expected "
-                              f"{g['expect_exit']}")
+                              f"{g['expect_exit']}", extra={"gate": rec})
     rec["passed"] = True
     return rec
 
@@ -1299,7 +1317,10 @@ def final_gate(cy, evs, g):
             if gen and gen != "none" and isinstance(doc, dict) and doc.get("generation") == gen:
                 return {"type": "final-verdict", "step": sid, "final": True, "receipt": ref, "passed": True}
     nf = _load(os.path.join(cy.dir, "verdict-not-final.json"))
-    fell = any(e.get("event") == "fallback" and e.get("step") == sid for e in evs)
+    # Only a fallback the guard authorized counts (it carries fallback_index), and its actor's call must be journaled.
+    fb_actors = {e.get("actor") for e in evs if e.get("event") == "fallback" and e.get("step") == sid
+                 and e.get("fallback_index") is not None}
+    fell = any(e.get("event") == "call" and e.get("step") == sid and e.get("actor") in fb_actors for e in evs)
     if isinstance(nf, dict) and nf.get("final") is False and fell:
         return {"type": "final-verdict", "step": sid, "final": False, "ruling": "verdict-not-final.json",
                 "passed": True}
@@ -1336,7 +1357,8 @@ def cmd_gate(a):
                 if s.get("stage") != a.stage:
                     continue
                 n_auth = sum(1 for e in evs if e.get("event") == "authorize" and e.get("step") == s["id"])
-                n_call = sum(1 for e in evs if e.get("event") == "call" and e.get("step") == s["id"])
+                n_call = sum(1 for e in evs if e.get("event") == "call" and e.get("step") == s["id"]
+                             and e.get("outcome") not in OPEN_OUTCOMES)  # a queued dispatch has not run yet
                 if n_call == 0 or n_call < n_auth:
                     raise Refused("W-8", f"step {s['id']} has {n_auth} authorize and {n_call} call events: every "
                                          "call is journaled before its stage closes")
@@ -1349,7 +1371,7 @@ def cmd_gate(a):
                 else:
                     results.append(final_gate(cy, evs, g))
         except Refused as e:
-            return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor)
+            return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
         final = all(r.get("final", True) for r in results)
         cy.append({"event": "gate", "stage": a.stage, "actor": a.actor, "passed": True, "final": final,
                    "gates": results})

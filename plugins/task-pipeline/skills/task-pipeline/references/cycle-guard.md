@@ -39,10 +39,10 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 schema or usag
 | `plan freeze [--check-only]` | needs `lessons-read.json`; journals `plan-frozen` with the plan's SHA-256 |
 | `plan amend --reason --by` | re-checks; refuses a lowered reserve, a raised token limit, a new exception |
 | `authorize ... [--dry-run]` | W-1 to W-7 and W-10 before a step; reserves its budget under the lock |
-| `record` | the call after it (`--outcome`, `--seconds`, `--cost-usd`, `--ref <receipt>@<generation>`); `--event` for a watcher's observation, no plan step needed; `--import` a watcher journal, each line once |
+| `record` | the call after it (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` for a watcher's observation, no plan step; `--import` a watcher journal, each line once |
 | `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`) |
 | `gate --stage` | every gate the frozen plan declares for the stage, by type |
-| `audit` | the journal against the plan: wrong route, pool or machine, a call with no authorize (exit 4) |
+| `audit` | the journal against the plan: wrong route, pool or machine, an unauthorized call |
 | `status --json` | budgets used and held, stop reasons, token requests, alarms, gates |
 
 ## The rules

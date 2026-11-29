@@ -469,6 +469,32 @@ class W7(Base):
         self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:launch-1"))
         self.ok(c.build(5, "b5"))
 
+    def test_w7_release_keeps_unrecorded_usd(self):
+        c = Cycle(self, "two-roles")
+        self.ok(c.spec("a1"))
+        self.ok(c.g("release", "--step", "C1.D3.spec", "--actor", "a1", "--evidence", "process-exit:4242"))
+        st = c.status()["budget"]["usd"]
+        self.assertEqual((st["used"], st["held"]), (15, 0))
+        self.ok(c.rec("C1.D3.spec", "a1", "done", 100, 3.5, "--ref", "fable/spec.json@g1"))
+        self.assertEqual(c.status()["budget"]["usd"]["used"], 3.5)
+
+    def test_b1_dispatch_sequence_queued_then_closed(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "studio:q-1"))
+        self.ok(c.rec("C2.B2.WP-1", "studio:q-1", "queued", 1, 0, "--ref", "studio-queue:q-1"))
+        self.assertEqual(c.status()["reservations"][0]["step"], "C2.B2.WP-1")
+        self.ok(c.rec("C2.B2.WP-1", "studio:q-1", "done", 3000, 0, "--ref", "cycle/cv2-s1/WP-1@abc"))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "studio:q-1", "--evidence", "studio-absent:l-1"))
+        self.assertEqual(c.status()["reservations"], [])
+        self.assertEqual([e["outcome"] for e in c.journal("call")], ["queued", "done"])
+
+    def test_b1_enqueue_failed_frees_the_slot(self):
+        c = Cycle(self, "slots")
+        for n in range(1, 5):
+            self.ok(c.build(n, f"studio:q-{n}"))
+        self.ok(c.rec("C2.B2.WP-4", "studio:q-4", "enqueue-failed", 1, 0))
+        self.ok(c.build(5, "studio:q-5"))
+
     def test_w7_late_record_after_release(self):
         c = Cycle(self, "slots")
         self.ok(c.build(1, "b1"))
@@ -499,6 +525,16 @@ class W8(Base):
         self.ok(c.build(1, "b1"))
         res = c.g("gate", "--stage", "B2")
         self.refused(res, "W-8")
+
+    def test_w8_queued_dispatch_does_not_close_its_stage(self):
+        c = Cycle(self, "gates")
+        self.ok(c.build(1, "studio:q-1"))
+        self.ok(c.rec("C2.B2.WP-1", "studio:q-1", "queued", 1, 0))
+        self.refused(c.g("gate", "--stage", "B2"), "W-8")
+        self.ok(c.rec("C2.B2.WP-1", "studio:q-1", "done", 900, 0))
+        with open(os.path.join(c.dir, "alarms.jsonl"), "a") as fh:
+            fh.write(json.dumps({"key": "W-8:gate.B2", "delivered": True}) + "\n")
+        self.ok(c.g("gate", "--stage", "B2"))
 
     def test_w8_record_without_authorize_is_counted(self):
         c = Cycle(self, "gates")
@@ -671,6 +707,14 @@ class W13(Base):
         self.assertEqual(code, 0, out)
         self.assertIn("not final", out)
         self.assertEqual(c.status()["acceptance_blocked"], ["L5"])
+
+    def test_w13_journaled_fallback_event_alone_does_not_close_l5(self):
+        c = Cycle(self, "gates")
+        self.ok(c.verdict("v1"))
+        self.ok(c.rec("C5.L5.verdict", "v1", "failed", 10, 0))
+        self.ok(c.g("record", "--event", "fallback", "--step", "C5.L5.verdict", "--actor", "anyone"))
+        c.write("verdict-not-final.json", {"schema": "cycle-verdict/1", "final": False})
+        self.refused(c.g("gate", "--stage", "L5"), "W-13")
 
     def test_w13_final_verdict_receipt_closes_l5(self):
         c = Cycle(self, "gates")
