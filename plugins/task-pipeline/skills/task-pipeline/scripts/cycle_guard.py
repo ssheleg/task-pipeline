@@ -16,7 +16,7 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
     authorize --step --actor --route --provider --model --machine [--fallback-from S] [--request
               --thread --tags a,b] [--usd X] [--exception E] [--pulse-dir D] [--dry-run]
                                    W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
-    record --step --actor --outcome done|cut|failed|unfinished --seconds N --cost-usd X [--session
+    record --step --actor --outcome done|cut|failed|unfinished|queued|enqueue-failed --seconds N --cost-usd X [--session
            --account --pool --ref --finish --tokens-in --tokens-out]
                                    the call after the step; settles its USD, token and judge reservation
     record --event E --step S --actor A [--outcome --session --ref]   a watcher event (no plan step needed)

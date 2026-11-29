@@ -52,7 +52,7 @@ reason. "It is quick" is not one of the five entries.
 
 | # | Step | Produces | Done when |
 |---|---|---|---|
-| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id; a cycle's envelope plan is frozen (`plan freeze`) |
+| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id; a cycle's envelope plan was frozen before intake (`plan freeze`) |
 | 2 | Module dossiers | one dossier per cluster of items, written in parallel | every inventory item sits in exactly one dossier |
 | 3 | Integration | the canvas of the next version ([`waves.md`](waves.md) → *The canvas*) | a pass changes no dossier, or the remaining conflict became a question |
 | 4 | Question round | answers from the sources, then one batch to the operator | every question is answered, assumed, or blocks a named node |

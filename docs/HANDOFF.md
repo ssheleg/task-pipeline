@@ -7,7 +7,7 @@
   `guard_client.py`) call the real guard instead of a fixture.
 - **Done.** `scripts/cycle_guard.py` rewritten: `plan check|freeze|amend`, `authorize` (`--dry-run`, `--tags a,b`,
   `--fallback-from`, `--usd`, `--exception`, `--pulse-dir`), `record` (a call with `--outcome done|cut|failed|unfinished`
-  and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
+  (also `queued`, `enqueue-failed` for the dispatcher) and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
   `audit`, `status --json`; exit 0, 2, 3 (`refused: W-<n> <reason>`), 4. `templates/route-plan.schema.json` (new, listed
   in `templates/README.md`), `references/cycle-guard.md` rewritten, `assets/cycle-route.example.json` removed (the old
   shape). `test/cycle_guard_test.py` rewritten (95 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
@@ -26,7 +26,7 @@
   v1.119.0.
 - **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (95 tests); the WP-13 command
   on `test/fixtures/cycle_guard/min` prints `refused: W-1 step X is not in the frozen plan`, exit 3, nothing written;
-  `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); `npm test` exit 0. A blind
+  `test/validate.py` PASS; `test/prompt_lint.py` PASS (words at or under the baseline 194,901); `npm test` exit 0. A blind
   unit-tier round (a fresh Claude subagent) found two blocking items: `record --outcome queued` (sent by
   `dispatch.py`) was refused as usage, and `release` before `record` dropped the reserved USD; both fixed with
   tests, plus a queued call no longer closes its stage and a journaled `fallback` event alone no longer opens L5's
@@ -45,7 +45,8 @@
   a role and skipped the attempts cap, and a second token call under one authorize went uncounted. Fixed: an exception
   lifts only the iteration's cap for a role's single request; requests count per step and actor as the larger of
   authorizes and calls; two tests. Decision (3) above is narrowed accordingly; `fable_call.py` is more permissive and
-  is named in B-311.
+  is named in B-311. Round 6 (product tier, docs against code and spec) found one: `cycle-guard.md` no longer named
+  the unguarded token callers and `graph.py claim`, while B-205 and two references send readers there; fixed.
 - **Open.** WP-8: `audit --observed` (exits 2 now, never a silent pass) and W-11 pulses (`--pulse-dir` is journaled,
   not checked). TP-6 (WP-6): `graph.py claim` refusing a tokens route (`test_w4_tokens_route_cannot_claim`). B-205: this
   skill's own token callers do not call the guard. B-206: the alarm's hand-back and retro lines. For fabric-workspace:

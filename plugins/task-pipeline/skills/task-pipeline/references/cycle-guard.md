@@ -30,8 +30,8 @@ the owner's board message id (`owner_word`), only for its own iteration.
 
 ## The commands
 
-Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 schema or usage,
-3 refused, 4 deviation. Flags are in the script's docstring.
+Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refused,
+4 deviation. Flags: the script's docstring.
 
 | Command | Does |
 |---|---|
@@ -66,20 +66,21 @@ A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outsid
 `--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per
 key; a hook that cannot run leaves the alarm undelivered, so every gate stays shut.
 A torn journal line stops the cycle (exit 2). Not in this build: `audit --observed`
-(exits 2) and the pulse rule W-11.
+(exits 2), W-11, `graph.py claim` refusing a tokens route, and this skill's own token
+callers (`consilium.py`'s judge, `meanings.py`, `research validate`), still paying
+unguarded (B-205).
 
 ## Where it sits in a cycle
 
-The envelope is frozen before intake; the planning step amends it into the full
-plan. The host's adapters call `authorize` before a step and `record` after, the
-watcher `release` on verified termination; a stage closes only through `gate`. The
-guard holds no estate knowledge.
+The envelope is frozen before intake and amended at planning. The host's adapters
+call `authorize` before a step and `record` after, the watcher `release` on verified
+termination; a stage closes only through `gate`.
 
 ## Rationalizations
 
 | The excuse | Why it fails |
 |---|---|
 | "The answer was cut; one continuation finishes it." | A second request of the role: W-3. The subscription finishes it. |
-| "The subscription is out; one judge on tokens is cheaper." | W-5: the judge falls back along its list or waits. |
+| "The subscription is out; a judge on tokens is cheaper." | W-5: it falls back along its list or waits. |
 | "The session ended on its own; free the slot." | Expiry is not termination: W-7 keeps the slot until `release` with evidence. |
-| "The budget was a guess; a little over is fine." | Amend the plan before the step; at run time it is a refusal. |
+| "The budget was a guess; a little over is fine." | Amend the plan first; at run time it is a refusal. |
