@@ -414,8 +414,8 @@ Readers take the first word and the last field, so both separators parse. The
 fourth kind, `memory`, comes from `scripts/stage_checkpoint.py`: a checkpoint, a
 refusal, or memory unavailable ([`continuity.md`](continuity.md) → *Part 3*).
 
-After acceptance the hook writes none of its kinds, and it writes only for the
-session the `owner:` line names ([`../templates/run.md`](../templates/run.md)).
+After acceptance the hook writes none of its kinds; once an `owner:` line names a
+session, only for it ([`../templates/run.md`](../templates/run.md)).
 
 The rail reads none of them; `checkup` reads `session-end`, so an abandoned run
 is no longer indistinguishable from one still in progress (*absent is a word,
@@ -423,7 +423,7 @@ never a zero*).
 
 ## The run ledger this reads from
 
-`.task-pipeline/run.md`, seeded at stage 0 from
+`.task-pipeline/run.md`, seeded at stage 0 by `ledger.py start` in the shapes of
 [`../templates/run.md`](../templates/run.md), one file per run.
 
 It already had a second owner before this file existed:

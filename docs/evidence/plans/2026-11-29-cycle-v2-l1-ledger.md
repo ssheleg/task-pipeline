@@ -81,8 +81,9 @@ run has no owner line (then as before, attributed). Every other case exits 0 sil
 stripped, with `verdict pass` and `accept` anywhere) on any line of the current run, or
 one of two added forms outside closed fences, emphasis ignored: a list row (or a column-0
 `stage:` row) with a `✓`/`✔` right after an id and a name ending in a word starting
-`accept`, or a ticked box whose id is followed by one word starting `accept`, then a
-colon, the end or a separator. The mark is the verdict and prose after it is evidence,
+`accept`, or a ticked box whose id is followed by at most one more word or a separator,
+then a word starting `accept`, then a colon, the end, punctuation or a separator
+(`- [x] 10 final acceptance` closes). The mark is the verdict and prose after it is evidence,
 never parsed (the fourth review showed a word list over prose both closing and opening
 runs it should not); only an explicit counter-verdict on the line wins: `✗`, a
 `verdict` other than pass, or fail, skip, rejected, declined, not accepted, not passed.

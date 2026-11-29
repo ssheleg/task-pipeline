@@ -13,7 +13,7 @@
   abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
   ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
   gates keep the canonical grammar (B-213). The closure test reads the v1.114.0 rule first and never narrows it (a
-  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: four blind
+  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: five blind
   review rounds showed every word list over prose both closing and opening runs it should not. Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
   (`git ls-remote --tags origin` showed v1.114.0 last; the train holds the four below).
 - **Checks run.** See the PR body for the exact commands and exits on the final commit.
