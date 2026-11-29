@@ -85,8 +85,8 @@ brief, opens no grill, and writes nothing on its own.
 It prints one section per source, each read from a file this pipeline already keeps: the
 exposure line and its check-list, the board's open rows by computed priority, the
 carry-over ledgers' unresolved count, the code graph's staleness where one exists — and
-**abandoned runs**: any run ledger (`.task-pipeline/run.md` and the archive
-`.task-pipeline/runs/*.md`) whose last `event:` line is `session-end` or `archived`
+**abandoned runs**: any run ledger (`.task-pipeline/runs/*.md`, or an unlinked
+`run.md`) whose last `event:` line is `session-end` or `archived`
 short of acceptance ([`progress.md`](progress.md) → *The run's own lifecycle*). Before that
 last one, a ledger that simply stopped was indistinguishable from a run still in
 progress, which is exactly the invisibility this mode exists to end.

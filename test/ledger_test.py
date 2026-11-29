@@ -13,6 +13,7 @@ Runs the real script and the real hook as processes against temp projects. Every
 goes at exit.
 """
 import atexit
+import datetime
 import json
 import os
 import pathlib
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -33,6 +35,13 @@ CASES = 0
 ME = "11111111-1111-4111-8111-111111111111"
 OTHER = "22222222-2222-4222-8222-222222222222"
 STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+TEMPLATE = ROOT / "plugins" / "task-pipeline" / "skills" / "task-pipeline" / "templates" / "run.md"
+GATE = ROOT / "plugins" / "task-pipeline" / "hooks" / "release-gate.sh"
+
+
+def today():
+    """The run id's date, as `ledger.py start` computes it (UTC)."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 
 
 def ok(cond, what):
@@ -344,6 +353,9 @@ def d3_start_seeds_an_owned_ledger():
     d = project()
     r = tool(d, "start", "--topic", "first-run", session=ME)
     ok(r.returncode == 0, f"start on an empty project: exit {r.returncode} {r.stderr!r}")
+    link = d / ".task-pipeline" / "run.md"
+    ok(link.is_symlink() and os.readlink(link) == "runs/%s-first-run.md" % today(),
+       f"run.md is not a pointer to the run's own file: {os.readlink(link) if link.is_symlink() else 'a file'}")
     text = ledger(d)
     # `stage_checkpoint.py` reads the start date between backticks (its STARTED pattern):
     # without them two runs of one topic on two days share one run key.
@@ -366,9 +378,11 @@ def d3_start_archives_a_closed_run():
     d = project(closed)
     r = tool(d, "start", "--topic", "second", session=OTHER)
     ok(r.returncode == 0, f"start over a closed run: exit {r.returncode} {r.stderr!r}")
-    archived = list((d / ".task-pipeline" / "runs").glob("*.md"))
-    ok(len(archived) == 1 and archived[0].name == "2026-11-29-x.md", f"archive: {archived}")
-    ok(archived[0].read_text(encoding="utf-8") == closed, "the archived run is not the old file verbatim")
+    runs = d / ".task-pipeline" / "runs"
+    names = sorted(p.name for p in runs.glob("*.md"))
+    ok(names == sorted(["2026-11-29-x.md", "%s-second.md" % today()]), f"runs: {names}")
+    ok((runs / "2026-11-29-x.md").read_text(encoding="utf-8") == closed,
+       "the archived run is not the old file verbatim")
     text = ledger(d)
     ok(text.count("\nRun: ") + text.startswith("Run: ") == 1, "the fresh ledger holds more than one run")
     ok(("owner: session %s" % OTHER) in text, "the fresh ledger is not owned by the new session")
@@ -386,11 +400,12 @@ def d3_start_files_the_run_state_with_its_ledger():
     ignore = (d / ".task-pipeline" / "runs" / ".gitignore").read_text()
     ok("*.memory.json" in ignore, "the archived state (workflow and lease ids) is not ignored by name")
     (d / ".task-pipeline" / "memory.json").write_text('{"workflowId": "w2"}', encoding="utf-8")
-    (d / ".task-pipeline" / "run.md").write_text(OWNED + "- stage: 10 acceptance \u2713\n", encoding="utf-8")
-    ok(tool(d, "start", "--topic", "third", session=ME).returncode == 0, "a second archive of the same name")
-    second = d / ".task-pipeline" / "runs" / "2026-11-29-x-2.memory.json"
+    with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as fh:
+        fh.write("- stage: 10 acceptance \u2713\n")
+    ok(tool(d, "start", "--topic", "third", session=ME).returncode == 0, "start after a linked run")
+    second = d / ".task-pipeline" / "runs" / ("%s-next.memory.json" % today())
     ok(second.exists() and "w2" in second.read_text() and "w1" in moved.read_text(),
-       "the second run's state overwrote the first or was not archived")
+       "the second run's state overwrote the first or was not filed beside its own ledger")
 
 
 def d3_start_refuses_an_open_run():
@@ -413,7 +428,7 @@ def d3_archive_never_overwrites():
     (d / ".task-pipeline" / "runs" / "2026-11-29-x.md").write_text("older\n", encoding="utf-8")
     ok(tool(d, "start", "--topic", "y", session=ME).returncode == 0, "start with a name taken")
     names = sorted(p.name for p in (d / ".task-pipeline" / "runs").glob("*.md"))
-    ok(names == ["2026-11-29-x-2.md", "2026-11-29-x.md"], f"names: {names}")
+    ok(names == sorted(["2026-11-29-x-2.md", "2026-11-29-x.md", "%s-y.md" % today()]), f"names: {names}")
     ok((d / ".task-pipeline" / "runs" / "2026-11-29-x.md").read_text() == "older\n", "an archive was overwritten")
 
 
@@ -471,6 +486,109 @@ def d3_this_repository_ignores_the_archive():
     ok(r.returncode == 0, "the run archive is not git-ignored in this repository")
 
 
+# --- TP-3: one ledger per run, run.md a pointer, spaced hyphens ---------------
+
+def tp3_two_runs_two_ledgers():
+    """The cycle v2 spec's row TP-3: two runs leave two files, each one run, and run.md
+    names the second. An event of the second run never lands in the first."""
+    d = project()
+    ok(tool(d, "start", "--topic", "alpha", session=ME).returncode == 0, "first start")
+    with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as fh:
+        fh.write(OPEN + "- stage: 10 acceptance \u2713\n")
+    r = tool(d, "start", "--topic", "beta", session=OTHER)
+    ok(r.returncode == 0, f"second start: {r.returncode} {r.stderr!r}")
+    runs = d / ".task-pipeline" / "runs"
+    first, second = runs / ("%s-alpha.md" % today()), runs / ("%s-beta.md" % today())
+    ok(sorted(p.name for p in runs.glob("*.md")) == sorted([first.name, second.name]),
+       f"runs: {sorted(p.name for p in runs.glob('*.md'))}")
+    for f in (first, second):
+        t = f.read_text(encoding="utf-8")
+        ok(t.count("\nRun: ") + t.startswith("Run: ") == 1, f"{f.name} holds more than one run")
+    ok(os.readlink(d / ".task-pipeline" / "run.md") == "runs/" + second.name, "run.md does not name the second run")
+    before_first = first.read_text(encoding="utf-8")
+    hook(d, dict(SUB, session_id=OTHER))
+    ok(first.read_text(encoding="utf-8") == before_first, "the second run's event reached the first run's file")
+    ok("session %s" % OTHER in second.read_text(encoding="utf-8"), "the second run took no event")
+    r = tool(d, "check")
+    ok(r.returncode == 0 and ("pointer: runs/" + second.name) in r.stdout and "runs: 1" in r.stdout,
+       f"check on the pointer: {r.returncode} {r.stdout!r}")
+
+
+def tp3_a_same_day_topic_gets_its_own_file():
+    d = project()
+    for _ in range(2):
+        ok(tool(d, "start", "--topic", "same", session=ME).returncode == 0, "start")
+        with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as fh:
+            fh.write("- stage: 10 acceptance \u2713\n")
+    names = sorted(p.name for p in (d / ".task-pipeline" / "runs").glob("*.md"))
+    ok(names == sorted(["%s-same.md" % today(), "%s-same-2.md" % today()]), f"names: {names}")
+
+
+def tp3_an_open_linked_run_is_refused_then_filed_in_place():
+    d = project()
+    ok(tool(d, "start", "--topic", "open", session=ME).returncode == 0, "start")
+    own = d / ".task-pipeline" / "runs" / ("%s-open.md" % today())
+    r = tool(d, "start", "--topic", "next", session=OTHER)
+    ok(r.returncode == 2 and "open" in r.stderr, f"start over an open linked run: {r.returncode} {r.stderr!r}")
+    ok(os.readlink(d / ".task-pipeline" / "run.md") == "runs/" + own.name, "the pointer moved off an open run")
+    r = tool(d, "start", "--topic", "next", "--archive-open", session=OTHER)
+    ok(r.returncode == 0, f"--archive-open on a linked run: {r.returncode} {r.stderr!r}")
+    ok(re.search(r"^event: archived - not closed - session %s - %s$" % (OTHER, STAMP),
+                 own.read_text(encoding="utf-8"), re.M), "the open run's own file does not say it was filed unclosed")
+
+
+def tp3_a_pointer_to_a_missing_run():
+    d = project()
+    (d / ".task-pipeline").mkdir()
+    os.symlink("runs/gone.md", d / ".task-pipeline" / "run.md")
+    r = tool(d, "check")
+    ok(r.returncode == 1 and "missing" in r.stdout, f"check on a dangling pointer: {r.returncode} {r.stdout!r}")
+    out = hook(d, SUB)
+    ok(out is None and not (d / ".task-pipeline" / "runs" / "gone.md").exists(), "the hook created the missing run")
+    r = tool(d, "start", "--topic", "fresh", session=ME)
+    ok(r.returncode == 0 and os.readlink(d / ".task-pipeline" / "run.md") == "runs/%s-fresh.md" % today(),
+       f"start over a dangling pointer: {r.returncode} {r.stderr!r}")
+
+
+def tp3_the_template_carries_no_em_dash():
+    text = TEMPLATE.read_text(encoding="utf-8")
+    ok("\u2014" not in text, "templates/run.md carries an em dash (cycle v2 spec, TP-3: spaced hyphens)")
+    block = text.split("## Lines", 1)[1].split("```", 2)[1]
+    for line in block.splitlines():
+        if re.match(r"^(stage|gate|iter|review|finding|round|finish):", line):
+            ok(" - " in line, f"a line shape without the spaced hyphen: {line!r}")
+
+
+def tp3_both_separators_parse():
+    """Every ledger written before v1.119.0 uses the em dash: the readers take both."""
+    sys.path.insert(0, str(SCRIPT.parent))
+    try:
+        import stage_checkpoint as sc
+    finally:
+        sys.path.pop(0)
+    for sep in (" - ", " \u2014 "):
+        line = sep.join(["stage: 9 Post-deploy", "gate auto", "verdict pass", "2026-11-29T10:00:00Z"])
+        m = sc.STAGE.match(line)
+        ok(m and m.groups() == ("9", "Post-deploy", "auto", "pass", "2026-11-29T10:00:00Z"),
+           f"stage_checkpoint.py does not read {line!r}")
+        ok(sc.MEMORY_EVENT.match("event: memory%swrote w1" % sep), f"memory event with {sep!r}")
+        ok(sc.REVIEW.match(sep.join(["review: 6", "surface landing", "rounds 1", "returned", "2026-11-29T10:00Z"])),
+           f"review line with {sep!r}")
+    for line in TEMPLATE.read_text(encoding="utf-8").split("## Log", 1)[1].splitlines():
+        if line.startswith("stage:"):
+            ok(sc.STAGE.match(line), f"the template's own example does not parse: {line!r}")
+    for verdict, want in (("pass", 0), ("fail", 2)):
+        for sep in (" - ", " \u2014 "):
+            d = project("Run: `x` \u00b7 2026-11-29\n" + sep.join(
+                ["stage: 6 tests", "gate manual", "verdict " + verdict, "2026-11-29T10:00:00Z"]) + "\n")
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                       "tool_input": {"command": "git tag v1.0.0"}}
+            r = subprocess.run(["bash", str(GATE)], input=json.dumps(payload), env=env_for(d),
+                               capture_output=True, text=True, timeout=60)
+            ok(r.returncode == want, f"release gate on verdict {verdict} with {sep!r}: exit {r.returncode}")
+
+
+
 def main():
     for case in (d1_owner_writes_with_its_session_id, d1_another_session_writes_nothing,
                  d1_an_unowned_ledger_is_written_as_before_attributed, d1_the_template_s_example_owns_nothing,
@@ -487,9 +605,48 @@ def main():
                  d3_start_refuses_an_open_run,
                  d3_archive_never_overwrites, d3_a_tracked_ledger_is_refused_with_the_note,
                  d3_check_counts_runs_in_one_file, d3_own_claims_for_a_successor,
-                 d3_this_repository_ignores_the_archive):
+                 d3_this_repository_ignores_the_archive,
+                 tp3_two_runs_two_ledgers, tp3_a_same_day_topic_gets_its_own_file,
+                 tp3_an_open_linked_run_is_refused_then_filed_in_place, tp3_a_pointer_to_a_missing_run,
+                 tp3_the_template_carries_no_em_dash, tp3_both_separators_parse):
         case()
     print(f"PASS: ledger.py and run-lifecycle.sh - {CASES} cases")
+
+
+class LedgerSuite(unittest.TestCase):
+    """The same cases under unittest, so `python3 -m unittest test/ledger_test.py` (the
+    cycle v2 spec's acceptance command) runs them. The spec's four named checks are their
+    own tests; the full suite is one more. A failed case exits the run, so `ok` raises
+    here instead."""
+
+    def setUp(self):
+        global ok
+
+        def raising(cond, what):
+            global CASES
+            CASES += 1
+            if not cond:
+                raise AssertionError(what)
+        self._ok, ok = ok, raising
+
+    def tearDown(self):
+        global ok
+        ok = self._ok
+
+    def test_foreign_session_writes_nothing(self):
+        d1_another_session_writes_nothing()
+
+    def test_a_bullet_line_closes(self):
+        d2_every_closed_spelling_closes()
+
+    def test_two_runs_two_ledgers(self):
+        tp3_two_runs_two_ledgers()
+
+    def test_no_em_dash_in_the_template(self):
+        tp3_the_template_carries_no_em_dash()
+
+    def test_every_case(self):
+        main()
 
 
 if __name__ == "__main__":

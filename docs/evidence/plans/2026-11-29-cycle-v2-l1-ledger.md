@@ -142,6 +142,43 @@ The release and build gates (`release-gate.sh:174`, `build-gate.sh:82`) and
 the list form fails closed there (a block, never a false pass); widening a gate's
 reading is a separate decision, filed as a board row rather than folded into this fix.
 
+## Alignment with the cycle v2 spec (follow-up r3, 2026-11-29)
+
+The spec was written after this branch: fabric-workspace `cycle-v2/spec-20261129`,
+`docs/plans/2026-11-29-cycle-v2/spec.md` section 6 rows TP-2 and TP-3, section 7 WP-2
+(decision D-17 puts analysis A items 1 to 4 in this package). Read against it, the
+branch met TP-2 and missed three things of TP-3 and WP-2:
+
+| Spec says | Branch had | Now |
+|---|---|---|
+| ledger per run in `.task-pipeline/runs/<run-id>.md`, `run.md` as a pointer | `run.md` was the ledger; a finished one was archived under `runs/` | `start` seeds `runs/<YYYY-MM-DD>-<topic>.md` and makes `run.md` a relative link to it |
+| `templates/run.md` with spaced hyphens; `grep -c` of the em dash prints 0 | 35 em dashes (the field separator) | 0; every line shape separates with ` - ` |
+| `python3 -m unittest test/ledger_test.py` prints OK | an import error: `test` resolved to the standard library's package | `test/__init__.py`; a `unittest` suite with the spec's four named checks and the whole suite |
+
+**Why a link is the pointer.** Every reader and writer of the ledger opens
+`.task-pipeline/run.md` by name: five hooks, `stage_checkpoint.py`, `graph.py`,
+`waves.py`, `lessons.py`. A pointer they would have to resolve is a change in each of
+them and a miss in any; a link is resolved by the file system, so all of them read and
+append the current run unchanged. `graph.py` already writes through links by
+`realpath`; nothing else replaces the file. A host where `os.symlink` fails gets
+`run.md` as the ledger itself, printed as `degraded:`, and the next `start` files it.
+
+**Why readers take both separators.** Every ledger written before this release uses
+` — `; a reader that took only ` - ` would stop reading every run in flight. So
+`stage_checkpoint.py` (stage, review, memory lines), `build-gate.sh` and
+`release-gate.sh` (the stage name; the observed exit) and the validator's FL-G4 read
+both, spaced, so a hyphen inside a name (`Post-deploy`) never splits it. The writers
+that still print ` — ` (`gate-observer.sh`, `stage_checkpoint.py`'s memory events,
+`lessons.py`, `waves.py finish`) stay readable; moving them is a backlog row, not this
+package.
+
+**Route-plan exceptions (spec D-41, E-1).** They are checked by `cycle_guard.py plan
+check`, which is package WP-13's file (PR #200); the spec keeps the two packages' files
+apart (section 7), so nothing of it is in this package. PR #200's `plan check` reads no
+`exceptions` key at its head `dbab07a`: that is the next step there, with the checks
+`fable_call.py exception_allows` makes (rule W-3, the role, a request count, the plan's
+own iteration, an `owner_word` board message id, never carried to another iteration).
+
 ## Review rounds (Claude subagents on the subscription, each blind to the others)
 
 | Round | Commit read | Blocking | What changed after it |

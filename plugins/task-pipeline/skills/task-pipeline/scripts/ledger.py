@@ -12,6 +12,13 @@ compaction. Three defects made it something else (cycle v2, lane L1, 2026-11-29;
      filed the run as abandoned;
   3. runs piled up in one file, and a host tracked that file in git.
 
+So each run has its own ledger, `.task-pipeline/runs/<run-id>.md`, and `run.md` is a
+pointer to the current one: a relative symbolic link, so every reader and writer that
+opens `run.md` (the hooks, `stage_checkpoint.py`, `graph.py`, `waves.py`) reads and appends
+the current run's file with no change of its own (cycle v2 spec, row TP-3). A host where a
+link cannot be made gets `run.md` as the ledger itself, the layout before v1.119.0, and
+the next `start` files it under `runs/`.
+
 This script is the one parser of ownership and closure. The hook calls `hook`; a run
 calls `start` at stage 0, `own` when a successor session takes the run over, and
 `check` whenever it wants to know what the file holds.
@@ -24,7 +31,8 @@ calls `start` at stage 0, `own` when a successor session takes the run over, and
 Every verb takes `--ledger PATH` (default: `$CLAUDE_PROJECT_DIR/.task-pipeline/run.md`,
 else `./.task-pipeline/run.md`). The session id defaults to `CLAUDE_CODE_SESSION_ID`.
 
-Exit codes: 0 done; 1 `check` found several runs in one file or a tracked ledger; 2 a
+Exit codes: 0 done; 1 `check` found several runs in one file, a tracked ledger or a
+pointer to a missing run; 2 a
 refusal the caller can fix (an open run in the way, no session id, no ledger); 3 the
 ledger is tracked by git (`start`). `hook` always exits 0: a hook must never cost a
 session.
@@ -231,6 +239,53 @@ def archive_name(lines, path):
     return "%s-%s" % (started, slug[:80])
 
 
+def free_stem(runs, base):
+    """One free name for a ledger AND its state, chosen before anything moves, so a failure
+    can never leave a run half archived (the second blind review)."""
+    n = 1
+    while True:
+        stem = os.path.join(runs, base if n == 1 else "%s-%d" % (base, n))
+        if not os.path.lexists(stem + ".md") and not os.path.lexists(stem + "." + STATE_NAME):
+            return stem
+        n += 1
+
+
+def pointer(path):
+    """The run file `run.md` points at, as a path relative to its folder, or None when
+    `run.md` is not a link (absent, or the ledger itself)."""
+    if not os.path.islink(path):
+        return None
+    return os.readlink(path)
+
+
+def ensure_state_ignored(runs):
+    """The archived workflow state carries a workflow and lease id; it is ignored by name
+    here, since `stage_checkpoint.py`'s own entry names only `memory.json`."""
+    ignore = os.path.join(runs, ".gitignore")
+    entry = "*.%s" % STATE_NAME
+    have = open(ignore, encoding="utf-8").read() if os.path.exists(ignore) else ""
+    if entry not in have.splitlines():
+        with open(ignore, "a", encoding="utf-8") as fh:
+            fh.write(("" if not have or have.endswith("\n") else "\n") + entry + "\n")
+
+
+def file_state(path, stem):
+    """The run's workflow state (`stage_checkpoint.py`, `memory.json` beside the ledger) is
+    bound to the run it was written for and refuses a new one ("selected profile or run
+    changed"). It goes with its ledger, so the next run starts its own."""
+    state = os.path.join(os.path.dirname(path), STATE_NAME)
+    if os.path.isfile(state) and not os.path.islink(state) and tracked(state):
+        print("kept: %s is tracked by git; untrack it with the ledger" % os.path.relpath(state))
+    elif os.path.isfile(state) and not os.path.islink(state) and os.path.lexists(stem + "." + STATE_NAME):
+        # Never overwrite: the next run's checkpoint then refuses the old state by name,
+        # which is a stop that says why, not a lost record.
+        print("kept: %s, since %s exists" % (os.path.relpath(state), os.path.relpath(stem + "." + STATE_NAME)))
+    elif os.path.isfile(state) and not os.path.islink(state):
+        moved = stem + "." + STATE_NAME
+        os.rename(state, moved)
+        print("archived: %s (the run's workflow state)" % os.path.relpath(moved))
+
+
 def cmd_start(args):
     path = args.ledger
     sid = session_arg(args)
@@ -240,70 +295,86 @@ def cmd_start(args):
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", topic):
         print("ledger.py: --topic is a slug (letters, digits, . _ -)", file=sys.stderr)
         return 2
-    if os.path.exists(path):
+    folder = os.path.dirname(path)
+    runs = os.path.join(folder, "runs")
+    if os.path.lexists(path):
         if tracked(path) and not args.allow_tracked:
             print(MIGRATION_NOTE, file=sys.stderr)
             return 3
-        lines = read_lines(path)
-        closed = is_closed(lines)
-        if not closed and not args.archive_open:
-            print("ledger.py: the run in %s is open (no acceptance recorded). Resume it "
-                  "(`ledger.py own`), or file it as unclosed with --archive-open. A run in "
-                  "progress in another session belongs in that session's own worktree."
-                  % path, file=sys.stderr)
-            return 2
-        runs = os.path.join(os.path.dirname(path), "runs")
-        os.makedirs(runs, exist_ok=True)
-        base = archive_name(lines, path)
-        # One free name for the ledger AND its state, chosen before anything moves, so a
-        # failure can never leave a run half archived (the second blind review).
-        n = 1
-        while True:
-            stem = os.path.join(runs, base if n == 1 else "%s-%d" % (base, n))
-            if not os.path.exists(stem + ".md") and not os.path.exists(stem + "." + STATE_NAME):
-                break
-            n += 1
-        target = stem + ".md"
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-        if not closed:
-            if text and not text.endswith("\n"):
-                text += "\n"
-            text += "event: archived - not closed - session %s - %s\n" % (sid, now())
-        # The archived workflow state carries a workflow and lease id; it is ignored by
-        # name here, since `stage_checkpoint.py`'s own entry names only `memory.json`.
-        ignore = os.path.join(runs, ".gitignore")
-        entry = "*.%s" % STATE_NAME
-        have = open(ignore, encoding="utf-8").read() if os.path.exists(ignore) else ""
-        if entry not in have.splitlines():
-            with open(ignore, "a", encoding="utf-8") as fh:
-                fh.write(("" if not have or have.endswith("\n") else "\n") + entry + "\n")
-        with open(target, "x", encoding="utf-8") as fh:
-            fh.write(text)
-        # The run's workflow state (`stage_checkpoint.py`, `memory.json` beside the ledger)
-        # is bound to the run it was written for and refuses a new one ("selected profile
-        # or run changed"). It goes with its ledger, so the next run starts its own; it
-        # moves before the ledger is removed.
-        state = os.path.join(os.path.dirname(path), STATE_NAME)
-        if os.path.isfile(state) and not os.path.islink(state) and tracked(state):
-            print("kept: %s is tracked by git; untrack it with the ledger" % os.path.relpath(state))
-        elif os.path.isfile(state) and not os.path.islink(state):
-            moved = stem + "." + STATE_NAME
-            os.rename(state, moved)
-            print("archived: %s (the run's workflow state)" % os.path.relpath(moved))
-        os.remove(path)
-        print("archived: %s (%s)" % (os.path.relpath(target), "closed" if closed else "not closed"))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+        link = pointer(path)
+        if link is not None and not os.path.exists(path):
+            # A pointer to a run that is gone: nothing to file, only the link to replace.
+            print("replaced: %s pointed at %s, which does not exist" % (os.path.relpath(path), link))
+            os.remove(path)
+        else:
+            lines = read_lines(path)
+            closed = is_closed(lines)
+            if not closed and not args.archive_open:
+                print("ledger.py: the run in %s is open (no acceptance recorded). Resume it "
+                      "(`ledger.py own`), or file it as unclosed with --archive-open. A run in "
+                      "progress in another session belongs in that session's own worktree."
+                      % path, file=sys.stderr)
+                return 2
+            os.makedirs(runs, exist_ok=True)
+            ensure_state_ignored(runs)
+            if link is not None:
+                # The run already lives in runs/: it is filed where it is, and only the
+                # pointer moves on.
+                target = os.path.realpath(path)
+                stem = os.path.splitext(target)[0]
+                if not closed:
+                    with open(target, encoding="utf-8") as fh:
+                        text = fh.read()
+                    with open(target, "a", encoding="utf-8") as fh:
+                        fh.write(("" if not text or text.endswith("\n") else "\n") +
+                                 "event: archived - not closed - session %s - %s\n" % (sid, now()))
+                file_state(path, stem)
+                os.remove(path)
+                print("filed: %s (%s)" % (os.path.relpath(target), "closed" if closed else "not closed"))
+            else:
+                # The layout before v1.119.0: `run.md` is the ledger itself. It is moved
+                # under runs/ verbatim, never overwriting a ledger already there.
+                stem = free_stem(runs, archive_name(lines, path))
+                target = stem + ".md"
+                with open(path, encoding="utf-8") as fh:
+                    text = fh.read()
+                if not closed:
+                    if text and not text.endswith("\n"):
+                        text += "\n"
+                    text += "event: archived - not closed - session %s - %s\n" % (sid, now())
+                with open(target, "x", encoding="utf-8") as fh:
+                    fh.write(text)
+                file_state(path, stem)
+                os.remove(path)
+                print("archived: %s (%s)" % (os.path.relpath(target), "closed" if closed else "not closed"))
+    os.makedirs(runs, exist_ok=True)
+    ensure_state_ignored(runs)
     today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    # The run id: `<YYYY-MM-DD>-<topic>`, then `-2`, `-3` ... when a ledger or its state
+    # already has the name.
+    rid = os.path.basename(free_stem(runs, "%s-%s" % (today, topic[:80])))
     seed = ("# Run ledger: %s\n\n"
             "> One file per run (task-pipeline `templates/run.md`): seeded by `ledger.py start`,\n"
             "> appended by every stage, never rewritten. Line shapes: the template's *Lines*.\n\n"
             "Run: `%s` · started `%s` · module map: none\n"
             "owner: session %s - %s\n\n"
             "## Log\n\n") % (topic, topic, today, sid, now())
-    with open(path, "x", encoding="utf-8") as fh:
+    target = os.path.join(runs, rid + ".md")
+    with open(target, "x", encoding="utf-8") as fh:
         fh.write(seed)
-    print("seeded: %s (owner %s)" % (os.path.relpath(path), sid))
+    try:
+        os.symlink(os.path.join("runs", rid + ".md"), path)
+    except (OSError, NotImplementedError) as exc:
+        # Degraded, and said so: the ledger is `run.md` itself, as before v1.119.0, and the
+        # next `start` files it under runs/. Every reader works either way.
+        os.remove(target)
+        with open(path, "x", encoding="utf-8") as fh:
+            fh.write(seed)
+        print("degraded: no link could be made here (%s); %s holds the run itself"
+              % (type(exc).__name__, os.path.relpath(path)))
+        print("seeded: %s (owner %s)" % (os.path.relpath(path), sid))
+        return 0
+    print("seeded: %s -> runs/%s.md (run %s, owner %s)" % (os.path.relpath(path), rid, rid, sid))
     return 0
 
 
@@ -326,14 +397,20 @@ def cmd_own(args):
 
 def cmd_check(args):
     path = args.ledger
-    if not os.path.exists(path):
+    if not os.path.lexists(path):
         print("ledger: none at %s" % path)
         return 0
+    link = pointer(path)
+    if link is not None and not os.path.exists(path):
+        print("ledger: %s" % path)
+        print("pointer: %s (missing: the run it names is gone; `ledger.py start` replaces it)" % link)
+        return 1
     lines = read_lines(path)
     runs = run_count(lines) or 1
     who = owner(lines)
     is_tracked = tracked(path)
     print("ledger: %s" % path)
+    print("pointer: %s" % (link or "none (run.md is the run itself; the next `start` files it under runs/)"))
     print("runs: %d" % runs)
     print("owner: %s" % (who or "none (no session owns it; claim it with `ledger.py own`)"))
     print("state: %s" % ("closed" if is_closed(lines) else "open"))

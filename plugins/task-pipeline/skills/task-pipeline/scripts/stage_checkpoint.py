@@ -72,17 +72,21 @@ from datetime import datetime, timezone
 DEFAULT_LEDGER = ".task-pipeline/run.md"
 STATE_NAME = "memory.json"
 OWNER = "agent:task-pipeline"
-STAGE = re.compile(r"^stage:\s*(\d+)\s+(.+?)\s+—\s+gate\s+(\S+)\s+—\s+verdict\s+(\S+)\s+—\s+(\S+)\s*$")
+# Fields are separated by ` - ` (templates/run.md since v1.119.0) or by a spaced em dash
+# (every ledger written before it); both are read, spaced, so a hyphen inside a name never
+# splits it.
+SEP = r"\s+[\u2014-]\s+"
+STAGE = re.compile(r"^stage:\s*(\d+)\s+(.+?)" + SEP + r"gate\s+(\S+)" + SEP + r"verdict\s+(\S+)" + SEP + r"(\S+)\s*$")
 TOPIC = re.compile(r"^Run:\s*`([^`]+)`")
 # The contact sheet's human rounds (`references/browser.md` → *The visual half*): one line per
 # return or approval. Carried into the checkpoint of the stage it names, so the number of
 # passes a surface took is measured at the boundary rather than remembered at the end.
-REVIEW = re.compile(r"^review:\s*(\d+)\s+—\s+surface\s+(.+?)\s+—\s+rounds\s+(\d+)\s+—\s+(\S+)\s+—\s+\S+\s*$")
+REVIEW = re.compile(r"^review:\s*(\d+)" + SEP + r"surface\s+(.+?)" + SEP + r"rounds\s+(\d+)" + SEP + r"(\S+)" + SEP + r"\S+\s*$")
 STATUS = {"pass": "done", "skip": "done", "fail": "blocked"}
 # What `handoff` counts for its idempotency key: the memory events this script appended
 # (checkpoint, refused, handoff offered) — never `unavailable`, which records no state change.
-MEMORY_EVENT = re.compile(r"^event:\s*memory\s+—\s")
-MEMORY_UNAVAILABLE = re.compile(r"^event:\s*memory\s+—\s+unavailable\b")
+MEMORY_EVENT = re.compile(r"^event:\s*memory" + SEP)
+MEMORY_UNAVAILABLE = re.compile(r"^event:\s*memory" + SEP + r"unavailable\b")
 
 
 def _profile(root: pathlib.Path) -> tuple[list[dict], dict]:

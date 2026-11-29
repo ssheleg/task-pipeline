@@ -34,8 +34,19 @@ plan, with the shapes each defect can take and which are covered, are
   changed is that only the file's last run is read. Seven blind review rounds (the last two found nothing blocking) (Claude
   subagents on the subscription) found false closes, lost spellings and a template line
   read as a row; each is a case now.
-- **One ledger per run.** **`scripts/ledger.py`** (new, stdlib only) is the one parser
-  the hook calls, and the tool a run uses: `start --topic` files a finished ledger under
+- **One ledger per run, and `run.md` points at it** (cycle v2 spec, fabric-workspace
+  `cycle-v2/spec-20261129`, `docs/plans/2026-11-29-cycle-v2/spec.md` section 6 row TP-3).
+  `start --topic` seeds the run's own file, `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md`
+  (`-2`, `-3` on a same-day repeat), and makes `.task-pipeline/run.md` a relative link to
+  it. A link is the pointer every existing reader already follows: the hooks,
+  `stage_checkpoint.py`, `graph.py` and `waves.py` open `run.md` and read or append the
+  current run with no change of their own, and `graph.py` already writes through links
+  by `realpath`. The next `start` leaves the finished run where it is and only moves the
+  pointer; `check` prints it and fails on a pointer to a missing run. A host where no link
+  can be made gets `run.md` as the ledger itself, said so on the output, and the next
+  `start` files it. **`scripts/ledger.py`** (new, stdlib only) is the one parser
+  the hook calls, and the tool a run uses: `start --topic` files a ledger that is still
+  `run.md` itself (the layout before this release) under
   `.task-pipeline/runs/<started>-<topic>.md` with its workflow state (`memory.json`,
   which `stage_checkpoint.py` binds to one run and refuses the next with) and seeds the
   new run with its owner (`started` between backticks, the date `stage_checkpoint.py`
@@ -53,16 +64,32 @@ plan, with the shapes each defect can take and which are covered, are
   (a resuming session claims the run), `references/stage-00-intake.md` (stage 0 seeds with `ledger.py start`), the
   command's resume line. The prompt-lint word ratchet holds: the doctrine says it once, in `templates/run.md`'s
   *Lines*, and the other files point there.
-- **Tests.** `test/ledger_test.py` (new, in `npm test`): 403 cases over the owner rules,
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 447 cases over the owner rules,
   sixty-three spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
   on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
   fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
   `562` (another session's events written into the run) and `563` (a run closed in the
   list form read as open) new.
+- **Spaced hyphens in the ledger grammar** (analysis A, defect 4; spec row TP-3, decision
+  D-17 puts it in this package). `templates/run.md` carries no em dash: every line shape
+  separates its fields with ` - `, and `amb` prints `no register`. Every ledger written
+  before this release uses ` — `, so the readers take both, spaced, so a hyphen inside a
+  name (`Post-deploy`) never splits it: `stage_checkpoint.py`'s stage, review and memory
+  lines, the build and release gates' stage-name reading and the release gate's
+  observed exit, and the validator's FL-G4 reading of the `finding:` shape. Writers that
+  still print the em dash (`gate-observer.sh`, `stage_checkpoint.py`'s memory events,
+  `lessons.py`, `waves.py finish`) stay readable; moving them is a backlog row.
+- **The acceptance command runs.** `python3 -m unittest test/ledger_test.py` (the spec's
+  WP-2 check) resolved `test` to the standard library's own package; `test/__init__.py`
+  makes it this folder, and the file carries a `unittest` suite beside its script entry:
+  the spec's four named checks (another session writes nothing, a bullet line closes,
+  two runs leave two ledgers, the template has no em dash) and the whole suite.
 - **Not in this change, filed.** The release and build gates and `memory-nudge.sh` still
-  read only the canonical `stage:` grammar, so the list form fails closed there (a block,
-  never a false pass); widening a gate's reading is its own decision. The ledger grammar's
-  em dashes (analysis A, defect 4) are another lane's.
+  read only the canonical `stage:` closure grammar, so the list form fails closed there
+  (a block, never a false pass); widening a gate's reading is its own decision. The route
+  plan's `exceptions` (spec D-41, E-1) are checked by `cycle_guard.py plan check`, which
+  belongs to package WP-13 (PR #200), not to this one: the spec keeps the two packages'
+  files apart.
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 

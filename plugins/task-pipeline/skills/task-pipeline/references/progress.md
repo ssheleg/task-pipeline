@@ -231,7 +231,7 @@ becomes a ritual sentence within three runs. Four sources, each read by a comman
 
 | Source | What it means | Read by |
 |---|---|---|
-| open `OQ-####` rows ([`documentation.md`](documentation.md)) | a question raised and never answered | `grep -cE '^\| OQ-[0-9]+' docs/OPEN_QUESTIONS.md` — **no file prints `— no register`, never `0`** |
+| open `OQ-####` rows ([`documentation.md`](documentation.md)) | a question raised and never answered | `grep -cE '^\| OQ-[0-9]+' docs/OPEN_QUESTIONS.md` — **no file prints `no register`, never `0`** |
 | carry-over rows whose home is unsettled | deferred into nothing ([`../templates/carryover.md`](../templates/carryover.md): `open`, `unresolved`, or a bare `backlog`) | `grep -cEi '\\|[[:space:]]*(open\\|unresolved\\|backlog)[[:space:]]*\\|' <ledger>` |
 | REQ rows whose check is `review` rather than a command | shipped on judgement, unverifiable by a machine | the brief's REQ table, *Verified by* column. The count `spec.md` prints is **checks**, not REQ rows — different units, and quoting one for the other is a borrowed number that does not fit |
 | source-ledger rows with **no source** | the run built on the absence of a document | the brief's ledger, rows whose *Source* cell is empty or parenthesised. `knowledge-sources.md` writes them `(none for X)` while `templates/brief.md` writes `none found`, so **a grep for either string alone returns a false zero** |
@@ -253,7 +253,7 @@ zero — a number that had no choice is not evidence.
 **Why these four and not a fifth.** Every one is already written down by an earlier stage,
 so the hand-back reports rather than re-derives, and a run cannot quietly decide that
 nothing was unclear. Where a project keeps no open-questions register, that row prints
-`— no register` rather than `0`: an absent register and an empty one are different facts,
+`no register` rather than `0`: an absent register and an empty one are different facts,
 and the second is the one worth acting on.
 
 ## "Done" is a claim, and it names what makes it true

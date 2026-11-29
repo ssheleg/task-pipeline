@@ -102,8 +102,9 @@ returns, an `iter:` line when an iteration closes, and a
 context, and [`progress.md`](progress.md) derives the stage rail and the iteration
 counter from the other two. A run that skips the `touch:` lines leaves the guard blind.
 
-One per run, seeded by `scripts/ledger.py start`; a host that committed it untracks
-it once (`git rm --cached`), as `ledger.py check` prints.
+One per run, `.task-pipeline/runs/<run-id>.md`, which `scripts/ledger.py start` seeds
+and links `run.md` to; a host that committed it untracks it once (`git rm --cached`),
+as `ledger.py check` prints.
 
 Stage 5 also creates a **git-ignored** scratch workspace per plan at
 `.task-pipeline/build/<plan-basename>/` — ledger, task briefs, implementer reports,
