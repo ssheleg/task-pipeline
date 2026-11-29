@@ -582,6 +582,37 @@ class W9(Base):
         self.assertEqual(c.status()["alarms_undelivered"], ["W-1:X"])
 
 
+    def test_w9_guard_record_carries_what_alarm_py_redelivers(self):
+        c = Cycle(self, "gates")
+        env = {"CYCLE_GUARD_ESCALATE": f"{sys.executable} {os.path.join(c.tmp, 'missing.py')}"}
+        self.refused(c.auth("X", "a", "subscription", "claude-code", "opus", "studio-sshlg", env=env), "W-1")
+        with open(os.path.join(c.dir, "alarms.jsonl"), encoding="utf-8") as fh:
+            rec = json.loads(fh.readline())
+        for k in ("key", "rule", "step", "reason", "dir", "iteration", "deadline", "at"):
+            self.assertTrue(rec.get(k), k)
+        self.assertEqual((rec["event"], rec["delivered"]), ("raise", False))
+
+    def test_w9_slow_hook_does_not_hold_the_journal(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        slow = dict(c.env, CYCLE_STUB_SLEEP="6")
+        p = subprocess.Popen([sys.executable, GUARD, "authorize", "--dir", c.dir, "--step", "X", "--actor", "a",
+                              "--route", "subscription", "--provider", "claude-code", "--model", "opus",
+                              "--machine", "studio-sshlg"], cwd=c.tmp, env=slow, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+        import time
+        deadline = time.time() + 5
+        while not any(e["event"] == "alarm" for e in c.journal()) and time.time() < deadline:
+            time.sleep(0.1)
+        t0 = time.time()
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        self.assertLess(time.time() - t0, 4, "record waited on the hook")
+        self.assertEqual(p.wait(timeout=30), 3)
+        p.stdout.close()
+        p.stderr.close()
+        self.assertEqual(len(c.journal("call")), 1)
+
+
 # ---- W-10 tags and links ------------------------------------------------------------------------------------------
 
 class W10(Base):

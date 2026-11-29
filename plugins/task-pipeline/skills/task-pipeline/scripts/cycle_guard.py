@@ -74,7 +74,7 @@ OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill
                    "control-handback", "seal-boundary", "seal", "seal-final", "judge")
 IMPORT_EVENTS = OBSERVED_EVENTS + ("call",)
 EXPIRY_GRACE_MIN = 15
-HOOK_TIMEOUT = 60
+HOOK_TIMEOUT = 25  # with the guard's own work, inside guard_client's 60 s
 GATE_TIMEOUT = 900
 REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max_tokens
 
@@ -656,36 +656,64 @@ def escalate_cmd(cy):
     return None
 
 
+PENDING_ALARMS = []  # raised under the journal lock, delivered by flush_alarms() after every lock is released
+
+
 def raise_alarm(cy, rule, step, reason, actor):
-    """One alarm per key W-<n>:<step> (W-9). A delivered key is never raised again; an undelivered one is retried
-    through the hook. A hook that cannot run leaves an undelivered record, so `gate` stays shut."""
+    """One alarm per key W-<n>:<step> (W-9), journaled once. Called under the journal lock, it only journals and
+    queues: the hook runs in flush_alarms() once the lock is released, so a slow board never holds an adapter's
+    `authorize` or `record` past its timeout. A delivered key is never raised again."""
     key = f"{rule}:{step}"
     prior = cy.alarms().get(key)
     if prior and prior.get("delivered"):
         return key
-    cmd = escalate_cmd(cy)
-    ran = False
-    if cmd:
+    if not any(e.get("event") == "alarm" and e.get("key") == key for e in cy.events()):
+        cy.append({"event": "alarm", "step": step, "actor": actor, "rule": rule, "key": key, "hook": "queued"})
+    if not any(k == key and c.dir == cy.dir for c, k, *_ in PENDING_ALARMS):
+        PENDING_ALARMS.append((cy, key, rule, step, reason, actor))
+    return key
+
+
+@contextlib.contextmanager
+def alarms_lock(cy):
+    """alarm.py's own lock on alarms.jsonl, so the guard's append never interleaves with the hook's."""
+    if fcntl is None:
+        yield
+        return
+    with open(cy.alarms_path + ".lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def flush_alarms():
+    """For each queued key: first an undelivered record in alarm.py's raise shape (deadline, dir, iteration
+    included, so `alarm.py retry` can redeliver it), so a guard killed during the hook still leaves the gate shut;
+    then the hook, which redelivers that record under the same key."""
+    while PENDING_ALARMS:
+        cy, key, rule, step, reason, actor = PENDING_ALARMS.pop(0)
+        cmd = escalate_cmd(cy)
+        t = now_dt()
+        with alarms_lock(cy):
+            if key not in cy.alarms():
+                with open(cy.alarms_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({
+                        "schema": "cycle-alarm/1", "at": iso(t), "key": key, "event": "raise", "attempt": 1,
+                        "iteration": cy.iteration, "rule": rule, "step": step, "reason": reason[:1000],
+                        "actor": actor, "dir": cy.dir, "deadline": iso(t + datetime.timedelta(minutes=15)),
+                        "delivered": False, "by": "cycle_guard",
+                        "error": None if cmd else "no escalate hook"}, ensure_ascii=False) + "\n")
+        if not cmd:
+            print(f"CEO: cycle {cy.iteration}: {key} {reason}", file=sys.stderr)
+            continue
         try:
             subprocess.run(cmd + ["--dir", cy.dir, "--rule", rule, "--step", step, "--reason", reason[:500],
                                   "--actor", actor or "cycle-guard"],
                            capture_output=True, text=True, timeout=HOOK_TIMEOUT)
-            ran = True
         except (OSError, subprocess.SubprocessError):
-            ran = False
-    if not cmd:
-        print(f"CEO: cycle {cy.iteration}: {key} {reason}", file=sys.stderr)
-    if key not in cy.alarms():
-        with open(cy.alarms_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"schema": "cycle-alarm/1", "key": key, "rule": rule, "step": step,
-                                 "reason": reason[:500], "actor": actor, "iteration": cy.iteration,
-                                 "at": iso(now_dt()), "delivered": False,
-                                 "error": "hook ran and wrote nothing" if ran else "no escalate hook could run",
-                                 "by": "cycle_guard"}, ensure_ascii=False) + "\n")
-    if not prior:
-        cy.append({"event": "alarm", "step": step, "actor": actor, "rule": rule, "key": key,
-                   "delivered": bool(cy.alarms().get(key, {}).get("delivered"))})
-    return key
+            pass  # the undelivered record stands; `alarm.py retry` or the next raise redelivers it
 
 
 def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
@@ -1556,8 +1584,11 @@ def main(argv=None):
         if not a.cmd or (a.cmd == "plan" and not a.plan_cmd):
             raise Usage("a command is required: plan check|freeze|amend, authorize, record, release, gate, audit, "
                         "status")
-        return {"plan": cmd_plan, "authorize": cmd_authorize, "record": cmd_record, "release": cmd_release,
-                "gate": cmd_gate, "audit": cmd_audit, "status": cmd_status}[a.cmd](a)
+        try:
+            return {"plan": cmd_plan, "authorize": cmd_authorize, "record": cmd_record, "release": cmd_release,
+                    "gate": cmd_gate, "audit": cmd_audit, "status": cmd_status}[a.cmd](a)
+        finally:
+            flush_alarms()  # every lock is released by now
     except Usage as e:
         print(f"usage: {e}", file=sys.stderr)
         return 2

@@ -10,7 +10,7 @@
   and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
   `audit`, `status --json`; exit 0, 2, 3 (`refused: W-<n> <reason>`), 4. `templates/route-plan.schema.json` (new, listed
   in `templates/README.md`), `references/cycle-guard.md` rewritten, `assets/cycle-route.example.json` removed (the old
-  shape). `test/cycle_guard_test.py` rewritten (86 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
+  shape). `test/cycle_guard_test.py` rewritten (88 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
   acceptance fixture, frozen; `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/`, `alarm_stub.py`);
   `test/__init__.py` makes `python3 -m unittest test/cycle_guard_test.py` work.
 - **Decisions.** (1) Watcher steps (`watch.peer.<role>`) and session-ladder events need no plan step: `record --event`
@@ -24,7 +24,7 @@
   (W-7) is cumulative USD (the reserve kept aside) and session minutes; slots, judge calls and token requests refuse
   only the steps that need them. (7) Version v1.120.0: PR #199 (lane L1, WP-2, first in the spec's order) claims
   v1.119.0.
-- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (86 tests); the WP-13 command
+- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (88 tests); the WP-13 command
   on `test/fixtures/cycle_guard/min` prints `refused: W-1 step X is not in the frozen plan`, exit 3, nothing written;
   `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); `npm test` exit 0. A blind
   unit-tier round (a fresh Claude subagent) found two blocking items: `record --outcome queued` (sent by
@@ -33,7 +33,11 @@
   not-final branch. Round 2 (another fresh subagent, end-to-end sequences through the CLI) found one blocking
   item: `gate` held the journal lock while a mechanical command ran, so D1's own gate (`plan freeze --check-only`)
   waited on itself; fixed (commands run outside the lock, the plan re-checked before the `gate` event) with a test.
-  Its non-blocking items are B-311.
+  Its non-blocking items are B-311. Round 3 (seam tier, against fabric-workspace `alarm.py` and `guard_client.py`)
+  found two: the guard's own undelivered alarm record lacked the `deadline` alarm.py redelivers with, and the hook ran
+  under the journal lock, so a slow board pushed a concurrent `record` past guard_client's 60 s and lost the call.
+  Fixed: the record is written first in alarm.py's raise shape under alarm.py's lock, the hook runs after every lock
+  is released (25 s cap); two tests.
 - **Open.** WP-8: `audit --observed` (exits 2 now, never a silent pass) and W-11 pulses (`--pulse-dir` is journaled,
   not checked). TP-6 (WP-6): `graph.py claim` refusing a tokens route (`test_w4_tokens_route_cannot_claim`). B-205: this
   skill's own token callers do not call the guard. B-206: the alarm's hand-back and retro lines. For fabric-workspace:
