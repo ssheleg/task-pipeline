@@ -1384,5 +1384,153 @@ class Cli(Base):
         self.assertEqual(c.build(1, "b1")[0], 2)
 
 
+# ---- S-1 heavy token and S-2 unchanged retry (strategy-5h section 3.2) --------------------------------------------
+
+def at(minutes):
+    """$CYCLE_GUARD_NOW, minutes after a fixed start."""
+    import datetime
+    t = datetime.datetime(2026, 11, 30, 9, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
+    return {"CYCLE_GUARD_NOW": t.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def heavy(*ids, tokens=None):
+    def m(p):
+        for s in p["steps"]:
+            if s["id"] in ids:
+                s["class"] = "heavy"
+        if tokens is not None:
+            p["heavy_tokens"] = tokens
+    return m
+
+
+class S1(Base):
+    def test_s1_heavy_step_without_token_refused(self):
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
+        res = c.build(1, "b1")
+        self.refused(res, "S-1")
+        self.assertIn("heavy token", res[1])
+        self.assertEqual(c.journal("authorize"), [])
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+        self.assertEqual(c.journal("authorize")[-1]["heavy_token"], "studio-1")
+
+    def test_s1_token_has_one_holder_until_the_call_is_recorded(self):
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1", "C2.B2.WP-2"))
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+        res = c.build(2, "b2", "--heavy-token", "studio-1")
+        self.refused(res, "S-1")
+        self.assertIn("held by C2.B2.WP-1", res[1])
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        self.ok(c.build(2, "b2", "--heavy-token", "studio-1"))
+
+    def test_s1_token_outside_the_plan_list_refused(self):
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1", tokens=["studio-1"]))
+        self.refused(c.build(1, "b1", "--heavy-token", "cloud-1"), "S-1")
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+
+    def test_s1_light_step_takes_no_token(self):
+        c = Cycle(self, "slots")
+        self.assertEqual(c.build(1, "b1", "--heavy-token", "studio-1")[0], 2)
+        self.ok(c.build(1, "b1"))
+
+    def test_s1_plan_check_refuses_an_unknown_class(self):
+        def m(p):
+            p["steps"][0]["class"] = "medium"
+            p["gates"]["B4"][0]["class"] = "heavy"
+            p["heavy_tokens"] = []
+        c = Cycle(self, "slots", mutate=m, freeze=False)
+        code, out, _ = c.g("plan", "check")
+        self.assertEqual(code, 3, out)
+        self.assertEqual(sum(1 for ln in out.splitlines() if ln.startswith("refused: S-1 ")), 3, out)
+
+    def test_s1_heavy_mechanical_gate_needs_the_token(self):
+        def m(p):
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0], **{"class": "heavy"})]  # a stage with no step: gates only
+        c = Cycle(self, "slots", mutate=m)
+        self.refused(c.g("gate", "--stage", "R1"), "S-1")
+        self.assertEqual(c.journal("gate"), [])
+        self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
+        self.assertEqual(c.journal("gate")[-1]["heavy_token"], "studio-1")
+
+
+def retries(attempts=None):
+    def m(p):
+        p["retries"] = {"backoff_minutes": [2, 8, 30]}
+        if attempts:
+            for s in p["steps"]:
+                s["budget"]["attempts"] = attempts
+    return m
+
+
+class S2(Base):
+    def failed_first(self, c, *extra):
+        self.ok(c.build(1, "b1", *extra, env=at(0)))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 0, env=at(1)))
+
+    def test_s2_unchanged_retry_refused(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c, "--head", "aaa")
+        res = c.build(1, "b2", env=at(5))
+        self.refused(res, "S-2")
+        self.assertIn("names no change", res[1])
+        self.refused(c.build(1, "b2", "--changed", "head", "--head", "aaa", env=at(5)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(5)))
+        ev = c.journal("authorize")[-1]
+        self.assertEqual((ev["changed"], ev["head"], ev["attempt"]), ("head", "bbb", 2))
+
+    def test_s2_retry_waits_its_turn(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c, "--head", "aaa")
+        res = c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(2))
+        self.refused(res, "S-2")
+        self.assertIn("waits 2 min", res[1])
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(3)))
+
+    def test_s2_lower_load_is_checked(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c, "--load1", "40")
+        self.refused(c.build(1, "b2", "--changed", "load", "--load1", "50", env=at(4)), "S-2")
+        self.refused(c.build(1, "b2", "--changed", "load", env=at(4)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "load", "--load1", "20", env=at(4)))
+
+    def test_s2_another_ground_is_checked(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c)
+        self.refused(c.build(1, "b2", "--changed", "ground", env=at(4)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "ground", "--fallback-from", "C2.B2.WP-1", env=at(4)))
+
+    def test_s2_no_retry_after_the_third(self):
+        c = Cycle(self, "slots", mutate=retries(attempts=6))
+        self.failed_first(c, "--head", "h0")
+        t = 1
+        for n, wait in enumerate((2, 8, 30), 1):
+            t += wait
+            self.ok(c.build(1, f"b{n + 1}", "--changed", "head", "--head", f"h{n}", env=at(t)))
+            self.ok(c.rec("C2.B2.WP-1", f"b{n + 1}", "failed", 60, 0, env=at(t)))
+            self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", f"b{n + 1}", "--evidence",
+                        f"studio-absent:l-{n}", env=at(t)))
+        res = c.build(1, "b5", "--changed", "head", "--head", "h9", env=at(t + 120))
+        self.refused(res, "S-2")
+        self.assertIn("stream's judge", res[1])
+
+    def test_s2_a_done_call_is_not_a_retry(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.ok(c.judge(1, "j1", env=at(0)))
+        self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, env=at(1)))
+        self.ok(c.judge(1, "j2", env=at(1)))
+
+    def test_s2_off_without_plan_retries(self):
+        c = Cycle(self, "slots")
+        self.failed_first(c, "--head", "aaa")
+        self.ok(c.build(1, "b2", env=at(1)))
+
+    def test_s2_plan_check_refuses_falling_waits(self):
+        def m(p):
+            p["retries"] = {"backoff_minutes": [8, 2]}
+        c = Cycle(self, "slots", mutate=m, freeze=False)
+        code, out, _ = c.g("plan", "check")
+        self.assertEqual(code, 3, out)
+        self.assertIn("refused: S-2 retries.backoff_minutes", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

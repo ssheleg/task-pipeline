@@ -39,6 +39,7 @@ Custom profiles use their own declared stages and doctrine, with the kernel inta
 | 7–8 · Release impact: who a release with users touches, its tracking, alerting and way back, the card owed before the outward act and the watch after it | `references/release-impact.md` |
 | any stage · Hooks | `references/hooks.md` |
 | a cycle · The cycle guard: planned routes, refusals in code | `references/cycle-guard.md` |
+| waves · A stream's ledger | `references/streams.md` |
 | 0 Knowledge harvest (pre-grill) | `references/knowledge-sources.md` |
 | 0, 9 The code graph (graphify — recommended, never required) | `references/knowledge-graph.md` |
 | 0 Intake grill | `references/grill.md` |

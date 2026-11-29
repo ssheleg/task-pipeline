@@ -13,7 +13,6 @@ judge or a retry pays by tokens, found in a report, not at the call.
 - The route plan
 - The commands
 - The rules
-- Where it sits in a cycle
 - Rationalizations
 
 ## The route plan
@@ -24,7 +23,8 @@ before intake, `full` after the planning step), `pools`, `budget` (`usd`,
 `token_roles`, `token_requests`, `slots`, `session_minutes`, `judge_calls`),
 `reserve` (the verdict's money and request, and the exempt roles), `hooks.escalate`,
 `steps[]` (id, stage, role, route, provider, model as a tier, machine, budget,
-fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
+fallback list, judges, plan item, `class`), `gates` per stage, `exceptions`,
+`heavy_tokens` and `retries`. An exception
 lifts the iteration cap for a role's one request, never a retry: with an
 `owner_word`, in its iteration, named by `--exception`, held unchanged by the
 committed registry (D-60).
@@ -32,19 +32,12 @@ committed registry (D-60).
 ## The commands
 
 Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refused,
-4 deviation. Flags: the script's docstring.
-
-| Command | Does |
-|---|---|
-| `plan check` | every rule the plan breaks, one line each |
-| `plan freeze [--check-only]` | needs `lessons-read.json`; journals `plan-frozen` with the plan's SHA-256 |
-| `plan amend --reason --by` | re-checks; refuses a lowered reserve, a raised token limit, a new exception |
-| `authorize ... [--dry-run]` | W-1 to W-7 and W-10 before a step; reserves its budget under the lock |
-| `record` | the call after it (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` for a watcher's observation, no plan step; `--import` a watcher journal, each line once |
-| `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`) |
-| `gate --stage` | every gate the frozen plan declares for the stage, by type |
-| `audit` | the journal against the plan: wrong route, pool or machine, an unauthorized call |
-| `status --json` | budgets used and held, stop reasons, token requests, alarms, gates |
+4 deviation. `plan check|freeze|amend`, `authorize` (before a step: W-1 to W-7,
+W-10, S-1, S-2; reserves under the lock), `record` (the call after it, or a
+watcher's `--event`), `release --evidence` (a slot freed only on verified
+termination), `gate --stage` (the only way a stage closes), `audit`, `status`;
+flags in the script's docstring. The envelope is frozen before intake and amended
+at planning.
 
 ## The rules
 
@@ -62,6 +55,11 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | W-10 | a Studio dispatch without request id, thread id, `#cycle-v2` and the iteration's tags; a restart inherits them |
 | W-12 | a judge gate without a `judge-verdict/1` pass, with blocking points, by the builder, or of its family under `cross_family_of` |
 | W-13 | a stage that runs steps without a gate; a mechanical command off its expected exit or edited after the freeze; an L5 gate with neither the verdict receipt nor the `not-final` ruling after a fallback |
+| S-1 | a `class: heavy` step or mechanical gate without a free, listed `--heavy-token` |
+| S-2 | with `retries` in the plan: a retry after a failed call naming no visible change, early, or past the last wait |
+
+S-1 and S-2 are the stream rules of [`streams.md`](streams.md). S-2 waits for
+`retries` until the estate's adapters pass `--changed` (B-317).
 
 A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
 `--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per
@@ -71,12 +69,6 @@ A torn journal line stops the cycle (exit 2). Not in this build: `audit --observ
 callers (`consilium.py`'s judge, `meanings.py`, `research validate`), still paying
 unguarded (B-205).
 
-## Where it sits in a cycle
-
-The envelope is frozen before intake and amended at planning. The host's adapters
-call `authorize` before a step and `record` after, the watcher `release` on verified
-termination; a stage closes only through `gate`.
-
 ## Rationalizations
 
 | The excuse | Why it fails |
@@ -85,3 +77,4 @@ termination; a stage closes only through `gate`.
 | "The subscription is out; a judge on tokens is cheaper." | W-5: it falls back along its list or waits. |
 | "The session ended on its own; free the slot." | Expiry is not termination: W-7 keeps the slot until `release` with evidence. |
 | "The budget was a guess; a little over is fine." | Amend the plan first; at run time it is a refusal. |
+| "A flake; run the gate again now." | S-2: wait, and name what changed. |

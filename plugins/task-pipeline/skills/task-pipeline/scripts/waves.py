@@ -52,6 +52,13 @@ reviewed; a table and a re-run can. This script is that re-run:
         too: a round over --max-agents (run.finish.maxAgents, 2 by default) is a budget
         verdict, exit 5, unless --operator-go.
 
+    waves.py stream <init|lease|heartbeat|step|dispatch|result|note|breaker|resume|status|measures> ...
+        one stream's ledger (streams/1), scripts/streams.py run through waves: a lease fenced by
+        generation, a heartbeat every 2 minutes, an intent `<stream>-<step>-<attempt>` written before
+        each dispatch, retries that name what changed (S-2), the heavy token (S-1), a breaker, a resume
+        that reads the facts before the ledger's memory, and four measures per hour
+        (`references/streams.md`).
+
 **The plan** is any JSON whose `nodes` list `{id, wave, closes}` — a work graph that carries
 `closes` on its nodes is one, and so is a short hand-written table. A node may carry
 `graph_id`, the work-graph id it is built as, where the canvas id is not graph.py's `N-001`.
@@ -766,8 +773,16 @@ def cmd_finish(a) -> int:
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["stream"]:
+        # The stream's ledger (streams/1) lives in streams.py beside this file; `waves.py stream` is its door.
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        import streams
+        return streams.main(argv[1:], prog="waves.py stream")
     p = argparse.ArgumentParser(prog="waves.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("stream", add_help=False,
+                   help="one stream's ledger (streams/1): lease, heartbeat, intents, retries, breaker, resume, "
+                        "measures; `waves.py stream --help` (scripts/streams.py, references/streams.md)")
     m = sub.add_parser("merge", help="merge survey outputs into one inventory/1 document")
     m.add_argument("dir")
     m.add_argument("--glob", action="append", default=[], help="file pattern; repeatable (default *.json)")

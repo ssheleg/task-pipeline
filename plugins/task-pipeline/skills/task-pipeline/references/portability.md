@@ -111,6 +111,7 @@ a row pointing outside the bundle is the defect this file exists to catch.
 | Model policy — tier not id, recorded once at preflight | `references/model-tiering.md` |
 | The consilium — a blind council of models of different vendors judges, the strongest model rules last | `references/consilium.md` |
 | The cycle guard: planned routes, refusals in code | `references/cycle-guard.md` |
+| A stream's ledger | `references/streams.md` |
 | This boundary | `references/portability.md` |
 
 **The routing rule is the row worth watching.** A skill's `description` raises the

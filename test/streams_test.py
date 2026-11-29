@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""Tests of scripts/streams.py, one stream's ledger for waves (streams/1, `references/streams.md`).
+
+One test or more per rule S-1 to S-6, the heartbeat ladder, the resume (the ledger, then the facts, the first step
+without a result) and the four hourly measures. Each test runs the script as a process on a ledger in a temporary
+directory, with $STREAMS_NOW as the clock.
+
+    python3 test/streams_test.py        (or python3 -m unittest test/streams_test.py)
+"""
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "plugins/task-pipeline/skills/task-pipeline/scripts")
+STREAMS = os.path.join(SCRIPTS, "streams.py")
+WAVES = os.path.join(SCRIPTS, "waves.py")
+T0 = datetime.datetime(2026, 11, 30, 9, 0, tzinfo=datetime.timezone.utc)
+
+
+def at(minutes):
+    return (T0 + datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Stream:
+    def __init__(self, test, stream="S3", holder="orch-a", ttl=None):
+        self.tmp = tempfile.mkdtemp(prefix="streams-")
+        test.addCleanup(shutil.rmtree, self.tmp, True)
+        self.test = test
+        self.ledger = os.path.join(self.tmp, "streams", f"{stream}.json")
+        self.stream = stream
+        extra = ["--ttl-min", str(ttl)] if ttl else []
+        test.assertEqual(self.s("init", "--stream", stream, "--holder", holder, *extra, t=0)[0], 0)
+
+    def s(self, cmd, *args, t=0, script=None):
+        env = dict(os.environ, STREAMS_NOW=at(t))
+        argv = [sys.executable, script or STREAMS] + ([] if script is None else ["stream"])
+        p = subprocess.run(argv + [cmd, "--ledger", self.ledger, *args], capture_output=True, text=True, env=env,
+                           timeout=60)
+        return p.returncode, p.stdout, p.stderr
+
+    def doc(self):
+        with open(self.ledger, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def step(self, sid, cls="light", *extra, holder="orch-a", t=0):
+        res = self.s("step", "--holder", holder, "--id", sid, "--class", cls, *extra, t=t)
+        self.test.assertEqual(res[0], 0, res)
+
+    def dispatch(self, sid, *extra, holder="orch-a", t=0):
+        return self.s("dispatch", "--holder", holder, "--step", sid, *extra, t=t)
+
+    def result(self, intent, outcome, *extra, t=0):
+        return self.s("result", "--by", "tick", "--intent", intent, "--outcome", outcome, *extra, t=t)
+
+
+class Base(unittest.TestCase):
+    def refused(self, res, rule):
+        code, out, err = res
+        self.assertEqual(code, 3, f"expected exit 3 ({rule}), got {code}: {out}{err}")
+        self.assertTrue(any(ln.startswith(f"refused: {rule} ") for ln in out.splitlines()), out + err)
+        return out
+
+    def ok(self, res):
+        code, out, err = res
+        self.assertEqual(code, 0, out + err)
+        return out
+
+
+# ---- the ledger's shape and intents --------------------------------------------------------------------------------
+
+class Ledger(Base):
+    def test_one_file_per_stream_with_its_lease_and_heartbeat(self):
+        st = Stream(self)
+        d = st.doc()
+        self.assertEqual(d["schema"], "streams/1")
+        self.assertEqual(d["stream"], "S3")
+        self.assertEqual((d["lease"]["holder"], d["lease"]["generation"]), ("orch-a", 1))
+        self.assertEqual(d["lease"]["expires_at"], at(10))
+        self.assertEqual(d["heartbeat"]["at"], at(0))
+        self.assertEqual(d["breaker"], {"state": "closed"})
+        self.refused(st.s("init", "--stream", "S3", "--holder", "orch-b"), "S-3")
+
+    def test_intent_written_before_dispatch_named_stream_step_attempt(self):
+        st = Stream(self)
+        st.step("pr-12")
+        out = self.ok(st.dispatch("pr-12"))
+        self.assertIn("intent: S3-pr-12-1", out)
+        t = st.doc()["steps"][0]["attempts"][0]
+        self.assertEqual((t["intent"], t["outcome"], t["generation"]), ("S3-pr-12-1", None, 1))
+
+    def test_s4_one_run_per_intent(self):
+        st = Stream(self)
+        st.step("pr-12")
+        self.ok(st.dispatch("pr-12"))
+        out = self.refused(st.dispatch("pr-12", t=1), "S-4")
+        self.assertIn("S3-pr-12-1 of pr-12 is open", out)
+        self.assertEqual(len(st.doc()["steps"][0]["attempts"]), 1)
+
+    def test_s4_a_step_with_a_result_is_answered_from_it(self):
+        st = Stream(self)
+        st.step("pr-12", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("pr-12"))
+        self.ok(st.result("S3-pr-12-1", "done", "--fact", "merged-sha:abc123", t=3))
+        before = st.doc()
+        out = self.ok(st.dispatch("pr-12", t=4))
+        self.assertIn("done: pr-12 merged-sha:abc123", out)
+        self.assertEqual(st.doc(), before)
+
+    def test_done_needs_a_fact_of_the_steps_kind(self):
+        st = Stream(self)
+        st.step("pr-12", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("pr-12"))
+        self.assertEqual(st.result("S3-pr-12-1", "done")[0], 2)
+        self.refused(st.result("S3-pr-12-1", "done", "--fact", "version:1.2.3"), "S-4")
+        self.ok(st.result("S3-pr-12-1", "done", "--fact", "merged-sha:abc"))
+        self.ok(st.result("S3-pr-12-1", "done", "--fact", "merged-sha:abc"))  # the same result twice is a no-op
+        self.refused(st.result("S3-pr-12-1", "failed"), "S-4")
+        self.refused(st.result("S3-pr-12-9", "failed"), "S-4")
+
+    def test_a_step_id_is_never_redeclared_differently(self):
+        st = Stream(self)
+        st.step("gate-1", "heavy")
+        st.step("gate-1", "heavy")
+        self.refused(st.s("step", "--holder", "orch-a", "--id", "gate-1", "--class", "light"), "S-4")
+
+
+# ---- S-1 the heavy token -------------------------------------------------------------------------------------------
+
+class S1(Base):
+    def test_s1_heavy_step_without_token_refused(self):
+        st = Stream(self)
+        st.step("gate-1", "heavy")
+        out = self.refused(st.dispatch("gate-1"), "S-1")
+        self.assertIn("heavy token", out)
+        self.assertEqual(st.doc()["steps"][0]["attempts"], [])
+        self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1"))
+        self.assertEqual(st.doc()["steps"][0]["attempts"][0]["heavy_token"], "studio-1")
+
+    def test_s1_load_breaker_stops_a_new_heavy_step(self):
+        st = Stream(self)
+        st.step("gate-1", "heavy")
+        st.step("rows", "light")
+        self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--load1", "40"), "S-1")
+        self.ok(st.dispatch("rows", "--load1", "40"))  # a light step is not held by the load breaker
+        self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1", "--load1", "20"))
+
+
+# ---- S-2 retries ---------------------------------------------------------------------------------------------------
+
+class S2(Base):
+    def failed(self, st, sid="gate-1", *extra, t=0, n=1):
+        self.ok(st.dispatch(sid, "--heavy-token", "studio-1", *extra, t=t))
+        self.ok(st.result(f"S3-{sid}-{n}", "failed", t=t + 1))
+
+    def test_s2_unchanged_retry_refused(self):
+        st = Stream(self)
+        st.step("gate-1", "heavy")
+        self.failed(st, "gate-1", "--head", "aaa")
+        out = self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--head", "aaa", t=5), "S-2")
+        self.assertIn("names no change", out)
+        self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head", "aaa", t=5),
+                     "S-2")
+        self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head", "bbb", t=5))
+        t = st.doc()["steps"][0]["attempts"][1]
+        self.assertEqual((t["intent"], t["changed"]), ("S3-gate-1-2", "head"))
+
+    def test_s2_lower_load_and_another_ground(self):
+        st = Stream(self)
+        st.step("gate-1", "heavy")
+        self.failed(st, "gate-1", "--load1", "30", "--ground", "studio")
+        self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "load", "--load1", "31", t=4),
+                     "S-2")
+        self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "ground", "--ground", "studio",
+                                 t=4), "S-2")
+        self.ok(st.dispatch("gate-1", "--heavy-token", "cloud-1", "--changed", "ground", "--ground", "cloud", t=4))
+
+    def test_s2_waits_2_8_30_then_the_judge(self):
+        st = Stream(self, ttl=2000)  # one long lease: this test is about the waits, not the heartbeat
+        st.step("gate-1", "heavy")
+        self.failed(st, "gate-1", "--head", "h0")
+        t = 1
+        for n, wait in enumerate((2, 8, 30), 1):
+            out = self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head",
+                                           f"h{n}", t=t + wait - 0.5), "S-2")
+            self.assertIn(f"waits {wait} min", out)
+            t += wait
+            self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head", f"h{n}", t=t))
+            self.ok(st.result(f"S3-gate-1-{n + 1}", "failed", t=t))
+        out = self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head", "h9",
+                                       t=t + 600), "S-2")
+        self.assertIn("stream's judge", out)
+        self.refused(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head", "h9",
+                                 t=t + 601), "S-2")
+        findings = [e for e in st.doc()["events"] if e["event"] == "finding"]
+        self.assertEqual(len(findings), 1)  # written once, whatever the number of refused asks
+
+    def test_s2_changed_without_a_failure_is_a_usage_error(self):
+        st = Stream(self)
+        st.step("pr-1")
+        self.assertEqual(st.dispatch("pr-1", "--changed", "head", "--head", "x")[0], 2)
+
+
+# ---- S-3 the lease, S-6 the takeover -------------------------------------------------------------------------------
+
+class S3(Base):
+    def test_s3_only_the_holder_dispatches(self):
+        st = Stream(self)
+        st.step("pr-1")
+        self.refused(st.dispatch("pr-1", holder="orch-b"), "S-3")
+        self.refused(st.s("lease", "--holder", "orch-b", t=5), "S-3")  # a live lease is never taken
+        self.refused(st.s("heartbeat", "--holder", "orch-b", t=5), "S-3")
+
+    def test_s3_heartbeat_renews_and_an_expired_lease_refuses_its_holder(self):
+        st = Stream(self)
+        st.step("pr-1")
+        self.ok(st.s("heartbeat", "--holder", "orch-a", t=2))
+        self.assertEqual(st.doc()["lease"]["expires_at"], at(12))
+        self.refused(st.dispatch("pr-1", t=13), "S-3")
+
+    def test_s6_takeover_needs_resume_before_dispatch(self):
+        st = Stream(self)
+        st.step("pr-1")
+        out = self.ok(st.s("lease", "--holder", "orch-b", t=11))
+        self.assertIn("generation 2", out)
+        self.refused(st.dispatch("pr-1", holder="orch-b", t=11), "S-6")
+        self.refused(st.dispatch("pr-1", holder="orch-a", t=11), "S-3")  # the old holder is fenced out
+        self.ok(st.s("resume", "--holder", "orch-b", t=11))
+        out = self.ok(st.dispatch("pr-1", holder="orch-b", t=11))
+        self.assertIn("intent: S3-pr-1-1", out)
+        self.assertEqual(st.doc()["steps"][0]["attempts"][0]["generation"], 2)
+
+
+# ---- S-5 the breaker -----------------------------------------------------------------------------------------------
+
+class S5(Base):
+    def test_s5_two_red_of_one_cause_open_the_breaker(self):
+        st = Stream(self)
+        for b in ("batch-1", "batch-2", "batch-3"):
+            st.step(b, "heavy")
+        self.ok(st.dispatch("batch-1", "--heavy-token", "studio-1"))
+        self.ok(st.result("S3-batch-1-1", "red", "--cause", "flaky-sim", t=1))
+        self.ok(st.dispatch("batch-2", "--heavy-token", "studio-1", t=1))
+        self.ok(st.result("S3-batch-2-1", "red", "--cause", "flaky-sim", t=2))
+        self.assertEqual(st.doc()["breaker"]["state"], "open")
+        out = self.refused(st.dispatch("batch-3", "--heavy-token", "studio-1", t=3), "S-5")
+        self.assertIn("bisect", out)
+        self.ok(st.s("breaker", "--holder", "orch-a", "--close", "bisected: sim pinned", t=4))
+        self.ok(st.dispatch("batch-3", "--heavy-token", "studio-1", t=4))
+
+    def test_s5_red_needs_a_cause_and_manual_open_refuses(self):
+        st = Stream(self)
+        st.step("pr-1")
+        self.ok(st.dispatch("pr-1"))
+        self.assertEqual(st.result("S3-pr-1-1", "red")[0], 2)
+        st.step("pr-2")
+        self.ok(st.s("breaker", "--holder", "orch-a", "--open", "disk under 30 GB"))
+        self.refused(st.dispatch("pr-2"), "S-5")
+
+
+# ---- the heartbeat ladder ------------------------------------------------------------------------------------------
+
+class Heartbeat(Base):
+    def test_ladder_alive_stale_restart_signal(self):
+        st = Stream(self)
+        for t, want in ((5, "alive"), (6, "stale"), (10, "restart"), (20, "signal")):
+            out = json.loads(self.ok(st.s("status", "--json", t=t)))
+            self.assertEqual(out["heartbeat"], want, t)
+        self.assertFalse(json.loads(self.ok(st.s("status", "--json", t=10)))["lease_live"])
+
+
+# ---- resume: the ledger, then the facts ----------------------------------------------------------------------------
+
+class Resume(Base):
+    def facts(self, st, doc):
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        return p
+
+    def plan3(self, st):
+        for sid in ("pr-1", "pr-2", "pr-3"):
+            st.step(sid, "light", "--fact", "merged-sha")
+
+    def test_resume_continues_at_the_first_step_without_a_result(self):
+        st = Stream(self)
+        self.plan3(st)
+        self.ok(st.dispatch("pr-1"))
+        self.ok(st.result("S3-pr-1-1", "done", "--fact", "merged-sha:a1", t=2))
+        self.ok(st.dispatch("pr-2", t=2))
+        self.ok(st.s("lease", "--holder", "orch-b", t=15))
+        f = self.facts(st, {"steps": {"pr-1": "merged-sha:a1", "pr-2": None, "pr-3": None}, "running": []})
+        out = self.ok(st.s("resume", "--holder", "orch-b", "--facts", f, t=15))
+        rep = json.loads(out.splitlines()[0])
+        self.assertEqual((rep["verified"], rep["abandoned"], rep["next"]), (["pr-1"], ["S3-pr-2-1"], "pr-2"))
+        self.assertIn("next: pr-2", out)
+        out = self.ok(st.dispatch("pr-2", holder="orch-b", t=15))
+        self.assertIn("intent: S3-pr-2-2", out)  # an abandoned run is rerun without naming a change
+
+    def test_resume_never_trusts_a_result_it_cannot_read_back(self):
+        st = Stream(self)
+        self.plan3(st)
+        self.ok(st.dispatch("pr-1"))
+        self.ok(st.result("S3-pr-1-1", "done", "--fact", "merged-sha:a1", t=2))
+        f = self.facts(st, {"steps": {"pr-1": None}})
+        out = self.ok(st.s("resume", "--holder", "orch-a", "--facts", f, t=3))
+        rep = json.loads(out.splitlines()[0])
+        self.assertEqual((rep["reopened"], rep["next"]), (["pr-1"], "pr-1"))
+        d = st.doc()
+        self.assertIsNone(d["steps"][0]["result"])
+        self.assertEqual(d["steps"][0]["unverified"][0]["fact"], "merged-sha:a1")
+
+    def test_resume_adopts_a_fact_and_keeps_a_running_intent(self):
+        st = Stream(self)
+        self.plan3(st)
+        self.ok(st.dispatch("pr-1"))
+        self.ok(st.dispatch("pr-2", t=1))
+        self.ok(st.s("lease", "--holder", "orch-b", t=12))
+        f = self.facts(st, {"steps": {"pr-1": "merged-sha:a1"}, "running": ["S3-pr-2-1"]})
+        out = self.ok(st.s("resume", "--holder", "orch-b", "--facts", f, t=12))
+        rep = json.loads(out.splitlines()[0])
+        self.assertEqual((rep["adopted"], rep["running"], rep["next"]), (["S3-pr-1-1"], ["S3-pr-2-1"], "pr-2"))
+        self.assertIn("running: S3-pr-2-1", out)
+        self.refused(st.dispatch("pr-2", holder="orch-b", t=12), "S-4")  # the predecessor's run is still on
+
+    def test_resume_takes_a_fact_the_ledger_never_saw_and_ignores_another_kind(self):
+        st = Stream(self)
+        self.plan3(st)
+        f = self.facts(st, {"steps": {"pr-1": "merged-sha:a1", "pr-2": "version:9", "pr-3": None}})
+        out = self.ok(st.s("resume", "--holder", "orch-a", "--facts", f, t=1))
+        rep = json.loads(out.splitlines()[0])
+        self.assertEqual((rep["adopted"], rep["next"]), (["S3-pr-1-1"], "pr-2"))
+        self.assertEqual(st.doc()["steps"][0]["result"]["fact"], "merged-sha:a1")
+
+    def test_resume_reads_a_steps_own_check(self):
+        st = Stream(self)
+        st.step("pr-1", "light", "--fact", "merged-sha", "--check", f"{sys.executable} -c \"print('c0ffee')\"")
+        st.step("pr-2", "light", "--fact", "merged-sha", "--check", f"{sys.executable} -c \"raise SystemExit(1)\"")
+        out = self.ok(st.s("resume", "--holder", "orch-a", t=1))
+        self.assertIn("next: pr-2", out)
+        self.assertEqual(st.doc()["steps"][0]["result"]["fact"], "merged-sha:c0ffee")
+
+    def test_resume_by_a_non_holder_refused_and_late_result_of_an_abandoned_intent_taken(self):
+        st = Stream(self)
+        self.plan3(st)
+        self.ok(st.dispatch("pr-1"))
+        self.refused(st.s("resume", "--holder", "orch-b", t=1), "S-3")
+        self.ok(st.s("resume", "--holder", "orch-a", "--facts", self.facts(st, {"steps": {"pr-1": None}}), t=1))
+        self.assertEqual(st.doc()["steps"][0]["attempts"][0]["outcome"], "abandoned")
+        self.ok(st.result("S3-pr-1-1", "done", "--fact", "merged-sha:late", t=3))
+        self.assertEqual(st.doc()["steps"][0]["result"]["fact"], "merged-sha:late")
+
+    def test_resume_says_done_when_every_step_is_proved(self):
+        st = Stream(self)
+        st.step("pr-1", "light", "--fact", "merged-sha")
+        out = self.ok(st.s("resume", "--holder", "orch-a", "--facts",
+                           self.facts(st, {"steps": {"pr-1": "merged-sha:x"}}), t=1))
+        self.assertIn("done: every step has a result", out)
+
+
+# ---- the four hourly measures --------------------------------------------------------------------------------------
+
+class Measures(Base):
+    def test_four_measures_per_hour(self):
+        st = Stream(self, ttl=2000)
+        st.step("gate-1", "heavy")
+        st.step("merge-1", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1", "--head", "h0", t=1))
+        self.ok(st.result("S3-gate-1-1", "failed", t=2))
+        self.ok(st.s("note", "--by", "tick", "--step", "merge-1", "--kind", "return", t=3))
+        self.ok(st.dispatch("gate-1", "--heavy-token", "studio-1", "--changed", "head", "--head", "h1", t=5))
+        self.ok(st.result("S3-gate-1-2", "done", "--fact", "gate:green", t=20))
+        self.ok(st.s("note", "--by", "tick", "--step", "merge-1", "--kind", "green", t=20))
+        self.ok(st.dispatch("merge-1", t=21))
+        self.ok(st.result("S3-merge-1-1", "done", "--fact", "merged-sha:m1", t=27))
+        m = st.doc()["measures"]["2026-11-30T09"]
+        self.assertEqual((m["units_closed"], m["green_to_merged_min"], m["reruns"], m["returns_after_gate"]),
+                         (2, [7.0], 1, 1))
+        out = json.loads(self.ok(st.s("measures", "--hour", "2026-11-30T10", "--json", t=70)))
+        self.assertEqual(out["2026-11-30T10"]["units_closed"], 0)
+        text = self.ok(st.s("measures", t=70))
+        self.assertIn("2026-11-30T09: units closed 2, green to merged 7.0 min", text)
+
+
+# ---- waves reaches the ledger --------------------------------------------------------------------------------------
+
+class Waves(Base):
+    def test_waves_stream_runs_the_ledger(self):
+        st = Stream(self)
+        st.step("pr-1")
+        out = self.ok(st.s("dispatch", "--holder", "orch-a", "--step", "pr-1", script=WAVES))
+        self.assertIn("intent: S3-pr-1-1", out)
+        self.refused(st.s("dispatch", "--holder", "orch-a", "--step", "pr-1", script=WAVES), "S-4")
+
+    def test_unreadable_ledger_is_exit_2(self):
+        st = Stream(self)
+        with open(st.ledger, "w") as fh:
+            fh.write("{torn")
+        self.assertEqual(st.s("status")[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
