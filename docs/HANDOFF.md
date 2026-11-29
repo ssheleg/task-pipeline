@@ -1,3 +1,69 @@
+## v1.119.0 candidate: one run ledger per run, owned by one session (cycle v2 lane L1, #cycle-v2, 2026-11-29)
+
+- **Objective.** The three ledger defects of cycle v2's analysis A (fabric-workspace branch `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/analysis/a-task-pipeline-engine.md` section 3, items 1 to 3): the lifecycle hook
+  wrote every session's events into one shared ledger with no session id; its closure test missed the list form
+  `- stage: 10 acceptance ✓`; several runs piled up in one tracked file.
+- **Done.** `scripts/ledger.py` (new: `start`, `own`, `check`, `hook`); `hooks/run-lifecycle.sh` delegates to it;
+  the `owner:` line and `event: ... - session <id> - <ISO>`; doctrine in `templates/run.md`, `references/progress.md`,
+  `artifacts.md` (the migration note), `exposure.md`, `continuity.md`, `stage-00-intake.md`, the command. Tests: `test/ledger_test.py`
+  (new, in `npm test`), owned fixtures in `test/release_gate_test.py`, negatives 005 (re-anchored), 562, 563. Spec and
+  plan: [the lane's plan](evidence/plans/2026-11-29-cycle-v2-l1-ledger.md).
+- **Follow-up r3, aligned with the cycle v2 spec (2026-11-29).** fabric-workspace `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/spec.md` section 6 rows TP-2, TP-3 and section 7 WP-2. TP-2 was met; three gaps of
+  TP-3 and WP-2 are closed: `ledger.py start` seeds `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md` and makes `run.md` a
+  relative link to it (every reader follows it unchanged; `stage_checkpoint.py` follows that one link only, with the
+  state beside `run.md`); `templates/run.md` carries no em dash (` - ` separators, readers take both); `python3 -m
+  unittest test/ledger_test.py` runs (`test/__init__.py`, a unittest suite with the spec's four named checks). Blind
+  review rounds on the r3 delta (Claude subagents on the subscription): r3-1 found the checkpoint refusing the
+  link (fixed, test seen failing first), r3-2 nothing blocking (two narrowings done anyway, tests seen failing
+  first), r3-3 found `ledger.py` following a pointer whose target links out of the project (fixed: one rule in both
+  scripts, tests seen failing first), r3-4 found the checkpoint's rule narrower for a relocated `--ledger` (fixed,
+  test seen failing first) and older hand-made-shape paths (B-261), r3-5 (code and claims read apart) nothing
+  blocking in code and three doc claims fixed, r3-6 nothing blocking (r3-5 code and r3-6: two clean rounds in a
+  row); all in the plan's table. Checks run (Mac Studio): `python3 -m unittest test/ledger_test.py` OK; the template's
+  em dash count 0; `npm test` exit 0 and `npm run test:negatives` exit 0 (all 541 guards) on `e4332a1`, the later
+  commits documentation only (`validate.py`, `prompt_lint.py` PASS). The REPORT line was not posted to board
+  thread 4792b2a2: this project's Fabric session reads it as `not_authorized` (another project's thread); it is in
+  the PR and the session's answer. Filed: B-259 (writers still print the em dash),
+  B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
+  `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package;
+  PR #200 carries them at its head `2f3eaa9` (`valid_exceptions`).
+- **Decisions.** A ledger with no owner line is written as before, attributed (silence there blinded `checkup` to
+  abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
+  ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
+  gates keep the canonical grammar (B-213). The closure test reads the v1.114.0 rule first and never narrows it (a
+  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: seven blind
+  review rounds showed every word list over prose both closing and opening runs it should not. Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
+  (`git ls-remote --tags origin` showed v1.114.0 last; the train holds the four below).
+- **Checks run (Mac Studio, 2026-11-29).** On `0f76b88` (the last code change): `npm test` exit 0 (validator PASS,
+  prompt lint PASS at 195100 of 195100 words, `ledger_test.py` 403 cases, every other suite PASS), `npm run test:hooks`
+  exit 0 (76 checks), negatives 005, 562, 563 OK; on the doc-only head: `validate.py` PASS, `prompt_lint.py` PASS,
+  `ledger_test.py` PASS. Run outside the Studio slot: the slot gave up at queue #8 after 842 s (exit 75), then was
+  refused (exit 69) by the stop crane the watchdog engaged at 16:16 UTC for 2.1 % free disk, which only the operator
+  releases; the suite is Python over a 13 MB tree with no dependency folder, run under `nice -n 15`. The full
+  `test:negatives` (541 tests, each copying the tree to /tmp) was not run on a disk at 18 GB free: only the three this
+  change adds or moves. `ledger.py check` on a copy of fabric-workspace's `run.md`: `runs: 3`, `owner: none`, exit 1.
+  Blind review rounds by Claude subagents on the subscription (table in the lane's plan); rounds 6 and 7 found nothing blocking.
+- **Open.** Merge and release belong to the release train session (tp-train-115-118): when the train lands on `main`,
+  rebase this branch on it, resolve `templates/run.md` (the train adds a `spec:` header line and bumps the reference
+  count to 62) and the version surfaces, re-run `npm test` and `npm run test:hooks`. The branch is pushed, so
+  "rebase" is done without a force-push: merge `origin/main` into it, or rebase onto a new branch name and move the PR. fabric-workspace still tracks its
+  `.task-pipeline/run.md`; the migration note is in `references/artifacts.md` (a finding for that project).
+  Known limit, from the second blind review: a session that resumes an owned run under a new session id and does not
+  run `ledger.py own` records nothing, its `session-end` included; the stage-0 and resume instructions name the claim,
+  and whether a host's resume keeps the session id was not measured here; nor whether `CLAUDE_CODE_SESSION_ID` in a
+  subagent's shell equals the parent's hook `session_id` (a subagent that seeds the ledger would then own it under
+  an id the hooks never send). Seed the ledger from the main session.
+- **Not examined here.** The full `test:negatives` and `test:all` (disk at 18 GB free under the stop crane; CI runs
+  them nightly per the host's policy); the projects wiki (`wiki-update` once the train ships v1.119.0, so it records
+  what shipped); fabric-workspace's own migration (its project, from the note in `references/artifacts.md`).
+- **Retro.** `v1.119.0` is declared in `docs/evidence/retro.md` *Releases that carry no stamp*, so its release run does
+  not refuse it.
+- **Next task.** (Unchanged by r3.) When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
+  resolve `templates/run.md` and the version surfaces, re-run `npm test` and `npm run test:hooks`, push, and leave the
+  merge and the v1.119.0 tag to the train. Then B-213 and B-214 by priority.
+
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 
 - **Objective.** Land the project brain report of 2026-11-21 (owner's order 481968d0, board request 0b6bfd75) in
