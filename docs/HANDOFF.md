@@ -26,6 +26,14 @@
   `spec_protocol.py`, fabric-workspace `tools/cycle/fable_call.py`) do not call the guard yet, and inside a cycle the
   council's judge and `research validate` still pay (B-205); the alarm's delivery, the hand-back and retro lines, and
   a manual project's go on the route plan are B-206.
+- **Retro (this run).** (1) The first baseline `npm test` ran in this worktree while the new files were being added, so
+  it measured the change, not main: run a baseline in a separate checkout. (2) Three blind rounds found 20 blocking
+  items in the script, most of them input edges (NaN, argparse prefixes, file shapes, encodings, a missing flag): a
+  tool whose rules are refusals should start from an adversarial input list before its first round. (3) The prompt-lint
+  word ratchet and SKILL.md's byte bound decided where the doctrine could live: budget the words at stage 4 when a
+  change adds a reference. The `docs/evidence/retro.md` entry and its stamp belong to the release that tags this.
+- **PR.** https://github.com/ssheleg/task-pipeline/pull/200 (branch `feat/cycle-guard`), not merged; the release
+  train orders v1.115.0 to v1.119.0.
 - **Next task.** Wire `fable_call.py --role spec|verdict` (fabric-workspace) to `cycle_guard.py check-step`, `claim`
   and `record`, and give the host an `alarm_command` that posts the CEO line to the cycle's board thread.
 
