@@ -45,9 +45,11 @@ plan, with the shapes each defect can take and which are covered, are
   state), so it follows this one link only, `run.md` to a regular file in its own
   `runs/`, keeps the state beside `run.md` as before and refuses a second state beside
   the target; any other link is still refused (found by the r3 blind review). `ledger.py`
-  reads the same rule: a link of any other shape at `run.md` is filed as a ledger that
-  is a file, its target untouched, and `start` refuses a linked `runs/` (the third r3
-  round found a pointer-shaped link to an outside file written through). The next `start` leaves the finished run where it is and only moves the
+  `pointer()` reads the same rule, wherever `--ledger` puts the link: `start` files a
+  link of any other shape at `run.md` as a ledger that is a file, its target untouched,
+  and refuses a linked `runs/` (the third r3 round found a pointer-shaped link to an
+  outside file written through). `own` and the hook still append through whatever
+  `run.md` resolves to, as every hook did before this release (B-261). The next `start` leaves the finished run where it is and only moves the
   pointer; `check` prints it and fails on a pointer to a missing run. A host where no link
   can be made gets `run.md` as the ledger itself, said so on the output, and the next
   `start` files it. **`scripts/ledger.py`** (new, stdlib only) is the one parser
@@ -70,7 +72,7 @@ plan, with the shapes each defect can take and which are covered, are
   (a resuming session claims the run), `references/stage-00-intake.md` (stage 0 seeds with `ledger.py start`), the
   command's resume line. The prompt-lint word ratchet holds: the doctrine says it once, in `templates/run.md`'s
   *Lines*, and the other files point there.
-- **Tests.** `test/ledger_test.py` (new, in `npm test`): 477 cases over the owner rules,
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 483 cases over the owner rules,
   sixty-three spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
   on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
   fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;

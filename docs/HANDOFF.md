@@ -18,7 +18,9 @@
   blind review rounds on the r3 delta (Claude subagents on the subscription): r3-1 found the checkpoint refusing the
   link (fixed, test seen failing first), r3-2 nothing blocking (two narrowings done anyway, tests seen failing
   first), r3-3 found `ledger.py` following a pointer whose target links out of the project (fixed: one rule in both
-  scripts, tests seen failing first), r3-4 on the final commit; all in the plan's table. Filed: B-259 (writers still print the em dash),
+  scripts, tests seen failing first), r3-4 found the checkpoint's rule narrower for a relocated `--ledger` (fixed,
+  test seen failing first) and older hand-made-shape paths (B-261), r3-5 on the final commit; all in the plan's
+  table. Filed besides: B-261. Filed: B-259 (writers still print the em dash),
   B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
   `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package:
   at PR #200's head `dbab07a` `plan check` reads no `exceptions` key, the next step there.

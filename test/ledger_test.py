@@ -684,6 +684,20 @@ def tp3_only_the_run_pointer_is_a_pointer():
         r = subprocess.run([sys.executable, str(ck), "state"], cwd=str(g), env=env_for(g),
                            capture_output=True, text=True, timeout=60)
         ok(r.returncode == 0, f"{prefix!r}: the checkpoint refuses what ledger.py follows: {r.stderr!r}")
+    # Wherever `--ledger` puts the link, the two scripts agree (the r3-4 review).
+    h = project()
+    ok(tool(h, "start", "--topic", "w", session=ME).returncode == 0, "start")
+    for cwd, path in ((h / ".task-pipeline", "run.md"), (h, ".task-pipeline/run.md")):
+        r = subprocess.run([sys.executable, str(ck), "state", "--ledger", path], cwd=str(cwd), env=env_for(h),
+                           capture_output=True, text=True, timeout=60)
+        ok(r.returncode == 0, f"the checkpoint refused the pointer given as {path!r} from {cwd.name}: {r.stderr!r}")
+    elsewhere = project()
+    led = elsewhere / "notes" / "run.md"
+    ok(tool(elsewhere, "start", "--topic", "e", "--ledger", str(led), session=ME).returncode == 0, "start elsewhere")
+    ok(("pointer: runs/") in tool(elsewhere, "check", "--ledger", str(led)).stdout, "no pointer elsewhere")
+    r = subprocess.run([sys.executable, str(ck), "state", "--ledger", str(led)],
+                       cwd=str(elsewhere), env=env_for(elsewhere), capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0, f"the checkpoint refused ledger.py's pointer elsewhere: {r.stderr!r}")
     d2 = project()
     (d2 / ".task-pipeline").mkdir()
     (d2 / "adir").mkdir()

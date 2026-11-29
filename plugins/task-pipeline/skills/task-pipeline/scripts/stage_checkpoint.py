@@ -243,13 +243,12 @@ def marker_for_this_run(ledger: pathlib.Path, state: dict) -> dict | None:
 
 
 def _run_pointer(ledger: pathlib.Path) -> pathlib.Path | None:
-    """The one link this script follows: `.task-pipeline/run.md` -> `runs/<name>.md`, a
-    regular file in that folder's own `runs/` (`ledger.py start`, cycle v2 TP-3). Its
-    state stays beside the link, as for a ledger that is a file, so there is one place
-    for it; a `runs/memory.json` beside the target would be a second, and is refused.
-    The link path (its folder resolved) is returned; None for any other link."""
-    if ledger.name != "run.md" or ledger.parent.name != ".task-pipeline":
-        return None
+    """The one link this script follows: the ledger -> `runs/<name>.md`, a regular file in
+    the link's own folder's `runs/` (`ledger.py start`, cycle v2 TP-3; `ledger.py
+    pointer()` reads the same rule, wherever `--ledger` puts the link). Its state stays
+    beside the link, as for a ledger that is a file, so there is one place for it; a
+    `runs/memory.json` beside the target would be a second, and is refused. The link
+    path (its folder resolved) is returned; None for any other link."""
     try:
         rel = pathlib.PurePosixPath(os.readlink(ledger))
     except OSError:
