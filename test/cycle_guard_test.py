@@ -148,13 +148,21 @@ class W1(Base):
 
     def test_w1_min_fixture_dry_run_refuses_and_writes_nothing(self):
         d = os.path.join(FIX, "min")
-        before = {f: open(os.path.join(d, f), "rb").read() for f in os.listdir(d)}
+
+        def snapshot():
+            out = {}
+            for f in sorted(os.listdir(d)):
+                with open(os.path.join(d, f), "rb") as fh:
+                    out[f] = fh.read()
+            return out
+
+        before = snapshot()
+        self.assertEqual(sorted(before), ["journal.jsonl", "route-plan.json"])
         code, out, _ = run(["authorize", "--dir", d, "--step", "X", "--actor", "a", "--route", "subscription",
                             "--provider", "claude-code", "--model", "opus", "--machine", "studio-sshlg", "--dry-run"])
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("refused: W-1"), out)
-        after = {f: open(os.path.join(d, f), "rb").read() for f in os.listdir(d)}
-        self.assertEqual(before, after)
+        self.assertEqual(before, snapshot())
 
     def test_w1_amend_then_runs(self):
         c = Cycle(self, "slots")

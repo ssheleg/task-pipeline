@@ -1004,7 +1004,8 @@ def cmd_authorize(a):
         raise Usage("--route must be subscription or tokens")
     if a.usd is not None and not num(a.usd):
         raise Usage("--usd must be a finite, non-negative number")
-    with cy.lock():
+    # A dry run reads only: no lock file, no journal line, no reservation, no alarm.
+    with (contextlib.nullcontext() if a.dry_run else cy.lock()):
         evs = cy.events()
         res = cy.reservations()
         try:
