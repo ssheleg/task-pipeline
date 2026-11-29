@@ -16,7 +16,10 @@
   owner's "to tokens only with a record and the step's budget"; analysis D section 2). A retry of a token step is a new
   plan step, never a second grant. An unknown cost counts as the step's whole budget. Version v1.119.0 because open PRs
   #192 to #198 claim v1.115.0 to v1.118.0; the release order is the train's.
-- **Checks run.** See the PR body (npm test on the Mac Studio, validator, prompt lint, the blind tiers).
+- **Checks run.** On the Mac Studio: `npm test` exit 0 (on 73d4951, 8b32a79 and the final head), `test/cycle_guard_test.py`
+  163 cases, `test/validate.py` PASS, `test/prompt_lint.py` PASS (words 195,100 to 194,901). Three blind rounds (unit and
+  product tiers, Claude subagents on the subscription): 10, 5 and 5 blocking items, all fixed; round 3's fixes are
+  confirmed by their tests only, the loop guard's cap of three rounds.
 - **Open.** The cross-family judge by Codex could not run: no Codex account is signed in on the Mac Studio
   (`codex login status`: Not logged in; Switchboard lists no Codex account here), a sign-in is a human gate; the
   judges were Claude subagents on the subscription. The token callers (`consilium.py`, `meanings.py`,
