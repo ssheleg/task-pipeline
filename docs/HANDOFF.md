@@ -1,3 +1,37 @@
+## v1.123.0 candidate: a stream's ledger for waves, and the guard's S-1 and S-2 (2026-11-29, #cycle-v2, lane L8)
+
+- **Objective.** Studio item cv2-l8-tp-streams (fabric-workspace main
+  `docs/plans/2026-11-29-cycle-v2/lanes/L8-tp-streams.md`; strategy-5h sections 3.2, 3.4, 3.6 row `tp-streams`, 5):
+  a `streams/1` ledger for waves with a resume from facts, two guard refusals (heavy token, unchanged retry) and four
+  hourly measures per stream. Attempt 1 of 3 after the first session ended on a 429 before any commit.
+- **Base.** `origin/main` 2396a2d: PR #200 (the guard) is merged; lane L7's walking skeleton (PR #203) is not, so this
+  branch is not stacked on it and merges in either order (`waves.py stream` is a separate door from L7's
+  `claim`/`close`).
+- **Done.** `scripts/streams.py` (new; `waves.py stream ...`): lease fenced by generation, heartbeat every 2 minutes
+  (ladder stale 6, restart 10, signal 20), intents `<stream>-<step>-<attempt>` before dispatch, results as facts,
+  rules S-1 to S-6, `resume` (ledger, then a facts file or each step's `check`), measures per hour.
+  `scripts/cycle_guard.py`: S-1 (`class: heavy` step or mechanical gate needs a free, listed `--heavy-token`), S-2 on
+  plans with `retries` (`--changed head|load|ground` checked against the failed call, waits 2, 8, 30, then the
+  judge); `plan check` and `plan amend` guard both. `route-plan/1` gains `class`, `heavy_tokens`, `retries`.
+  `references/streams.md` (new), `cycle-guard.md`, `waves.md`, README, CHANGELOG, backlog B-317 and B-318.
+- **Decisions.** (1) Rule ids S-1 and S-2, not W-17/W-18: the W- series is the FW spec's. (2) S-2 in the guard is
+  opt-in by `retries`, because running iterations and FW `dispatch.py`/`judge_sub.py` retry without `--changed`
+  (B-317 flips it). (3) "At most 3 attempts after 2, 8 and 30 minutes" read as three retries with those waits; the
+  fourth failure goes to the stream's judge as one finding. (4) Results and notes are unfenced facts (the tick pulls
+  them); a late result for an abandoned intent whose step moved on settles nothing. (5) Resume without a facts file
+  keeps open intents open. (6) To hold the prompt-lint word ratchet, three script-mechanics passages moved verbatim
+  into `stage_checkpoint.py`'s and `waves.py`'s docstrings. (7) Architect consult (`audit.py consult`): no template
+  fits a task-pipeline script; nearest research/report-orchestrator (attempt ledger), nothing taken.
+- **Checks run (Mac Studio).** `python3 test/streams_test.py` OK (40); `python3 -m unittest test/cycle_guard_test.py`
+  OK (140); `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,890 under 194,901); new guard tests probed
+  against the v1.120.0 guard (12 of 14 fail); IP gate on the added lines: pass. Blind unit round 1: five blocking,
+  fixed with tests; round 2: one blocking, fixed with tests. Round 3 and `npm test`: see the PR.
+- **Open.** B-317 (S-2 default-on after the FW adapters pass `--changed`), B-318 (load breaker without `--load1`;
+  the gate holding its token). FW's estate adapter reading the stream table (strategy 3.6, 30.11) is the cycle v2
+  coordinator's.
+- **Next task.** After this PR merges: B-317 together with FW `dispatch.py`/`judge_sub.py` passing `--changed`, or
+  what the cycle lead dispatches next.
+
 ## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
 
 - **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies

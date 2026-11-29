@@ -496,5 +496,62 @@ class Review1(Base):
         self.assertIn("usage:", err)
 
 
+class Review2(Base):
+    def test_a_check_printing_non_utf8_proves_nothing(self):
+        st = Stream(self)
+        script = os.path.join(st.tmp, "bin.py")
+        with open(script, "w") as fh:
+            fh.write("import sys\nsys.stdout.buffer.write(b'\\xff\\xfeabc')\n")
+        st.step("x", "light", "--fact", "sha", "--check", f"{sys.executable} {script}")
+        out = self.ok(st.s("resume", "--holder", "orch-a", t=1))
+        self.assertIn("next: x", out)
+
+    def test_a_settled_attempt_without_ended_at_is_a_usage_error(self):
+        st = Stream(self)
+        st.step("a")
+        self.ok(st.dispatch("a"))
+        self.ok(st.result("S3-a-1", "failed", t=1))
+        d = st.doc()
+        del d["steps"][0]["attempts"][0]["ended_at"]
+        with open(st.ledger, "w") as fh:
+            json.dump(d, fh)
+        self.assertEqual(st.dispatch("a", "--changed", "head", "--head", "x", t=5)[0], 2)
+
+    def test_an_unreadable_result_is_held_neither_trusted_nor_rerun(self):
+        st = Stream(self)
+        st.step("m", "light", "--fact", "merged-sha")
+        self.ok(st.dispatch("m"))
+        self.ok(st.result("S3-m-1", "done", "--fact", "merged-sha:abc", t=1))
+        self.ok(st.s("lease", "--holder", "orch-b", t=20))
+        out = self.ok(st.s("resume", "--holder", "orch-b", t=20))
+        self.assertIn("unread: m merged-sha:abc", out)
+        self.refused(st.dispatch("m", holder="orch-b", t=20), "S-6")
+        p = os.path.join(st.tmp, "facts.json")
+        with open(p, "w") as fh:
+            json.dump({"steps": {"m": "merged-sha:abc"}}, fh)
+        out = self.ok(st.s("resume", "--holder", "orch-b", "--facts", p, t=21))
+        self.assertIn("done: every step", out)
+        self.assertIn("done: m merged-sha:abc", self.ok(st.dispatch("m", holder="orch-b", t=21)))
+
+    def test_s1_one_token_one_open_intent_in_a_ledger(self):
+        st = Stream(self)
+        st.step("g1", "heavy")
+        st.step("g2", "heavy")
+        self.ok(st.dispatch("g1", "--heavy-token", "studio-1"))
+        out = self.refused(st.dispatch("g2", "--heavy-token", "studio-1"), "S-1")
+        self.assertIn("held by open intent S3-g1-1", out)
+        self.ok(st.result("S3-g1-1", "done", "--fact", "gate:green", t=1))
+        self.ok(st.dispatch("g2", "--heavy-token", "studio-1", t=1))
+
+    def test_empty_ids_are_usage_errors(self):
+        tmp = tempfile.mkdtemp(prefix="streams-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        led = os.path.join(tmp, "s.json")
+        p = subprocess.run([sys.executable, STREAMS, "init", "--ledger", led, "--stream", "", "--holder", "h"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertFalse(os.path.exists(led))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -633,12 +633,13 @@ def amend_problems(old, new):
         o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
         if o and o.get("class") == "heavy" and s.get("class") != "heavy":
             out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
+    def heavy_gates(gl):
+        return sorted(json.dumps([g.get("repo"), g.get("command")]) for g in (gl if isinstance(gl, list) else [])
+                      if isinstance(g, dict) and g.get("class") == "heavy")
     for g_stage, gl in (old.get("gates") or {}).items():
-        ngl = (new.get("gates") or {}).get(g_stage) or []
-        for i, g in enumerate(gl if isinstance(gl, list) else []):
-            if isinstance(g, dict) and g.get("class") == "heavy" and not (
-                    i < len(ngl) and isinstance(ngl[i], dict) and ngl[i].get("class") == "heavy"):
-                out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
+        kept = heavy_gates((new.get("gates") or {}).get(g_stage))
+        if any(g not in kept for g in heavy_gates(gl)):
+            out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
     ot, nt = old.get("heavy_tokens"), new.get("heavy_tokens")
     if isinstance(ot, list) and (not isinstance(nt, list) or set(nt) - set(ot)):
         out.append(("S-1", "amend widens heavy_tokens"))
@@ -1777,8 +1778,8 @@ def cmd_gate(a):
             listed = cy.plan.get("heavy_tokens")
             if heavy and listed is not None and a.heavy_token not in listed:
                 raise Refused("S-1", f"heavy token {a.heavy_token} is not one of the plan's {', '.join(listed)}")
-            held = next((r for r in cy.reservations().values() if heavy and r.get("heavy_token") == a.heavy_token
-                         and not r.get("recorded")), None)
+            held = heavy and next((r for r in cy.reservations().values() if r.get("heavy_token") == a.heavy_token
+                                   and not r.get("recorded")), None)
             if held:
                 raise Refused("S-1", f"heavy token {a.heavy_token} is held by {held['step']} ({held['actor']}) until "
                                      "its call is recorded")

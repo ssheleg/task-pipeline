@@ -1572,5 +1572,25 @@ class S1S2Review1(Base):
             self.refused(c.g("plan", "amend", "--reason", "unblock", "--by", "x"), rule)
 
 
+class S1S2Review2(Base):
+    def test_gate_without_heavy_gates_reads_no_reservations(self):
+        def m(p):
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0])]
+        c = Cycle(self, "slots", mutate=m)
+        with open(os.path.join(c.dir, "reservations.json"), "w") as fh:
+            fh.write("{not json")
+        self.ok(c.g("gate", "--stage", "R1"))
+
+    def test_s1_amend_may_add_a_gate_before_a_heavy_one(self):
+        def m(p):
+            p["gates"]["L7"][0]["class"] = "heavy"
+        c = Cycle(self, "slots", mutate=m)
+        p = c.plan()
+        p["gates"]["L7"].insert(0, {"type": "mechanical", "repo": "TP", "command": ["python3", "-c", "pass"],
+                                    "expect_exit": 0})
+        c.write_plan(p)
+        self.ok(c.g("plan", "amend", "--reason", "one more check", "--by", "x"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

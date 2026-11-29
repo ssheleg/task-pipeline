@@ -29,7 +29,8 @@ Rules (strategy-5h section 3.2), refused with exit 3 and one line `refused: S-<n
     S-2 a retry after a failed, red or cut attempt names what changed (a new head, a lower load1, another ground) and
         the change is checked against the failed attempt; at most 3 retries, after 2, 8 and 30 minutes; the fourth
         is refused and the step goes to the stream's judge as a finding
-    S-3 only the holder of the current, unexpired lease writes dispatches, steps, breakers, heartbeats and resumes
+    S-3 (--holder is unique per session: a name reused by two sessions is one holder to the fence)
+        only the holder of the current, unexpired lease writes dispatches, steps, breakers, heartbeats and resumes
         (fenced by generation); a live lease of another holder is never taken. Results and notes are facts from
         the artefact and come from anyone (the tick pulls them); a result for an abandoned intent whose step has
         moved on is journaled as a late fact and settles nothing
@@ -180,8 +181,11 @@ def shape_problems(doc):
             out.append("a step lacks an id or an attempts list")
             break
         if not all(isinstance(t, dict) and isinstance(t.get("intent"), str) and isinstance(t.get("n"), int)
-                   for t in s["attempts"]):
-            out.append(f"an attempt of step {s['id']} lacks an intent or a number")
+                   and (t.get("outcome") is None or parse_iso(t.get("ended_at"))) for t in s["attempts"]):
+            out.append(f"an attempt of step {s['id']} lacks an intent, a number or, settled, a readable ended_at")
+            break
+        if s.get("result") and not (isinstance(s["result"], dict) and parse_fact(s["result"].get("fact"))):
+            out.append(f"the result of step {s['id']} carries no KIND:VALUE fact")
             break
     le = doc.get("lease")
     if le is not None and not (isinstance(le, dict) and isinstance(le.get("holder"), str)
@@ -220,8 +224,8 @@ def open_attempt(step):
 
 
 def next_step(doc):
-    """The first step without a result, in declaration order, or None when every step has one."""
-    return next((s for s in doc["steps"] if not s.get("result")), None)
+    """The first step without a result read back, in declaration order, or None when every step has one."""
+    return next((s for s in doc["steps"] if not s.get("result") or s["result"].get("unread")), None)
 
 
 # ---- the lease (S-3, S-6) ------------------------------------------------------------------------------------------
@@ -364,6 +368,9 @@ def cmd_dispatch(lg, a):
             if doc.get("needs_resume"):
                 raise Refused("S-6", f"stream {doc['stream']} was taken over at generation "
                                      f"{doc['lease']['generation']}: run `resume` before the first dispatch")
+            if step.get("result") and step["result"].get("unread"):
+                raise Refused("S-6", f"step {a.step} has a result no fact has read back ({step['result']['fact']}): "
+                                     "resume with --facts naming it; neither rerun nor trusted")
             if step.get("result"):
                 print(f"done: {a.step} {step['result']['fact']} (attempt {step['result']['intent']}); nothing run")
                 return 0
@@ -377,6 +384,10 @@ def cmd_dispatch(lg, a):
                 if not a.heavy_token:
                     raise Refused("S-1", f"step {a.step} is heavy (gate, build, sign, full test suite): it runs only "
                                          "with the heavy token (--heavy-token)")
+                held = next((t["intent"] for s in doc["steps"] for t in s["attempts"]
+                             if t.get("outcome") is None and t.get("heavy_token") == a.heavy_token), None)
+                if held:
+                    raise Refused("S-1", f"heavy token {a.heavy_token} is held by open intent {held}")
                 if a.load1 is not None and a.load1 > LOAD_HEAVY_MAX:
                     raise Refused("S-1", f"load1 {a.load1} is above {LOAD_HEAVY_MAX:g}: no new heavy step (load "
                                          "breaker)")
@@ -480,10 +491,11 @@ def read_check(step):
     if not cmd:
         return None
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    line = (p.stdout or "").strip().splitlines()[:1]
+        p = subprocess.run(cmd, capture_output=True, timeout=CHECK_TIMEOUT_S)
+        out = (p.stdout or b"").decode("utf-8")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None  # a check that cannot run, or prints what is not text, proves nothing
+    line = out.strip().splitlines()[:1]
     if p.returncode != 0 or not line or not line[0].strip():
         return None
     return f"{step.get('fact') or 'fact'}:{line[0].strip()}"
@@ -519,6 +531,7 @@ def cmd_resume(lg, a):
                     settle(doc, step, op, "done", fact, by=a.holder, source="resume")
                     report["adopted"].append(op["intent"])
                 elif step.get("result") and step["result"].get("fact") == fact:
+                    step["result"].pop("unread", None)
                     step["result"]["verified_at"] = iso(now_dt())
                     report["verified"].append(step["id"])
                 else:
@@ -531,8 +544,13 @@ def cmd_resume(lg, a):
                     settle(doc, step, t, "done", fact, by=a.holder, source="resume")
                     report["adopted"].append(t["intent"])
                 continue
-            if step.get("result"):
-                # Never trust a predecessor's memory of a result: unread, it is no result.
+            if step.get("result") and step["id"] not in facts["steps"] and not step.get("check"):
+                # No source can read this fact: neither trusted nor rerun (merged work is never redone blind). The
+                # step stays the next one, and dispatch refuses it until a facts file names it.
+                step["result"]["unread"] = True
+                report.setdefault("unread", []).append(step["id"])
+            elif step.get("result"):
+                # Never trust a predecessor's memory of a result: a source read and found nothing, so it is no result.
                 step.setdefault("unverified", []).append(step["result"])
                 step["result"] = None
                 event(doc, "reopen", step=step["id"], reason="the result's fact was not read back")
@@ -559,7 +577,9 @@ def cmd_resume(lg, a):
         print("done: every step has a result read back as a fact")
     else:
         op = open_attempt(nxt)
-        if op and op["intent"] in report.get("unknown", []):
+        if nxt.get("result") and nxt["result"].get("unread"):
+            print(f"unread: {nxt['id']} {nxt['result']['fact']} (no facts file or check reads it; resume with --facts)")
+        elif op and op["intent"] in report.get("unknown", []):
             print(f"unknown: {op['intent']} (no facts file says whether it runs; resume with --facts)")
         else:
             print(f"running: {op['intent']}" if op else f"next: {nxt['id']}")
@@ -797,6 +817,10 @@ def main(argv=None, prog="streams.py"):
         a = parser(prog).parse_args(argv)
         if not a.cmd:
             raise Usage("a command is required: " + ", ".join(COMMANDS))
+        for k in ("stream", "holder", "by", "id", "step", "intent", "heavy_token"):
+            v = getattr(a, k, None)
+            if v is not None and (not v.strip() or v != v.strip()):
+                raise Usage(f"--{k.replace('_', '-')} is empty or padded")
         return COMMANDS[a.cmd](Ledger(a.ledger), a)
     except Usage as e:
         print(f"usage: {e}", file=sys.stderr)

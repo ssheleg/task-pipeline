@@ -26,9 +26,9 @@ A step with a result answers `done: <fact>` and runs nothing.
 
 A heartbeat every 2 minutes renews the 10-minute lease; `status` reads stale at 6,
 restart at 10, signal at 20. Past expiry another session takes the lease (the old
-holder is fenced out) and runs `resume`: the ledger, then the facts. A recorded
-result with no fact read back is reopened; an open intent not running is
-abandoned. It prints the first step without a result.
+holder, one id per session, is fenced out) and runs `resume`: the ledger, then the
+facts. A result read as absent is reopened, one nothing can read is held, never
+rerun; an open intent not running is abandoned. It prints the first step without a result.
 
 ## Measures and the guard
 
