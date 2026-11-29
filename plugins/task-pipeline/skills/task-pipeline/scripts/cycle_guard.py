@@ -707,7 +707,7 @@ HOOK_BUDGET = 10  # seconds the guard waits on all hooks together; a slower hook
 def flush_alarms():
     """Deliver the queued alarms without ever holding an adapter past its timeout.
 
-    First every record, in one pass under alarm.py's lock: an undelivered record in alarm.py's raise shape
+    First every record, one O_APPEND write each, never waiting on alarm.py's lock: an undelivered record in alarm.py's raise shape
     (deadline, dir, iteration), so `alarm.py retry` can redeliver it and a guard killed later still leaves the gate
     shut. Then each hook, started in its own session (never killed with the guard); the guard waits for them
     together at most HOOK_BUDGET seconds and returns, and a slower hook finishes on its own."""
@@ -1427,16 +1427,13 @@ def cmd_gate(a):
         except Refused as e:
             raise Refused("W-13", "gate commands come from the frozen plan only: " + e.reason)
 
-    # Phase 1, under the lock: the journal's own checks and the judge and final-verdict gates.
-    with cy.lock():
-        evs = cy.events()
-        try:
-            preconditions(evs)
-            frozen = cy.frozen_hash(evs)
-            gl = cy.plan["gates"].get(a.stage)
-            if not gl:
-                raise Refused("W-13", f"stage {a.stage} declares no gate in the frozen plan")
-            for s in cy.plan["steps"]:
+    def journal_gates(evs):
+        """W-8 over the stage's steps, then the judge and final-verdict gates; None for each mechanical gate."""
+        preconditions(evs)
+        gl = cy.plan["gates"].get(a.stage)
+        if not gl:
+            raise Refused("W-13", f"stage {a.stage} declares no gate in the frozen plan")
+        for s in cy.plan["steps"]:
                 if s.get("stage") != a.stage:
                     continue
                 n_auth = sum(1 for e in evs if e.get("event") == "authorize" and e.get("step") == s["id"])
@@ -1445,8 +1442,15 @@ def cmd_gate(a):
                 if n_call == 0 or n_call < n_auth:
                     raise Refused("W-8", f"step {s['id']} has {n_auth} authorize and {n_call} call events: every "
                                          "call is journaled before its stage closes")
-            results = [judge_gate(cy, evs, g) if g["type"] == "judge" else final_gate(cy, evs, g)
-                       if g["type"] == "final-verdict" else None for g in gl]
+        return gl, [judge_gate(cy, evs, g) if g["type"] == "judge" else final_gate(cy, evs, g)
+                    if g["type"] == "final-verdict" else None for g in gl]
+
+    # Phase 1, under the lock: the journal's own checks and the judge and final-verdict gates.
+    with cy.lock():
+        evs = cy.events()
+        try:
+            frozen = cy.frozen_hash(evs)
+            gl, results = journal_gates(evs)
         except Refused as e:
             return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
     # Phase 2, without the lock: a mechanical command may itself call the guard (D1's `plan freeze --check-only`)
@@ -1465,9 +1469,13 @@ def cmd_gate(a):
         try:
             if failure:
                 raise failure
-            preconditions(evs)
             if cy.frozen_hash(evs) != frozen:
                 raise Refused("W-13", "the plan was amended while the gate's commands ran; run the gate again")
+            # Everything the journal decides is decided again on the fresh events: a step authorized or a
+            # judge call recorded while the commands ran is seen (W-8, W-12, W-13).
+            mech = {i: r for i, r in enumerate(results) if gl[i]["type"] == "mechanical"}
+            _, results = journal_gates(evs)
+            results = [mech.get(i, r) for i, r in enumerate(results)]
         except Refused as e:
             return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
         final = all(r.get("final", True) for r in results)

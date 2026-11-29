@@ -809,6 +809,24 @@ class W13(Base):
         res = c.g("gate", "--stage", "K3", "--repo", f"TP={c.tmp}")
         self.ok(res)
 
+    def test_w8_step_authorized_while_mechanical_gate_runs_keeps_stage_open(self):
+        import time
+
+        def m(p):
+            p["gates"]["B2"] = [{"type": "mechanical", "repo": "TP", "timeout_s": 30,
+                                 "command": [sys.executable, "-c", "import time; time.sleep(3)"], "expect_exit": 0}]
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 0))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1"))
+        p = subprocess.Popen([sys.executable, GUARD, "gate", "--dir", c.dir, "--stage", "B2"], cwd=c.tmp, env=c.env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(1)
+        self.ok(c.build(1, "b2"))  # a restart while the gate's command runs
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 3, out + err)
+        self.assertIn("refused: W-8", out)
+
     def test_w13_mechanical_command_not_in_plan_refused(self):
         c = Cycle(self, "gates")
         p = c.plan()
