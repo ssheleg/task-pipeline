@@ -1,41 +1,47 @@
-## v1.119.0 candidate: the cycle guard (2026-11-29, #cycle-v2, lane L2)
+## v1.120.0 candidate: the cycle guard aligned to the cycle v2 spec r3 (2026-11-29, #cycle-v2, lane L2, WP-1)
 
-- **Objective.** The owner's words of 2026-11-29 (cycle v2, owner-words section 7, fabric-workspace branch
-  `cycle-v2/spec-20261129`, `docs/plans/2026-11-29-cycle-v2/input/owner-words.md`): a cycle watcher whose rules are
-  refusals in code, each with a test: every step's route planned (tokens only for the spec and the final verdict), a
-  token agent ends after its step, fallbacks only as planned, step and cycle budgets, a journal of every call, an alarm
-  to the CEO on any deviation.
-- **Done.** `scripts/cycle_guard.py` (new), `references/cycle-guard.md` (new), `assets/cycle-route.example.json` (new),
-  `test/cycle_guard_test.py` (new, in `npm test` and `test:all`); reached from `SKILL.md` through `iteration.md` (step 1
-  writes the plan) and `waves.md` (the planning gate re-cuts it), with notes in `model-tiering.md`, `consilium.md`,
-  `spec-protocol.md`, the doctrine map and the portability manifest. SKILL.md itself carries no new line: it sits 9
-  bytes under its headroom bound (`test/audit_regressions/diet_proportional.py`). The lessons index mechanics moved
-  verbatim from `iteration.md` to a comment block at the end of `scripts/lessons.py` to hold the prompt-lint word
-  ratchet; appending keeps every cited line number of `lessons.py` in place.
-- **Decisions.** A token fallback is legal only on a spec or verdict step (the lane brief's stricter reading of the
-  owner's "to tokens only with a record and the step's budget"; analysis D section 2). A retry of a token step is a new
-  plan step, never a second grant. An unknown cost counts as the step's whole budget. Version v1.119.0 because open PRs
-  #192 to #198 claim v1.115.0 to v1.118.0; the release order is the train's.
-- **Checks run.** On the Mac Studio: `npm test` exit 0 (on 73d4951, 8b32a79 and the final head), `test/cycle_guard_test.py`
-  163 cases, `test/validate.py` PASS, `test/prompt_lint.py` PASS (words 195,100 to 194,901). Three blind rounds (unit and
-  product tiers, Claude subagents on the subscription): 10, 5 and 5 blocking items, all fixed; round 3's fixes are
-  confirmed by their tests only, the loop guard's cap of three rounds.
-- **Open.** The cross-family judge by Codex could not run: no Codex account is signed in on the Mac Studio
-  (`codex login status`: Not logged in; Switchboard lists no Codex account here), a sign-in is a human gate; the
-  judges were Claude subagents on the subscription. The token callers (`consilium.py`, `meanings.py`,
-  `spec_protocol.py`, fabric-workspace `tools/cycle/fable_call.py`) do not call the guard yet, and inside a cycle the
-  council's judge and `research validate` still pay (B-205); the alarm's delivery, the hand-back and retro lines, and
-  a manual project's go on the route plan are B-206.
-- **Retro (this run).** (1) The first baseline `npm test` ran in this worktree while the new files were being added, so
-  it measured the change, not main: run a baseline in a separate checkout. (2) Three blind rounds found 20 blocking
-  items in the script, most of them input edges (NaN, argparse prefixes, file shapes, encodings, a missing flag): a
-  tool whose rules are refusals should start from an adversarial input list before its first round. (3) The prompt-lint
-  word ratchet and SKILL.md's byte bound decided where the doctrine could live: budget the words at stage 4 when a
-  change adds a reference. The `docs/evidence/retro.md` entry and its stamp belong to the release that tags this.
-- **PR.** https://github.com/ssheleg/task-pipeline/pull/200 (branch `feat/cycle-guard`), not merged; the release
-  train orders v1.115.0 to v1.119.0.
-- **Next task.** Wire `fable_call.py --role spec|verdict` (fabric-workspace) to `cycle_guard.py check-step`, `claim`
-  and `record`, and give the host an `alarm_command` that posts the CEO line to the cycle's board thread.
+- **Objective.** The cycle v2 spec, revision 3 (fabric-workspace branch `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/spec.md` sections 3, 6 row TP-1 and 7 WP-1): `scripts/cycle_guard.py` and
+  `templates/route-plan.schema.json` with the spec's CLI, schemas route-plan/1 and cycle-journal/1, rules W-1 to W-7,
+  the gate half of W-8, W-9, W-10, W-12 and W-13, so the estate adapters in fabric-workspace `tools/cycle/` (through
+  `guard_client.py`) call the real guard instead of a fixture.
+- **Done.** `scripts/cycle_guard.py` rewritten: `plan check|freeze|amend`, `authorize` (`--dry-run`, `--tags a,b`,
+  `--fallback-from`, `--usd`, `--exception`, `--pulse-dir`), `record` (a call with `--outcome done|cut|failed|unfinished`
+  and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
+  `audit`, `status --json`; exit 0, 2, 3 (`refused: W-<n> <reason>`), 4. `templates/route-plan.schema.json` (new, listed
+  in `templates/README.md`), `references/cycle-guard.md` rewritten, `assets/cycle-route.example.json` removed (the old
+  shape). `test/cycle_guard_test.py` rewritten (80 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
+  acceptance fixture, frozen; `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/`, `alarm_stub.py`);
+  `test/__init__.py` makes `python3 -m unittest test/cycle_guard_test.py` work.
+- **Decisions.** (1) Watcher steps (`watch.peer.<role>`) and session-ladder events need no plan step: `record --event`
+  journals observations and grants nothing; `authorize` stays plan-only. (2) `gate` reads `alarms.jsonl` itself
+  (alarm.py's newest-record-per-key format) instead of calling `alarm.py pending`, so the guard keeps no estate path. (3)
+  E-1: a valid exception (rule W-3, a token role, a request count, the plan's own iteration, an `owner_word`) is applied
+  by role without a flag, because `fable_call.py` does not pass one; `--exception` given and not valid is refused. (4) A
+  slot is held by a subscription step planned on a `studio*` machine, judges excepted (D-10, D-34); those are the
+  dispatches W-10 checks, and a restart inherits the first dispatch's links. (5) A token step's attempts count its token
+  requests; each subscription fallback has its own count (default 1), so the D-3 fallback is never starved. (6) STOP
+  (W-7) is cumulative USD (the reserve kept aside) and session minutes; slots, judge calls and token requests refuse
+  only the steps that need them. (7) Version v1.120.0: PR #199 (lane L1, WP-2, first in the spec's order) claims
+  v1.119.0.
+- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (80 tests); the WP-13 command
+  on `test/fixtures/cycle_guard/min` prints `refused: W-1 step X is not in the frozen plan`, exit 3, nothing written;
+  `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); `npm test` (see the PR).
+- **Open.** WP-8: `audit --observed` (exits 2 now, never a silent pass) and W-11 pulses (`--pulse-dir` is journaled,
+  not checked). TP-6 (WP-6): `graph.py claim` refusing a tokens route (`test_w4_tokens_route_cannot_claim`). B-205: this
+  skill's own token callers do not call the guard. B-206: the alarm's hand-back and retro lines. For fabric-workspace:
+  the adapters' test plans use `budget.token_calls` and a token step with `attempts: 2`, which the real guard's `plan
+  check` refuses (`token_requests`, attempts 1); align them when `CYCLE_GUARD` stops pointing at the fixture guard.
+  The cross-family judge by Codex still cannot run on the Mac Studio (no Codex sign-in, a human gate).
+- **Retro (both runs).** (1) The first draft built its own CLI before the spec's section 3 existed, and the adapters
+  were built against the spec's: a lane that others call should stub the contract first and build second. (2) The
+  first draft's three blind rounds found mostly input edges (NaN, abbreviated flags, file shapes, encodings); they
+  became cases of the new suite. (3) The prompt-lint word ratchet decides how long a reference may grow. The
+  `docs/evidence/retro.md` entry and its stamp belong to the release that tags this.
+- **PR.** https://github.com/ssheleg/task-pipeline/pull/200 (branch `feat/cycle-guard`), not merged.
+- **Next task.** WP-8 on this branch's successor: `audit --observed` over `test/fixtures/cycle_guard/unjournaled/` and
+  `observed.json` (exit 4 with one finding) and W-11 (`test_w11_token_step_needs_both_pulses`,
+  `test_w11_control_lease_handback`), after WP-1 merges.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 

@@ -1,43 +1,46 @@
 #!/usr/bin/env python3
-"""cycle_guard.py: a cycle spends only on the routes its plan fixed; every other step is refused in code.
+"""cycle_guard.py: the cycle watcher's hard rules, refused in code (cycle v2 spec section 3, TP-1, WP-1).
 
-`references/cycle-guard.md` is the doctrine. Standard library only. Every verb takes --plan FILE (a
-cycle-route/1 plan); the journal, the grants and the alarms live beside it (journal.jsonl,
-grants.json, alarms.jsonl) and are written under one exclusive lock.
+`references/cycle-guard.md` is the doctrine; `templates/route-plan.schema.json` the plan's shape. Standard
+library only, no estate knowledge: the estate's adapters (alarm, dispatch, judges, the token caller, the
+watcher) call this file and nothing else decides a route.
 
-    plan-check
-             Every structural problem of the plan and every token step or token fallback whose
-             role is not spec or verdict. Exit 2 when there is one.
-    check-step --step S --route R --model M --session ID [--usd X] [identity]
-             Before a step: refuses a step the plan does not name, tokens for a role other than
-             spec or verdict, a route or model that is neither the step's own nor a listed
-             fallback, a call over its step's budget or the cycle's total, a session that already
-             claimed a token grant. A tokens call needs --usd (its most) and gets a single-use
-             grant; a step holds one live grant, so granting its fallback voids the earlier one.
-    claim    --grant G --session ID [identity]
-             The token agent takes its grant, once. A second claim is refused, and the session is
-             spent: it may record its own call and take nothing else.
-    record   --step S --route R --model M --session ID [--usd X] [--grant G] [--generation ID]
-             After the call: appends it with its real cost, then checks it. A refused record is
-             still journaled, the unplanned step's included: the money is spent either way.
-    status   Spend per step against its budget, the cycle total, grants by state, alarms. Reads only.
+Every command takes --dir docs/cycles/<iteration>, the cycle directory. It holds route-plan.json
+(route-plan/1), journal.jsonl (cycle-journal/1, appended under an exclusive lock on <dir>/.lock),
+reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-read.json and frozen/
+(one copy of every frozen or amended plan, by SHA-256).
 
-identity: --agent, --session, --machine, --account (a label, never a credential). Identity is what
-the caller says it is: the guard binds a caller that names its session, and refuses one that does not.
+    plan check                     the plan's rules; exit 3 with one `refused:` line per problem
+    plan freeze [--check-only]     check, need lessons-read.json, journal `plan-frozen` with the hash
+    plan amend --reason R --by A   re-check, refuse a lowered reserve or raised token limits, journal it
+    authorize --step --actor --route --provider --model --machine [--fallback-from S] [--request
+              --thread --tags a,b] [--usd X] [--exception E] [--pulse-dir D] [--dry-run]
+                                   W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
+    record --step --actor --outcome done|cut|failed|unfinished --seconds N --cost-usd X [--session
+           --account --pool --ref --finish --tokens-in --tokens-out]
+                                   the call after the step; settles its USD, token and judge reservation
+    record --event E --step S --actor A [--outcome --session --ref]   a watcher event (no plan step needed)
+    record --import FILE           a watcher journal (journal.watcher.jsonl), each line once
+    release --step --actor --evidence <kind>:<ref>   frees a slot and its minutes, verified termination only
+    gate --stage S [--repo NAME=PATH]   every gate the frozen plan declares for S, by type (W-8, W-9, W-12, W-13)
+    audit [--stage S]              the journal against the plan after the fact (W-2, W-8); exit 4 per finding
+    status [--json]                budgets, reservations, token requests, alarms, gates, STOP reasons
 
-Every verb prints one JSON object. Exit 0 allowed, 2 usage or an invalid plan or state file, 3
-refused. Every refusal of check-step, claim and record (usage and an unreadable plan included)
-appends an alarm record and runs the host's alarm command ($TASK_PIPELINE_CYCLE_ALARM, else the
-plan's alarm_command), the record as JSON on stdin; with neither, the CEO line is printed on stderr.
-An unknown or non-numeric cost counts as its step's whole budget (an unplanned step's: the cycle's).
+Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: W-<n> <reason>`), 4 deviation found.
+Every refusal outside --dry-run and `plan check` journals a `refuse` event and raises one alarm per key
+`W-<n>:<step>` through the plan's `hooks.escalate` (or $CYCLE_GUARD_ESCALATE), called with --dir --rule
+--step --reason --actor. A hook that fails leaves an undelivered record in alarms.jsonl, and `gate` stays
+shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
+Not in this build (WP-8): `audit --observed` (exit 2, never a silent pass) and W-11 pulses (--pulse-dir is
+accepted and journaled, not checked).
 """
 import argparse
 import contextlib
 import datetime
+import hashlib
 import json
 import math
 import os
-import pathlib
 import shlex
 import subprocess
 import sys
@@ -45,649 +48,1478 @@ import uuid
 
 try:
     import fcntl
-except ImportError:  # not POSIX: the verbs still run, one writer at a time is the host's to keep
+except ImportError:  # not POSIX: one writer at a time is then the host's to keep
     fcntl = None
 
-SCHEMA = "cycle-route/1"
+PLAN_SCHEMA = "route-plan/1"
 JOURNAL_SCHEMA = "cycle-journal/1"
 ROUTES = ("subscription", "tokens")
-TOKEN_ROLES = ("spec", "verdict")
-HOOK_TIMEOUT = 30
-WRITERS = ("check-step", "claim", "record")
+PROVIDERS = ("claude-code", "codex", "kimi-code", "openrouter")
+FAMILY = {"claude-code": "anthropic", "codex": "openai", "kimi-code": "moonshot"}
+TOKEN_ROLES = ("spec-author", "verdict")
+NEVER_EXEMPT = ("builder", "analyst", "judge", "spec-author")
+STAGES = tuple([f"I{n}" for n in range(1, 8)] + [f"D{n}" for n in range(1, 6)]
+               + [f"B{n}" for n in range(1, 6)] + [f"K{n}" for n in range(1, 6)]
+               + [f"R{n}" for n in range(1, 4)] + [f"L{n}" for n in range(1, 9)])
+ENVELOPE_STAGES = tuple([f"I{n}" for n in range(1, 8)] + ["D1", "D2", "D3"])
+GATE_TYPES = ("judge", "mechanical", "final-verdict")
+OUTCOMES = ("done", "cut", "failed", "unfinished")
+EVIDENCE = ("studio-absent", "idle-stop", "dispatch-ended", "process-exit")
+# Events a caller may journal with `record --event` or `--import`: observations, never grants.
+OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill", "fallback", "degraded",
+                   "owner-touch", "plan-item", "small-fix", "stop", "deviation", "control-takeover",
+                   "control-handback", "seal-boundary", "seal", "seal-final", "judge")
+IMPORT_EVENTS = OBSERVED_EVENTS + ("call",)
+EXPIRY_GRACE_MIN = 15
+HOOK_TIMEOUT = 60
+GATE_TIMEOUT = 900
+REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max_tokens
 
 
-class Refusal(Exception):
-    def __init__(self, reason, detail, code=3):
-        super().__init__(detail)
-        self.reason, self.detail, self.code = reason, detail, code
+class Refused(Exception):
+    def __init__(self, rule, reason, step=None):
+        super().__init__(reason)
+        self.rule, self.reason, self.step = rule, reason, step
 
 
-def now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+class Usage(Exception):
+    pass
 
 
-def _num(v):
-    """A finite, non-negative number: NaN or Infinity would make every budget comparison false."""
-    if not isinstance(v, (int, float)) or isinstance(v, bool):
+def now_dt():
+    env = os.environ.get("CYCLE_GUARD_NOW")
+    if env:
+        try:
+            return datetime.datetime.strptime(env, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        except ValueError:
+            raise Usage("CYCLE_GUARD_NOW must be YYYY-MM-DDTHH:MM:SSZ")
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+
+def iso(d):
+    return d.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(s):
+    try:
+        return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def num(v):
+    """A finite, non-negative number (bool excluded): NaN would make every budget comparison false."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
         return False
     try:
         return math.isfinite(v) and v >= 0
-    except OverflowError:  # an integer too large for a float
+    except OverflowError:
         return False
 
 
-def plan_problems(p):
-    """Every problem of the plan, each {reason, detail}. An empty list is a valid plan."""
-    out = []
+def canon(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
-    def bad(reason, detail):
-        out.append({"reason": reason, "detail": detail})
 
+def plan_hash(plan):
+    return hashlib.sha256(canon(plan).encode("utf-8")).hexdigest()
+
+
+def hashed_account(a):
+    if not a:
+        return None
+    return a if a.startswith("h:") else "h:" + hashlib.sha256(a.encode("utf-8")).hexdigest()[:6]
+
+
+def split_tags(s):
+    return [t for t in (x.strip() for x in (s or "").replace(" ", ",").split(",")) if t]
+
+
+# ---- the plan's rules -------------------------------------------------------------------------------------------
+
+def schema_problems(p):
+    """Shape problems that make the plan unreadable (exit 2)."""
     if not isinstance(p, dict):
-        return [{"reason": "plan_invalid", "detail": "the plan is not a JSON object"}]
-    if p.get("schema") != SCHEMA:
-        bad("plan_invalid", f"schema is {p.get('schema')!r}, expected {SCHEMA!r}")
-    if not isinstance(p.get("cycle"), str) or not p.get("cycle"):
-        bad("plan_invalid", "cycle is missing or not a string")
-    if not _num(p.get("budget_usd")):
-        bad("plan_invalid", "budget_usd is missing, negative or not finite")
-    ac = p.get("alarm_command")
-    if ac is not None and not (isinstance(ac, list) and ac and all(isinstance(x, str) for x in ac)):
-        bad("plan_invalid", "alarm_command is not a non-empty list of strings")
+        return ["the plan is not a JSON object"]
+    out = []
+    if p.get("schema") != PLAN_SCHEMA:
+        out.append(f"schema is {p.get('schema')!r}, expected {PLAN_SCHEMA!r}")
+    if not isinstance(p.get("iteration"), str) or not p.get("iteration"):
+        out.append("iteration is missing")
+    if p.get("kind") not in ("envelope", "full"):
+        out.append(f"kind is {p.get('kind')!r}, expected envelope or full")
     steps = p.get("steps")
     if not isinstance(steps, list) or not steps:
-        bad("plan_invalid", "steps is missing or empty")
+        out.append("steps is missing or empty")
         return out
     seen = set()
     for i, s in enumerate(steps):
-        where = f"steps[{i}]"
-        if not isinstance(s, dict):
-            bad("plan_invalid", f"{where} is not an object")
-            continue
-        sid = s.get("id")
-        if not isinstance(sid, str) or not sid:
-            bad("plan_invalid", f"{where}.id is missing")
-        elif sid in seen:
-            bad("plan_invalid", f"{where}.id {sid!r} is a duplicate step id")
+        if not isinstance(s, dict) or not isinstance(s.get("id"), str) or not s.get("id"):
+            out.append(f"steps[{i}] is not an object with an id")
+        elif s["id"] in seen:
+            out.append(f"step {s['id']} is a duplicate id")
         else:
-            seen.add(sid)
-            where = f"step {sid!r}"
-        for k in ("role", "model"):
-            if not isinstance(s.get(k), str) or not s.get(k):
-                bad("plan_invalid", f"{where}.{k} is missing")
-        if s.get("route") not in ROUTES:
-            bad("plan_invalid", f"{where}.route is {s.get('route')!r}, expected one of {list(ROUTES)}")
-        if not _num(s.get("budget_usd")):
-            bad("plan_invalid", f"{where}.budget_usd is missing, negative or not finite")
-        fbs = s.get("fallbacks", [])
-        if not isinstance(fbs, list):
-            bad("plan_invalid", f"{where}.fallbacks is not a list")
-            fbs = []
-        for j, fb in enumerate(fbs):
-            if not (isinstance(fb, dict) and fb.get("route") in ROUTES
-                    and isinstance(fb.get("model"), str) and fb.get("model")):
-                bad("plan_invalid", f"{where}.fallbacks[{j}] needs a route of {list(ROUTES)} and a model")
-        role = s.get("role")
-        if role not in TOKEN_ROLES:
-            if s.get("route") == "tokens":
-                bad("tokens_role_forbidden", f"{where} has role {role!r} on tokens; tokens only for "
-                    f"{' and '.join(TOKEN_ROLES)}")
-            for fb in fbs:
-                if isinstance(fb, dict) and fb.get("route") == "tokens":
-                    bad("tokens_role_forbidden", f"{where} has a tokens fallback ({fb.get('model')}) "
-                        f"and role {role!r}")
+            seen.add(s["id"])
+    for k in ("budget", "gates"):
+        if not isinstance(p.get(k), dict):
+            out.append(f"{k} is missing or not an object")
+    for k in ("reserve", "hooks", "pools"):
+        if k in p and not isinstance(p[k], (dict, list) if k == "pools" else dict):
+            out.append(f"{k} is not an object")
+    if "exceptions" in p and not isinstance(p["exceptions"], list):
+        out.append("exceptions is not a list")
     return out
 
 
+def owner_word_of(p):
+    w = p.get("owner_word") or (p.get("budget") or {}).get("owner_word")
+    return w if isinstance(w, str) and w.strip() else None
+
+
+def valid_exceptions(p):
+    """Exceptions that hold: rule W-3, a token role, a positive request count, this iteration, an owner_word."""
+    out = []
+    for e in p.get("exceptions") or []:
+        if (isinstance(e, dict) and e.get("rule") == "W-3" and e.get("role") in TOKEN_ROLES
+                and isinstance(e.get("requests"), int) and not isinstance(e.get("requests"), bool)
+                and e["requests"] > 0 and e.get("iteration") == p.get("iteration")
+                and isinstance(e.get("owner_word"), str) and e["owner_word"].strip()
+                and isinstance(e.get("id"), str) and e["id"]):
+            out.append(e)
+    return out
+
+
+def pool_hosts(p, pool):
+    pools = p.get("pools")
+    if isinstance(pools, dict):
+        hosts = pools.get(pool)
+        return hosts if isinstance(hosts, list) else None
+    if isinstance(pools, list):
+        return pools if pool in pools else None
+    return None
+
+
+def rule_problems(p):
+    """Every rule the plan breaks, as (rule, reason). An empty list is a valid plan."""
+    out = []
+
+    def bad(rule, reason):
+        out.append((rule, reason))
+
+    steps = p["steps"]
+    by_id = {s["id"]: s for s in steps}
+    budget = p["budget"]
+    gates = p["gates"]
+    reserve = p.get("reserve") or {}
+    owner = owner_word_of(p)
+
+    if not num(budget.get("usd")):
+        bad("W-7", "budget.usd is missing, negative or not finite")
+    for k in ("token_roles", "token_requests"):
+        if not isinstance(budget.get(k), int) or isinstance(budget.get(k), bool) or budget[k] < 0:
+            bad("W-3", f"budget.{k} is missing or not a whole number")
+        elif budget[k] > 2 and not owner:
+            bad("W-3", f"budget.{k} is {budget[k]}, above 2 without an owner_word board message id")
+    for k in ("slots", "session_minutes", "judge_calls"):
+        if k in budget and not num(budget[k]):
+            bad("W-7", f"budget.{k} is negative or not a number")
+
+    token_roles = set()
+    stages_run = set()
+    for s in steps:
+        sid = s["id"]
+        for k in ("stage", "role", "route", "provider", "model", "machine", "plan_item"):
+            if not isinstance(s.get(k), str) or not s.get(k):
+                bad("W-1", f"step {sid} lacks {k}")
+        stage, role, route, provider = s.get("stage"), s.get("role"), s.get("route"), s.get("provider")
+        if isinstance(stage, str) and stage:
+            if stage not in STAGES:
+                bad("W-1", f"step {sid} is on stage {stage}, not a stage of the cycle (I1..L8)")
+            stages_run.add(stage)
+        if route not in ROUTES:
+            bad("W-2", f"step {sid} route {route!r} is neither subscription nor tokens")
+        if provider not in PROVIDERS:
+            bad("W-2", f"step {sid} provider {provider!r} is outside {', '.join(PROVIDERS)}")
+        elif (route == "tokens") != (provider == "openrouter"):
+            bad("W-2", f"step {sid}: tokens go through openrouter only, and openrouter is never a subscription")
+        sb = s.get("budget")
+        if not isinstance(sb, dict) or not all(num(sb.get(k)) for k in ("usd", "attempts", "minutes")):
+            bad("W-6", f"step {sid} lacks a budget with usd, attempts and minutes")
+            sb = {}
+        fbs = s.get("fallback", [])
+        if not isinstance(fbs, list) or not all(isinstance(f, dict) for f in fbs):
+            bad("W-5", f"step {sid} fallback is not a list of objects")
+            fbs = []
+        is_token_role = route == "tokens" or any(f.get("route") == "tokens" for f in fbs)
+        if is_token_role:
+            if role not in TOKEN_ROLES:
+                rule = "W-5" if route != "tokens" else "W-3"
+                bad(rule, f"step {sid} role {role!r} has a tokens route; tokens are only for spec-author and verdict")
+            else:
+                token_roles.add(role)
+        if route == "tokens":
+            if sb and sb.get("attempts", 0) > 1:
+                bad("W-3", f"token step {sid} has attempts {sb.get('attempts')}: one request, no paid retry")
+            if any(f.get("route") == "tokens" for f in fbs):
+                bad("W-5", f"token step {sid} lists a tokens fallback: its only fallback is its subscription route")
+        for j, f in enumerate(fbs):
+            fr = f.get("route", route)
+            if fr not in ROUTES or f.get("provider", provider) not in PROVIDERS:
+                bad("W-5", f"step {sid} fallback[{j}] has a route or provider outside the plan's sets")
+            if fr == "tokens" and route != "tokens" and role in TOKEN_ROLES:
+                bad("W-5", f"step {sid} fallback[{j}] moves a token role back onto tokens")
+            fm = f.get("machine", s.get("machine"))
+            if role == "builder" and fm != s.get("machine"):
+                if not f.get("pool"):
+                    bad("W-5", f"step {sid} fallback[{j}] moves to {fm} without a pool (D-35)")
+                elif pool_hosts(p, f["pool"]) is None:
+                    bad("W-5", f"step {sid} fallback[{j}] names pool {f['pool']}, not in the plan's pools")
+        if role == "spec-author" and route == "tokens":
+            mt, rm, wc = sb.get("max_tokens"), sb.get("reasoning_max", REASONING_DEFAULT), sb.get("word_cap")
+            if not (num(mt) and num(rm) and num(wc)):
+                bad("W-6", f"spec step {sid} needs budget.max_tokens and budget.word_cap (answer room check)")
+            elif mt - rm < 2 * wc:
+                bad("W-6", f"spec step {sid} answer room {mt - rm} is under 2 tokens per word of word_cap {wc}")
+        for j in s.get("judges") or []:
+            if j not in by_id or by_id[j].get("role") != "judge":
+                bad("W-12", f"step {sid} names judge {j}, not a planned judge step")
+        cf = s.get("cross_family_of")
+        if cf is not None and cf not in by_id:
+            bad("W-12", f"judge step {sid} is cross_family_of {cf}, not a planned step")
+
+    cap_roles = budget.get("token_roles") if isinstance(budget.get("token_roles"), int) else 2
+    if len(token_roles) > cap_roles:
+        bad("W-3", f"{len(token_roles)} token roles ({', '.join(sorted(token_roles))}) outnumber "
+                   f"budget.token_roles {budget.get('token_roles')}")
+
+    # Gates (D-33, W-13).
+    for stage, gl in gates.items():
+        if stage not in STAGES:
+            bad("W-13", f"gates name stage {stage}, not a stage of the cycle")
+        if not isinstance(gl, list) or not gl:
+            bad("W-13", f"stage {stage} has an empty gate list")
+            continue
+        for i, g in enumerate(gl):
+            t = g.get("type") if isinstance(g, dict) else None
+            where = f"gate {stage}[{i}]"
+            if t not in GATE_TYPES:
+                bad("W-13", f"{where} type {t!r} is not judge, mechanical or final-verdict")
+            elif t == "judge":
+                js = g.get("judges")
+                if not isinstance(js, list) or not js:
+                    bad("W-13", f"{where} names no judge step")
+                else:
+                    for j in js:
+                        if j not in by_id or by_id[j].get("role") != "judge":
+                            bad("W-13", f"{where} names {j}, not a planned judge step")
+            elif t == "mechanical":
+                cmd = g.get("command")
+                if not isinstance(g.get("repo"), str) or not g.get("repo"):
+                    bad("W-13", f"{where} lacks repo")
+                if not (isinstance(cmd, list) and cmd and all(isinstance(c, str) for c in cmd)):
+                    bad("W-13", f"{where} command is not an argv list")
+                if not isinstance(g.get("expect_exit"), int) or isinstance(g.get("expect_exit"), bool):
+                    bad("W-13", f"{where} lacks expect_exit")
+            elif t == "final-verdict":
+                if stage != "L5":
+                    bad("W-13", f"{where} is a final-verdict gate on {stage}; it belongs to L5 only")
+                st = by_id.get(g.get("step"))
+                if not st or st.get("role") != "verdict":
+                    bad("W-13", f"{where} names {g.get('step')!r}, not a planned verdict step")
+    for stage in sorted(stages_run):
+        if stage in STAGES and not gates.get(stage):
+            bad("W-13", f"stage {stage} runs steps and declares no gate")
+    for s in steps:
+        if s.get("role") == "builder" and any(isinstance(g, dict) and g.get("type") == "judge"
+                                               for g in gates.get(s.get("stage"), []) or []):
+            if not s.get("judges"):
+                bad("W-12", f"builder step {s['id']} lacks judges and its stage has a judge gate")
+
+    # Reserve (D-29).
+    roles = reserve.get("roles", [])
+    if not isinstance(roles, list):
+        bad("W-7", "reserve.roles is not a list")
+        roles = []
+    for r in roles:
+        if r in NEVER_EXEMPT:
+            bad("W-7", f"reserve.roles names {r}: builders, analysts, judges and the spec are never exempt")
+    for s in steps:
+        if s.get("role") == "verdict":
+            r = reserve.get(s["id"])
+            sb = s.get("budget") or {}
+            if not isinstance(r, dict) or not num(r.get("usd")) or (s.get("route") == "tokens"
+                                                                    and (r.get("token_requests") or 0) < 1):
+                bad("W-7", f"verdict step {s['id']} is not covered by reserve")
+            elif num(sb.get("usd")) and r["usd"] < sb["usd"]:
+                bad("W-7", f"reserve for {s['id']} holds {r['usd']} USD, under its step budget {sb['usd']}")
+            if "verdict" not in roles:
+                bad("W-7", "reserve.roles does not name verdict")
+    for k, r in reserve.items():
+        if k != "roles" and k not in by_id:
+            bad("W-7", f"reserve names {k}, not a planned step")
+
+    # Envelope (D-27).
+    if p.get("kind") == "envelope":
+        for s in steps:
+            if s.get("stage") not in ENVELOPE_STAGES and not (s.get("stage") == "L5" and s.get("role") == "verdict"):
+                bad("W-1", f"envelope holds step {s['id']} on {s.get('stage')}: after D3 only the L5 verdict")
+
+    # Cycle USD.
+    total = sum((s.get("budget") or {}).get("usd", 0) for s in steps if num((s.get("budget") or {}).get("usd")))
+    if num(budget.get("usd")) and total > budget["usd"] + 1e-9:
+        bad("W-7", f"step USD sums to {round(total, 6)}, above the cycle's {budget['usd']}")
+
+    # Exceptions (D-41).
+    for i, e in enumerate(p.get("exceptions") or []):
+        if not isinstance(e, dict):
+            bad("W-3", f"exceptions[{i}] is not an object")
+            continue
+        eid = e.get("id") or f"exceptions[{i}]"
+        if not isinstance(e.get("owner_word"), str) or not e.get("owner_word", "").strip():
+            bad("W-3", f"exception {eid} has no owner_word board message id")
+        if e.get("rule") != "W-3" or e.get("role") not in TOKEN_ROLES:
+            bad("W-3", f"exception {eid} must cover rule W-3 and a token role")
+        if not (isinstance(e.get("requests"), int) and not isinstance(e.get("requests"), bool) and e["requests"] > 0):
+            bad("W-3", f"exception {eid} lacks a positive request count")
+        if e.get("iteration") != p.get("iteration"):
+            bad("W-3", f"exception {eid} is for iteration {e.get('iteration')!r}, the plan is "
+                       f"{p.get('iteration')}: an exception never carries over")
+    return out
+
+
+def amend_problems(old, new):
+    """An amend never lowers a reserve or raises a token limit."""
+    out = []
+    ob, nb = old.get("budget") or {}, new.get("budget") or {}
+    for k in ("token_roles", "token_requests"):
+        if isinstance(nb.get(k), int) and isinstance(ob.get(k), int) and nb[k] > ob[k]:
+            out.append(("W-3", f"amend raises budget.{k} from {ob[k]} to {nb[k]}"))
+    oldsteps = {s["id"]: s for s in old.get("steps") or [] if isinstance(s, dict) and "id" in s}
+    for s in new.get("steps") or []:
+        o = oldsteps.get(s.get("id"))
+        if o and s.get("route") == "tokens":
+            for k in ("usd", "attempts", "max_tokens"):
+                a, b = (o.get("budget") or {}).get(k), (s.get("budget") or {}).get(k)
+                if num(a) and num(b) and b > a:
+                    out.append(("W-3", f"amend raises token step {s['id']} budget.{k} from {a} to {b}"))
+    ores, nres = old.get("reserve") or {}, new.get("reserve") or {}
+    for k, r in ores.items():
+        if k == "roles":
+            lost = set(r or []) - set(nres.get("roles") or [])
+            if lost:
+                out.append(("W-7", f"amend drops reserve roles {', '.join(sorted(lost))}"))
+            continue
+        n = nres.get(k)
+        for dim in ("usd", "token_requests"):
+            a = (r or {}).get(dim)
+            b = (n or {}).get(dim) if isinstance(n, dict) else None
+            if num(a) and (not num(b) or b < a):
+                out.append(("W-7", f"amend lowers reserve {k}.{dim} from {a} to {b}"))
+    oe = {e.get("id") for e in old.get("exceptions") or [] if isinstance(e, dict)}
+    for e in new.get("exceptions") or []:
+        if isinstance(e, dict) and e.get("id") not in oe:
+            out.append(("W-3", f"amend adds exception {e.get('id')}: an exception is frozen with the plan"))
+    return out
+
+
+# ---- the cycle directory ----------------------------------------------------------------------------------------
+
 class Cycle:
-    def __init__(self, plan_path):
-        self.plan_path = pathlib.Path(plan_path)
-        self.dir = self.plan_path.parent
-        self.journal = self.dir / "journal.jsonl"
-        self.grants_file = self.dir / "grants.json"
-        self.alarms = self.dir / "alarms.jsonl"
+    def __init__(self, d):
+        self.dir = os.path.abspath(d)
+        self.plan_path = os.path.join(self.dir, "route-plan.json")
+        self.journal_path = os.path.join(self.dir, "journal.jsonl")
+        self.res_path = os.path.join(self.dir, "reservations.json")
+        self.alarms_path = os.path.join(self.dir, "alarms.jsonl")
+        self.plan = None
+        self.plan_error = None
         try:
-            self.plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+            with open(self.plan_path, encoding="utf-8") as fh:
+                self.plan = json.load(fh)
         except FileNotFoundError:
-            raise Refusal("plan_invalid", f"no plan at {self.plan_path.name} in its cycle folder", 2)
+            self.plan_error = f"no route-plan.json in {d}"
         except (OSError, ValueError) as e:
-            raise Refusal("plan_invalid", f"the plan cannot be read: {e.__class__.__name__}", 2)
-        self.problems = plan_problems(self.plan)
+            self.plan_error = f"route-plan.json cannot be read: {e.__class__.__name__}"
+
+    # plan
+    def need_plan(self):
+        if self.plan_error:
+            raise Usage(self.plan_error)
+        probs = schema_problems(self.plan)
+        if probs:
+            raise Usage("route-plan.json: " + "; ".join(probs))
+        return self.plan
 
     @property
-    def cycle_id(self):
-        return self.plan.get("cycle", "") if isinstance(self.plan, dict) else ""
+    def iteration(self):
+        return self.plan.get("iteration") if isinstance(self.plan, dict) else os.path.basename(self.dir)
 
     def step(self, sid):
-        if not isinstance(self.plan, dict) or not isinstance(self.plan.get("steps"), list):
-            return None
-        for s in self.plan["steps"]:
+        for s in (self.plan or {}).get("steps") or []:
             if isinstance(s, dict) and s.get("id") == sid:
                 return s
         return None
 
+    # lock
     @contextlib.contextmanager
     def lock(self):
-        self.dir.mkdir(parents=True, exist_ok=True)
+        os.makedirs(self.dir, exist_ok=True)
         if fcntl is None:
             yield
             return
-        with open(self.dir / ".cycle.lock", "a") as fh:
+        with open(os.path.join(self.dir, ".lock"), "a") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
             try:
                 yield
             finally:
                 fcntl.flock(fh, fcntl.LOCK_UN)
 
-    def lines(self):
-        """Every journal line. A line that is not a JSON object stops the cycle: a torn or planted line
-        could hide a cost, and a cost is never read as zero."""
-        if not self.journal.exists():
+    # journal
+    def events(self):
+        if not os.path.exists(self.journal_path):
             return []
         out = []
-        try:
-            text = self.journal.read_text(encoding="utf-8")
-        except (OSError, ValueError) as e:
-            raise Refusal("plan_invalid", f"{self.journal.name} cannot be read ({e.__class__.__name__}); "
-                          "repair it before the cycle goes on", 2)
-        for n, raw in enumerate(text.splitlines(), 1):
-            if not raw.strip():
-                continue
-            try:
-                x = json.loads(raw)
-            except ValueError:
-                x = None
-            if not isinstance(x, dict):
-                raise Refusal("plan_invalid", f"{self.journal.name} line {n} is not a JSON object; "
-                              "repair it before the cycle goes on", 2)
-            out.append(x)
+        with open(self.journal_path, encoding="utf-8", errors="strict") as fh:
+            for n, raw in enumerate(fh, 1):
+                if not raw.strip():
+                    continue
+                try:
+                    x = json.loads(raw)
+                except ValueError:
+                    x = None
+                if not isinstance(x, dict) or not isinstance(x.get("event"), str):
+                    # A torn or planted line could hide a cost: stop, never read it as nothing.
+                    raise Usage(f"journal.jsonl line {n} is not a cycle-journal/1 event; repair it first")
+                out.append(x)
         return out
 
-    def append(self, path, rec):
-        if path == self.journal and rec.get("event") == "call" and "counted_usd" not in rec:
-            rec["counted_usd"] = self.counted(rec)  # frozen: a later re-cut of the plan never re-prices it
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec) + "\n")
+    def append(self, ev):
+        ev = {"at": iso(now_dt()), "iteration": self.iteration, **ev}
+        with open(self.journal_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(ev, ensure_ascii=False, sort_keys=False) + "\n")
+        return ev
 
-    def grants(self):
-        if not self.grants_file.exists():
+    def frozen_hash(self, evs):
+        h = None
+        for e in evs:
+            if e.get("event") in ("plan-frozen", "plan-amend"):
+                h = e.get("plan_sha256")
+        return h
+
+    def sealed(self, evs):
+        return any(e.get("event") == "seal-final" for e in evs)
+
+    # reservations
+    def reservations(self):
+        if not os.path.exists(self.res_path):
             return {}
         try:
-            g = json.loads(self.grants_file.read_text(encoding="utf-8"))
+            with open(self.res_path, encoding="utf-8") as fh:
+                doc = json.load(fh)
         except (OSError, ValueError):
-            g = None
-        def good(v):
-            return (isinstance(v, dict) and all(isinstance(v.get(k), str) for k in ("state", "step", "route", "model"))
-                    and isinstance(v.get("session", ""), str) and (v.get("usd") is None or _num(v.get("usd"))))
-        if not isinstance(g, dict) or not all(good(v) for v in g.values()):
-            raise Refusal("plan_invalid", f"{self.grants_file.name} is not an object of whole grants (state, "
-                          "step, route, model); nothing is granted until it is repaired", 2)
-        return g
+            raise Usage("reservations.json cannot be read; repair it first")
+        res = doc.get("open") if isinstance(doc, dict) else None
+        if not isinstance(res, dict):
+            raise Usage("reservations.json has no `open` object")
+        return res
 
-    def save_grants(self, g):
-        tmp = self.grants_file.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(g, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, self.grants_file)
+    def save_reservations(self, res):
+        tmp = self.res_path + f".{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"schema": "cycle-reservations/1", "open": res}, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.res_path)
 
-    def counted(self, x):
-        """What one call line counts: its cost, or when that is unknown or not a finite number, its
-        step's whole budget (the cycle's for a step the plan does not name)."""
-        if _num(x.get("counted_usd")):
-            return float(x["counted_usd"])
-        c = x.get("cost_usd")
-        if _num(c):
-            return float(c)
-        st = self.step(x.get("step"))
-        if st and _num(st.get("budget_usd")):
-            return float(st["budget_usd"])
-        if x.get("route") == "subscription":
-            return 0.0  # no tokens move on the subscription; a priced subscription step was handled above
-        cb = self.plan.get("budget_usd") if isinstance(self.plan, dict) else None
-        return float(cb) if _num(cb) else 0.0  # a plan too broken to price stops every verb anyway
+    # alarms (the hook's file, alarm.py's format: newest record per key wins)
+    def alarms(self):
+        state = {}
+        try:
+            with open(self.alarms_path, encoding="utf-8") as fh:
+                for raw in fh:
+                    try:
+                        rec = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if isinstance(rec, dict) and rec.get("key"):
+                        state[rec["key"]] = {**state.get(rec["key"], {}), **rec}
+        except FileNotFoundError:
+            pass
+        return state
 
-    def spent(self, sid=None):
-        return round(sum(self.counted(x) for x in self.lines()
-                         if x.get("event") == "call" and (sid is None or x.get("step") == sid)), 8)
-
-    def ended_sessions(self, g):
-        return {v.get("session") for v in g.values() if v.get("state") in ("claimed", "spent") and v.get("session")}
+    def undelivered(self):
+        return sorted(k for k, r in self.alarms().items() if not r.get("delivered"))
 
 
-def identity(a):
-    return {k: getattr(a, k, None) or "" for k in ("agent", "session", "machine", "account")}
+# ---- usage arithmetic -------------------------------------------------------------------------------------------
+
+def holds_slot(step):
+    """A Studio session holds one of the cycle's slots and its minutes until verified termination (D-10, D-34):
+    subscription steps planned on a studio machine, judges excepted, and their fallbacks (a MacBook fallback run
+    keeps the slot). A step says otherwise with `slot`. Slot-holding steps are the dispatches W-10 checks."""
+    if isinstance(step.get("slot"), bool):
+        return step["slot"]
+    return (step.get("route") == "subscription" and step.get("role") != "judge"
+            and str(step.get("machine", "")).startswith("studio"))
 
 
-def journal_line(c, event, a, step=None, route=None, model=None, cost=None, generation=None,
-                 grant=None, fallback=False, verdict="allowed", reason=None, detail=None):
-    st = c.step(step) if step else None
-    rec = {"schema": JOURNAL_SCHEMA, "at": now(), "cycle": c.cycle_id, "event": event,
-           "step": step or "", "role": (st or {}).get("role", ""), **identity(a),
-           "route": route or "", "model": model or "", "cost_usd": cost,
-           "generation": generation or "", "grant": grant or "", "fallback": bool(fallback),
-           "verdict": verdict, "reason": reason}
-    if detail:
-        rec["detail"] = detail
+def token_requests(evs):
+    """Every token request: one per tokens `authorize`, and a tokens `call` nobody authorized counts too."""
+    auth = [e for e in evs if e.get("event") == "authorize" and e.get("route") == "tokens"]
+    keys = {(e.get("step"), e.get("actor")) for e in auth}
+    stray = [e for e in evs if e.get("event") == "call" and e.get("route") == "tokens"
+             and (e.get("step"), e.get("actor")) not in keys]
+    return auth + stray
+
+
+def usage(cy, evs, res):
+    plan = cy.plan
+    exempt_roles = set((plan.get("reserve") or {}).get("roles") or [])
+    used = {"usd": 0.0, "token_requests": 0, "slots": 0, "session_minutes": 0.0, "judge_calls": 0}
+    held = {"usd": 0.0, "token_requests": 0, "slots": 0, "session_minutes": 0.0, "judge_calls": 0}
+    for e in evs:
+        if e.get("event") == "call":
+            c = e.get("cost_usd")
+            used["usd"] += c if num(c) else 0
+            st = cy.step(e.get("step")) or {}
+            if holds_slot(st) and num(e.get("seconds")):
+                used["session_minutes"] += e["seconds"] / 60.0
+        elif e.get("event") == "authorize" and e.get("role") == "judge":
+            used["judge_calls"] += 1
+        elif e.get("event") == "release" and num(e.get("minutes_counted")) and not any(
+                x.get("event") == "call" and x.get("reservation") == e.get("reservation") for x in evs):
+            used["session_minutes"] += e["minutes_counted"]
+    used["token_requests"] = len(token_requests(evs))
+    for r in res.values():
+        held["usd"] += r.get("usd_open", 0)
+        if r.get("slot"):
+            held["slots"] += 1
+            held["session_minutes"] += max(0.0, r.get("minutes", 0) - r.get("minutes_used", 0))
+    # Money and token requests set aside for exempt roles that have not drawn them yet.
+    reserve = {"usd": 0.0, "token_requests": 0}
+    for k, r in (plan.get("reserve") or {}).items():
+        if k == "roles" or not isinstance(r, dict):
+            continue
+        drawn = any(e.get("event") == "authorize" and e.get("step") == k for e in evs)
+        if not drawn:
+            reserve["usd"] += r.get("usd", 0) if num(r.get("usd")) else 0
+            reserve["token_requests"] += r.get("token_requests", 0) if num(r.get("token_requests")) else 0
+    return used, held, reserve, exempt_roles
+
+
+def caps(plan):
+    b = plan.get("budget") or {}
+    return {k: b.get(k) for k in ("usd", "token_requests", "slots", "session_minutes", "judge_calls")}
+
+
+def stop_reasons(cy, evs, res):
+    used, held, reserve, _ = usage(cy, evs, res)
+    c = caps(cy.plan)
+    out = []
+    spent = used["usd"] + held["usd"]
+    if num(c["usd"]) and spent > 0 and spent >= c["usd"] - reserve["usd"] - 1e-9:
+        out.append(f"usd {round(used['usd'] + held['usd'], 6)} of {c['usd']} (reserve {reserve['usd']} kept)")
+    if num(c["session_minutes"]) and used["session_minutes"] + held["session_minutes"] >= c["session_minutes"]:
+        out.append(f"session_minutes {round(used['session_minutes'] + held['session_minutes'], 1)} of "
+                   f"{c['session_minutes']}")
+    return out
+
+
+def expired(cy, res):
+    out = []
+    t = now_dt()
+    for rid, r in res.items():
+        if not r.get("slot"):
+            continue
+        at = parse_iso(r.get("at"))
+        if at and (t - at).total_seconds() / 60.0 > r.get("minutes", 0) + EXPIRY_GRACE_MIN:
+            out.append(rid)
+    return out
+
+
+# ---- alarms -----------------------------------------------------------------------------------------------------
+
+def escalate_cmd(cy):
+    env = os.environ.get("CYCLE_GUARD_ESCALATE")
+    hook = env if env else ((cy.plan or {}).get("hooks") or {}).get("escalate") if isinstance(cy.plan, dict) else None
+    if isinstance(hook, list) and hook and all(isinstance(x, str) for x in hook):
+        return list(hook)
+    if isinstance(hook, str) and hook.strip():
+        return shlex.split(hook)
+    return None
+
+
+def raise_alarm(cy, rule, step, reason, actor):
+    """One alarm per key W-<n>:<step> (W-9). A delivered key is never raised again; an undelivered one is retried
+    through the hook. A hook that cannot run leaves an undelivered record, so `gate` stays shut."""
+    key = f"{rule}:{step}"
+    prior = cy.alarms().get(key)
+    if prior and prior.get("delivered"):
+        return key
+    cmd = escalate_cmd(cy)
+    ran = False
+    if cmd:
+        try:
+            subprocess.run(cmd + ["--dir", cy.dir, "--rule", rule, "--step", step, "--reason", reason[:500],
+                                  "--actor", actor or "cycle-guard"],
+                           capture_output=True, text=True, timeout=HOOK_TIMEOUT)
+            ran = True
+        except (OSError, subprocess.SubprocessError):
+            ran = False
+    if not cmd:
+        print(f"CEO: cycle {cy.iteration}: {key} {reason}", file=sys.stderr)
+    if key not in cy.alarms():
+        with open(cy.alarms_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"schema": "cycle-alarm/1", "key": key, "rule": rule, "step": step,
+                                 "reason": reason[:500], "actor": actor, "iteration": cy.iteration,
+                                 "at": iso(now_dt()), "delivered": False,
+                                 "error": "hook ran and wrote nothing" if ran else "no escalate hook could run",
+                                 "by": "cycle_guard"}, ensure_ascii=False) + "\n")
+    if not prior:
+        cy.append({"event": "alarm", "step": step, "actor": actor, "rule": rule, "key": key,
+                   "delivered": bool(cy.alarms().get(key, {}).get("delivered"))})
+    return key
+
+
+def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
+    """Print the refusal; outside a dry run journal it and alarm once per key. Returns exit 3."""
+    print(f"refused: {rule} {reason}")
+    if dry:
+        return 3
+    if not os.path.isdir(cy.dir):
+        # No cycle directory to journal in: the refusal still reaches a person.
+        print(f"CEO: cycle {os.path.basename(cy.dir)}: {rule} {reason}", file=sys.stderr)
+        return 3
+    try:
+        evs = cy.events()
+        if cy.sealed(evs):
+            return 3
+    except Usage:
+        pass
+    ev = {"event": "refuse", "step": step, "actor": actor, "rule": rule, "reason": reason[:500]}
+    ev.update(extra or {})
+    cy.append(ev)
+    raise_alarm(cy, rule, step or "cycle", reason, actor)
+    return 3
+
+
+# ---- commands ---------------------------------------------------------------------------------------------------
+
+def cmd_plan(a):
+    cy = Cycle(a.dir)
+    plan = cy.need_plan()
+    probs = rule_problems(plan)
+    if a.plan_cmd == "check":
+        for rule, reason in probs:
+            print(f"refused: {rule} {reason}")
+        if probs:
+            return 3
+        print(f"ok: plan {plan['iteration']} ({plan['kind']}) sha256 {plan_hash(plan)[:16]}")
+        return 0
+    with cy.lock():
+        evs = cy.events()
+        if cy.sealed(evs):
+            print("refused: W-8 the journal is sealed (seal-final)")
+            return 3
+        if probs:
+            for rule, reason in probs:
+                print(f"refused: {rule} {reason}")
+            if a.plan_cmd == "amend" or not a.check_only:
+                return refuse(cy, probs[0][0], f"plan {a.plan_cmd}: {probs[0][1]}", "plan", getattr(a, "by", None))
+            return 3
+        h = plan_hash(plan)
+        current = cy.frozen_hash(evs)
+        if a.plan_cmd == "freeze":
+            lr = os.path.join(cy.dir, "lessons-read.json")
+            try:
+                with open(lr, encoding="utf-8") as fh:
+                    lessons = json.load(fh)
+                ok = isinstance(lessons, dict) and (lessons.get("lessons") == "none"
+                                                    or (isinstance(lessons.get("lessons"), list)
+                                                        and all(isinstance(x, dict) and x.get("stamp")
+                                                                for x in lessons["lessons"])))
+            except (OSError, ValueError):
+                ok = False
+            if not ok:
+                reason = "plan freeze needs lessons-read.json with stamps, or lessons: none for a first iteration"
+                if a.check_only:
+                    print(f"refused: W-1 {reason}")
+                    return 3
+                return refuse(cy, "W-1", reason, "plan", None)
+            if current == h:
+                print(f"ok: plan already frozen sha256 {h[:16]}")
+                return 0
+            if current is not None:
+                reason = "the plan differs from the frozen one: change it with plan amend --reason --by"
+                if a.check_only:
+                    print(f"refused: W-1 {reason}")
+                    return 3
+                return refuse(cy, "W-1", reason, "plan", None)
+            if a.check_only:
+                print(f"ok: plan would freeze sha256 {h[:16]}")
+                return 0
+            save_frozen(cy, plan, h)
+            cy.append({"event": "plan-frozen", "plan_sha256": h, "kind": plan["kind"]})
+            print(f"ok: plan frozen sha256 {h[:16]}")
+            return 0
+        # amend
+        if current is None:
+            return refuse(cy, "W-1", "plan amend before any freeze: freeze first", "plan", a.by)
+        if current == h:
+            print(f"ok: plan unchanged sha256 {h[:16]}")
+            return 0
+        old = load_frozen(cy, current)
+        if old is None:
+            return refuse(cy, "W-1", f"the frozen plan {current[:16]} has no copy in frozen/; cannot compare",
+                          "plan", a.by)
+        ap = amend_problems(old, plan)
+        if ap:
+            for rule, reason in ap:
+                print(f"refused: {rule} {reason}")
+            return refuse(cy, ap[0][0], f"plan amend: {ap[0][1]}", "plan", a.by)
+        save_frozen(cy, plan, h)
+        cy.append({"event": "plan-amend", "plan_sha256": h, "previous_sha256": current, "kind": plan["kind"],
+                   "reason": a.reason, "by": a.by})
+        print(f"ok: plan amended sha256 {h[:16]} (was {current[:16]})")
+        return 0
+
+
+def save_frozen(cy, plan, h):
+    d = os.path.join(cy.dir, "frozen")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, h + ".json"), "w", encoding="utf-8") as fh:
+        json.dump(plan, fh, ensure_ascii=False, indent=1)
+
+
+def load_frozen(cy, h):
+    try:
+        with open(os.path.join(cy.dir, "frozen", h + ".json"), encoding="utf-8") as fh:
+            p = json.load(fh)
+        return p if plan_hash(p) == h else None
+    except (OSError, ValueError):
+        return None
+
+
+def check_plan_intact(cy, evs):
+    """W-1: a frozen plan whose file still hashes to the last freeze or amend."""
+    h = cy.frozen_hash(evs)
+    if h is None:
+        raise Refused("W-1", "no frozen plan: run plan freeze first")
+    if plan_hash(cy.plan) != h:
+        raise Refused("W-1", "route-plan.json differs from the frozen plan and no plan-amend records it")
+    probs = rule_problems(cy.plan)
+    if probs:
+        raise Refused(probs[0][0], "the frozen plan breaks a rule: " + probs[0][1])
+
+
+def route_of(step, entry):
+    """A fallback entry's fields, inheriting route and machine from the step. A missing model is the step's on the
+    same provider (another account), and the provider's default (any model) on another provider."""
+    provider = entry.get("provider", step.get("provider"))
+    model = entry.get("model") or (step.get("model") if provider == step.get("provider") else None)
+    return {"route": entry.get("route", step.get("route")), "provider": provider,
+            "model": model, "machine": entry.get("machine", step.get("machine")),
+            "pool": entry.get("pool"), "budget": entry.get("budget")}
+
+
+def matches(want, a):
+    return (want["route"] == a.route and want["provider"] == a.provider and want["machine"] == a.machine
+            and (want["model"] is None or want["model"] == a.model))
+
+
+def authorize_checks(cy, a, evs, res):
+    """Every refusal of W-1 to W-7 and W-10 for this request. Returns the reservation to write."""
+    plan = cy.plan
+    if cy.sealed(evs):
+        raise Refused("W-8", "the journal is sealed (seal-final): nothing more runs in this iteration")
+    step = cy.step(a.step)
+    if step is None:
+        raise Refused("W-1", f"step {a.step} is not in the frozen plan")
+    check_plan_intact(cy, evs)
+    role = step.get("role")
+    mine = [e for e in evs if e.get("event") == "authorize" and e.get("step") == a.step]
+
+    # W-4: token actors are single use.
+    actor_auth = [e for e in evs if e.get("event") == "authorize" and e.get("actor") == a.actor]
+    if any(e.get("route") == "tokens" for e in actor_auth) or any(
+            e.get("event") == "call" and e.get("route") == "tokens" and e.get("actor") == a.actor for e in evs):
+        raise Refused("W-4", f"actor {a.actor} made a token request and is closed: a token agent ends after its step")
+    if a.route == "tokens" and actor_auth:
+        raise Refused("W-4", f"actor {a.actor} already ran step {actor_auth[0].get('step')}: a token request needs "
+                             "a fresh single-use actor")
+
+    # W-2 and W-5: the route is the step's own or the next listed fallback.
+    fbs = step.get("fallback") or []
+    used_fb = sum(1 for e in mine if e.get("fallback_index") is not None)
+    primary = route_of(step, {})
+    primary["model"] = step.get("model")
+    fb_index = None
+    if a.fallback_from:
+        if a.fallback_from not in (a.step, step.get("route"), step.get("provider")):
+            raise Refused("W-5", f"--fallback-from {a.fallback_from} names neither step {a.step} nor its route")
+        if used_fb >= len(fbs):
+            raise Refused("W-5", f"step {a.step} has no listed fallback left ({used_fb} used of {len(fbs)})")
+        want = route_of(step, fbs[used_fb])
+        if not matches(want, a):
+            listed = any(matches(route_of(step, f), a) for f in fbs)
+            raise Refused("W-5", f"{a.route}/{a.provider}/{a.model}@{a.machine} is "
+                                 + ("not the next listed fallback" if listed else "not a listed fallback")
+                                 + f" of {a.step} (next: {want['route']}/{want['provider']}/"
+                                   f"{want['model'] or 'any'}@{want['machine']})")
+        fb_index = used_fb
+    elif not matches(primary, a):
+        nxt = route_of(step, fbs[used_fb]) if used_fb < len(fbs) else None
+        if nxt and matches(nxt, a):
+            fb_index = used_fb
+        elif a.route == "tokens" and step.get("route") != "tokens":
+            raise Refused("W-5", f"step {a.step} ({role}) never falls back to tokens")
+        elif any(matches(route_of(step, f), a) for f in fbs):
+            raise Refused("W-5", f"{a.provider}/{a.model}@{a.machine} is a listed fallback of {a.step} but not the "
+                                 "next one")
+        else:
+            field = next(k for k in ("route", "provider", "model", "machine")
+                         if primary[k] is not None and primary[k] != getattr(a, k))
+            raise Refused("W-2", f"{field} {getattr(a, field)} is not the planned {primary[field]} of {a.step} "
+                                 "nor a listed fallback")
+    chosen = primary if fb_index is None else route_of(step, fbs[fb_index])
+    if fb_index is not None:
+        if chosen["route"] == "tokens":
+            raise Refused("W-5", f"a fallback of {a.step} onto tokens is never allowed")
+        if chosen["machine"] != step.get("machine") and role == "builder":
+            if not chosen.get("pool") or a.machine not in (pool_hosts(plan, chosen["pool"]) or []) \
+                    and not (a.machine == "macbook" and "local" in (pool_hosts(plan, chosen["pool"]) or [])):
+                raise Refused("W-5", f"fallback of {a.step} to {a.machine} lacks a pool holding that host (D-35)")
+
+    # W-3: the token cap, every request counted.
+    exception = None
+    if a.route == "tokens":
+        reqs = token_requests(evs)
+        role_of = {s["id"]: s.get("role") for s in plan["steps"]}
+        by_role = {}
+        for e in reqs:
+            r = e.get("role") or role_of.get(e.get("step"))
+            by_role[r] = by_role.get(r, 0) + 1
+        budget = plan["budget"]
+        cap = budget.get("token_requests", 2)
+        excs = [e for e in valid_exceptions(plan) if e["role"] == role]
+        if a.exception and not any(e["id"] == a.exception for e in excs):
+            raise Refused("W-3", f"exception {a.exception} is not a valid W-3 exception for role {role} in this "
+                                 "frozen plan (rule, role, iteration, owner_word)")
+        if a.exception:
+            excs = [e for e in excs if e["id"] == a.exception]
+        roles_now = set(by_role) | {role}
+        normal_ok = (by_role.get(role, 0) == 0 and len(reqs) < cap
+                     and len(roles_now) <= budget.get("token_roles", 2))
+        if not normal_ok:
+            for e in excs:
+                spent = sum(1 for x in evs if x.get("event") == "authorize" and x.get("exception") == e["id"])
+                if spent < e["requests"]:
+                    exception = e["id"]
+                    break
+            if exception is None:
+                if by_role.get(role, 0):
+                    raise Refused("W-3", f"role {role} already has {by_role[role]} request: a token role has one "
+                                         "request; a failed or cut answer falls back to its subscription route, never "
+                                         "a paid retry")
+                if len(reqs) >= cap:
+                    raise Refused("W-3", f"the iteration already has {len(reqs)} token requests (cap {cap})")
+                raise Refused("W-3", f"role {role} would be token role {len(roles_now)}, above budget.token_roles "
+                                     f"{budget.get('token_roles', 2)}")
+
+    # W-6: attempts and the worst case.
+    sb = (chosen.get("budget") if isinstance(chosen.get("budget"), dict) else None) or step.get("budget") or {}
+    attempts = (step.get("budget") or {}).get("attempts", 0)
+    tried = mine
+    if step.get("route") == "tokens":
+        # A token step's attempts are its token requests; each subscription fallback has its own count
+        # (fallback budget.attempts, default 1), so the one paid request never starves the D-3 fallback.
+        tried = [e for e in mine if e.get("fallback_index") == fb_index]
+        if fb_index is not None:
+            attempts = (fbs[fb_index].get("budget") or {}).get("attempts", 1)
+    if len(tried) >= attempts and exception is None:
+        raise Refused("W-6", f"step {a.step} used {len(tried)} of {attempts} attempts")
+    spent_step = sum(e.get("cost_usd", 0) for e in evs if e.get("event") == "call" and e.get("step") == a.step
+                     and num(e.get("cost_usd")))
+    if fb_index is not None and chosen["route"] == "subscription" and not isinstance(chosen.get("budget"), dict):
+        sb = {"usd": 0}  # a subscription fallback costs no money unless its entry says so
+    worst = a.usd if a.usd is not None else sb.get("usd", 0)
+    if a.usd is not None and a.usd > sb.get("usd", 0) + 1e-9:
+        raise Refused("W-6", f"worst case {a.usd} USD is over step {a.step}'s {sb.get('usd', 0)} USD")
+    if spent_step + worst > (step.get("budget") or {}).get("usd", 0) + 1e-9 and worst > 0:
+        raise Refused("W-6", f"step {a.step} spent {round(spent_step, 6)} USD; {worst} more passes its "
+                             f"{(step.get('budget') or {}).get('usd', 0)} USD")
+
+    # W-10: a dispatch carries its links; a restart of the same step inherits them.
+    slot = holds_slot(step)
+    tags = split_tags(a.tags)
+    linked = any(e.get("request") and e.get("thread") and e.get("tags") for e in mine)
+    if slot and not linked or a.request or a.thread or a.tags:
+        if slot and not linked:
+            for k in ("request", "thread"):
+                if not getattr(a, k):
+                    raise Refused("W-10", f"missing --{k}: a dispatch carries request id, thread id and tags")
+        need = [t for t in (plan.get("tags") or ["#cycle-v2"]) if isinstance(t, str)]
+        if "#cycle-v2" not in need:
+            need.append("#cycle-v2")
+        if (slot and not linked) or a.tags:
+            missing = [t for t in need if t not in tags]
+            if missing:
+                raise Refused("W-10", f"missing tag {', '.join(missing)} (have {', '.join(tags) or 'none'})")
+
+    # W-7: the cycle's dimensions, reserved atomically; exempt roles still count but are not stopped.
+    exempt = role in set((plan.get("reserve") or {}).get("roles") or [])
+    used, held, reserve, _ = usage(cy, evs, res)
+    c = caps(plan)
+    minutes = (step.get("budget") or {}).get("minutes", 0) if slot else 0
+    if not exempt:
+        stops = stop_reasons(cy, evs, res)
+        if stops:
+            raise Refused("W-7", "STOP: " + "; ".join(stops))
+        if num(c["usd"]) and used["usd"] + held["usd"] + worst > c["usd"] - reserve["usd"] + 1e-9 and worst > 0:
+            raise Refused("W-7", f"usd: {round(used['usd'] + held['usd'], 6)} used or held + {worst} passes the "
+                                 f"cycle's {c['usd']} less the reserve {reserve['usd']}")
+        if a.route == "tokens" and exception is None and num(c["token_requests"]) \
+                and used["token_requests"] + 1 > c["token_requests"] - reserve["token_requests"]:
+            raise Refused("W-7", f"token_requests: {used['token_requests']} used; the rest is the reserve's "
+                                 f"({reserve['token_requests']})")
+        if role == "judge" and num(c["judge_calls"]) and used["judge_calls"] + 1 > c["judge_calls"]:
+            raise Refused("W-7", f"judge_calls: {used['judge_calls']} of {c['judge_calls']} used")
+        if slot and num(c["slots"]) and held["slots"] + 1 > c["slots"]:
+            raise Refused("W-7", f"slots: {held['slots']} of {c['slots']} held until verified termination")
+        if slot and num(c["session_minutes"]) and \
+                used["session_minutes"] + held["session_minutes"] + minutes > c["session_minutes"] + 1e-9:
+            raise Refused("W-7", f"session_minutes: {round(used['session_minutes'] + held['session_minutes'], 1)} "
+                                 f"used or held + {minutes} passes {c['session_minutes']}")
+    return {"step": a.step, "actor": a.actor, "role": role, "route": a.route, "provider": a.provider,
+            "model": a.model, "machine": a.machine, "usd_open": worst, "slot": slot, "minutes": minutes,
+            "minutes_used": 0, "at": iso(now_dt()), "exempt": exempt,
+            "attempt": len(mine) + 1, "fallback_index": fb_index, "exception": exception,
+            "links": {"request": a.request, "thread": a.thread, "tags": tags}}
+
+
+def cmd_authorize(a):
+    cy = Cycle(a.dir)
+    if cy.plan_error:
+        return refuse(cy, "W-1", f"{cy.plan_error}: no plan, no run", a.step, a.actor, dry=a.dry_run)
+    cy.need_plan()
+    if a.route not in ROUTES:
+        raise Usage("--route must be subscription or tokens")
+    if a.usd is not None and not num(a.usd):
+        raise Usage("--usd must be a finite, non-negative number")
+    with cy.lock():
+        evs = cy.events()
+        res = cy.reservations()
+        try:
+            for rid in expired(cy, res):
+                r = res[rid]
+                if not a.dry_run:
+                    raise_alarm(cy, "W-6", r["step"], f"reservation {rid} of {r['step']} passed its "
+                                                      f"{r['minutes']} min + {EXPIRY_GRACE_MIN}: stop it "
+                                                      "(studio idle stop), the slot stays held", r.get("actor"))
+            r = authorize_checks(cy, a, evs, res)
+        except Refused as e:
+            return refuse(cy, e.rule, e.reason, a.step, a.actor, dry=a.dry_run)
+        if a.dry_run:
+            print(f"would authorize: {a.step} attempt {r['attempt']} route {a.route}"
+                  + (f" fallback {r['fallback_index']}" if r["fallback_index"] is not None else "")
+                  + (f" exception {r['exception']}" if r["exception"] else ""))
+            return 0
+        rid = uuid.uuid4().hex[:12]
+        res[rid] = r
+        cy.save_reservations(res)
+        ev = {"event": "authorize", "step": a.step, "actor": a.actor, "role": r["role"], "route": a.route,
+              "provider": a.provider, "model": a.model, "machine": a.machine, "attempt": r["attempt"],
+              "planned": True, "reservation": rid, "usd_reserved": r["usd_open"]}
+        if r["fallback_index"] is not None:
+            ev["fallback_index"] = r["fallback_index"]
+        if r["exception"]:
+            ev["exception"] = r["exception"]
+        for k in ("request", "thread"):
+            if getattr(a, k):
+                ev[k] = getattr(a, k)
+        if r["links"]["tags"]:
+            ev["tags"] = r["links"]["tags"]
+        if a.pulse_dir:
+            ev["pulse_dir"] = a.pulse_dir
+        cy.append(ev)
+        if r["fallback_index"] is not None:
+            cy.append({"event": "fallback", "step": a.step, "actor": a.actor, "fallback_index": r["fallback_index"],
+                       "route": a.route, "provider": a.provider, "model": a.model, "machine": a.machine,
+                       "from": a.fallback_from or a.step})
+        print(f"authorized: {a.step} attempt {r['attempt']} reservation {rid}")
+        return 0
+
+
+def cmd_record(a):
+    cy = Cycle(a.dir)
+    if a.import_file:
+        return record_import(cy, a)
+    if not a.step or not a.actor:
+        raise Usage("record needs --step and --actor (or --import FILE)")
+    if a.event:
+        if a.event not in OBSERVED_EVENTS:
+            raise Usage(f"--event must be one of {', '.join(OBSERVED_EVENTS)}")
+        with cy.lock():
+            evs = cy.events()
+            if cy.sealed(evs):
+                print("refused: W-8 the journal is sealed (seal-final)")
+                return 3
+            ev = {"event": a.event, "step": a.step, "actor": a.actor}
+            for k in ("outcome", "session", "ref"):
+                if getattr(a, k):
+                    ev[k] = getattr(a, k)
+            cy.append(ev)
+        print(f"recorded: {a.event} {a.step}")
+        return 0
+    if a.outcome not in OUTCOMES:
+        raise Usage(f"--outcome must be one of {', '.join(OUTCOMES)}")
+    if a.seconds is None or not num(a.seconds):
+        raise Usage("--seconds must be a finite, non-negative number")
+    cost_known = a.cost_usd is not None and num(a.cost_usd)
+    with cy.lock():
+        evs = cy.events()
+        if cy.sealed(evs):
+            print("refused: W-8 the journal is sealed (seal-final)")
+            return 3
+        res = cy.reservations() if not cy.plan_error else {}
+        mine = [(rid, r) for rid, r in res.items() if r.get("step") == a.step and r.get("actor") == a.actor
+                and not r.get("recorded")]
+        mine.sort(key=lambda x: x[1].get("at", ""))
+        step = cy.step(a.step) if not cy.plan_error else None
+        rid, r = mine[-1] if mine else (None, None)
+        late = None
+        if r is None:
+            # A session released before its call was recorded: the authorize stands, nothing is left to settle.
+            calls = {e.get("reservation") for e in evs if e.get("event") == "call"}
+            late = next((e for e in reversed(evs) if e.get("event") == "release" and e.get("step") == a.step
+                         and e.get("actor") == a.actor and e.get("reservation") not in calls), None)
+            if late:
+                rid, r = late["reservation"], dict(late)
+        cost = a.cost_usd if cost_known else ((step or {}).get("budget") or {}).get("usd", 0) or 0
+        ev = {"event": "call", "step": a.step, "actor": a.actor,
+              "route": (r or {}).get("route") or a.route or (step or {}).get("route"),
+              "provider": (r or {}).get("provider") or a.provider or (step or {}).get("provider"),
+              "model": a.model or (r or {}).get("model") or (step or {}).get("model"),
+              "account": hashed_account(a.account),
+              "machine": (r or {}).get("machine") or a.machine or (step or {}).get("machine"),
+              "session": a.session, "seconds": a.seconds, "cost_usd": cost, "cost_known": cost_known,
+              "tokens_in": a.tokens_in, "tokens_out": a.tokens_out, "outcome": a.outcome, "ref": a.ref,
+              "finish": a.finish}
+        if a.pool:
+            ev["pool"] = a.pool
+        if rid:
+            ev["reservation"] = rid
+        cy.append({k: v for k, v in ev.items() if v is not None})
+        if r is not None and late is None:
+            r["recorded"] = True
+            r["usd_open"] = 0
+            if r.get("slot"):
+                r["minutes_used"] = min(r.get("minutes", 0), a.seconds / 60.0)
+                res[rid] = r
+            else:
+                del res[rid]
+            cy.save_reservations(res)
+        if step is None:
+            return refuse(cy, "W-1", f"a call of {a.step}, a step not in the plan, was journaled and counted",
+                          a.step, a.actor)
+        if r is None:
+            return refuse(cy, "W-8", f"a call of {a.step} by {a.actor} with no authorize before it was journaled "
+                                     "and counted", a.step, a.actor)
+        sb = (step.get("budget") or {}).get("usd", 0)
+        spent = sum(e.get("cost_usd", 0) for e in cy.events() if e.get("event") == "call"
+                    and e.get("step") == a.step and num(e.get("cost_usd")))
+        if spent > sb + 1e-9:
+            print(f"deviation: W-6 step {a.step} spent {round(spent, 6)} USD of {sb}")
+            cy.append({"event": "deviation", "step": a.step, "actor": a.actor, "rule": "W-6",
+                       "reason": f"spent {round(spent, 6)} USD of {sb}"})
+            raise_alarm(cy, "W-6", a.step, f"step spent {round(spent, 6)} USD of its {sb}", a.actor)
+            return 4
+    print(f"recorded: call {a.step} {a.outcome}" + ("" if cost_known else " (cost unknown: counted as the step's "
+                                                                          "whole budget)"))
+    return 0
+
+
+def record_import(cy, a):
+    try:
+        with open(a.import_file, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except (OSError, ValueError) as e:
+        raise Usage(f"--import {a.import_file} cannot be read: {e.__class__.__name__}")
+    recs, bad = [], []
+    for n, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        try:
+            x = json.loads(raw)
+        except ValueError:
+            x = None
+        if not (isinstance(x, dict) and x.get("event") in IMPORT_EVENTS and isinstance(x.get("step"), str)):
+            bad.append(n)
+            continue
+        recs.append((hashlib.sha256(canon(x).encode("utf-8")).hexdigest()[:24], x))
+    if bad:
+        raise Usage(f"--import {a.import_file}: lines {', '.join(map(str, bad))} are not watcher events; nothing "
+                    "imported")
+    src = os.path.basename(a.import_file)
+    with cy.lock():
+        evs = cy.events()
+        if cy.sealed(evs):
+            print("refused: W-8 the journal is sealed (seal-final)")
+            return 3
+        seen = {e.get("import_id") for e in evs if e.get("import_id")}
+        n = 0
+        for iid, x in recs:
+            if iid in seen:
+                continue
+            seen.add(iid)
+            ev = {k: v for k, v in x.items() if k not in ("at", "iteration")}
+            ev.update({"import_id": iid, "imported_from": src, "source_at": x.get("at")})
+            if "account" in ev:
+                ev["account"] = hashed_account(ev["account"])
+            cy.append(ev)
+            n += 1
+    print(f"imported: {n} new of {len(recs)} from {src}")
+    return 0
+
+
+def cmd_release(a):
+    cy = Cycle(a.dir)
+    cy.need_plan()
+    kind, _, ref = (a.evidence or "").partition(":")
+    with cy.lock():
+        evs = cy.events()
+        res = cy.reservations()
+        if kind not in EVIDENCE or not ref.strip():
+            return refuse(cy, "W-7", f"release of {a.step} needs --evidence <kind>:<ref> with kind one of "
+                                     f"{', '.join(EVIDENCE)} (verified termination, D-34)", a.step, a.actor)
+        mine = sorted(((rid, r) for rid, r in res.items() if r.get("step") == a.step and r.get("actor") == a.actor),
+                      key=lambda x: x[1].get("at", ""))
+        if not mine:
+            return refuse(cy, "W-7", f"no open reservation of {a.step} by {a.actor} to release", a.step, a.actor)
+        rid, r = mine[0]
+        if not r.get("recorded") and r.get("slot"):
+            at = parse_iso(r.get("at"))
+            r["minutes_used"] = min(r.get("minutes", 0), (now_dt() - at).total_seconds() / 60.0) if at else \
+                r.get("minutes", 0)
+        del res[rid]
+        cy.save_reservations(res)
+        ev = {"event": "release", "step": a.step, "actor": a.actor, "reservation": rid, "evidence": a.evidence,
+              "slot": bool(r.get("slot"))}
+        if r.get("slot") and not r.get("recorded"):
+            # No call yet: the elapsed minutes count until the call is recorded (a late record replaces them).
+            ev["minutes_counted"] = round(r["minutes_used"], 2)
+            ev.update({k: r[k] for k in ("route", "provider", "model", "machine")})
+        cy.append(ev)
+    print(f"released: {a.step} reservation {rid} ({kind})")
+    return 0
+
+
+def _ref_path(cy, ref):
+    path = ref.split("@", 1)[0] if ref else ""
+    for p in (path, os.path.join(cy.dir, path)):
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def _load(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def family_of(provider, model):
+    if provider == "openrouter":
+        return (model or "").split("/", 1)[0] or None
+    return FAMILY.get(provider)
+
+
+def judge_gate(cy, evs, g):
+    for j in g["judges"]:
+        jstep = cy.step(j)
+        calls = [e for e in evs if e.get("event") == "call" and e.get("step") == j and e.get("outcome") == "done"]
+        if not calls:
+            raise Refused("W-12", f"judge {j} has no done call with a judge-verdict/1 file")
+        p = _ref_path(cy, calls[-1].get("ref"))
+        v = _load(p) if p else None
+        if not isinstance(v, dict) or v.get("schema") != "judge-verdict/1":
+            raise Refused("W-12", f"judge {j}'s ref is not a readable judge-verdict/1 file")
+        if v.get("call_failed") or v.get("verdict") not in ("pass", "pass-with-fixes"):
+            raise Refused("W-12", f"judge {j} verdict is {v.get('verdict')!r}" + (" (call failed)" if v.get(
+                "call_failed") else ""))
+        if v.get("blocking"):
+            raise Refused("W-12", f"judge {j} lists {len(v['blocking'])} blocking point(s)")
+        judge = v.get("judge") or {}
+        if judge.get("route") not in (None, "subscription"):
+            raise Refused("W-12", f"judge {j} ran on {judge.get('route')}, not a subscription")
+        builders = [s for s in cy.plan["steps"] if j in (s.get("judges") or [])]
+        if jstep.get("cross_family_of") and cy.step(jstep["cross_family_of"]) not in builders:
+            builders.append(cy.step(jstep["cross_family_of"]))
+        jactor = judge.get("actor") or calls[-1].get("actor")
+        jfam = judge.get("family") or family_of(calls[-1].get("provider"), calls[-1].get("model"))
+        for b in builders:
+            bcalls = [e for e in evs if e.get("event") == "call" and e.get("step") == b["id"]]
+            if any(e.get("actor") == jactor for e in bcalls):
+                raise Refused("W-12", f"judge {j} actor {jactor} also built {b['id']}")
+            if jstep.get("cross_family_of") == b["id"]:
+                bfams = {family_of(e.get("provider"), e.get("model")) for e in bcalls} or {
+                    family_of(b.get("provider"), b.get("model"))}
+                if jfam in bfams:
+                    raise Refused("W-12", f"judge {j} is family {jfam}, the same as builder {b['id']}; "
+                                          "cross_family_of needs another family")
+    return {"type": "judge", "judges": g["judges"], "passed": True}
+
+
+def mechanical_gate(cy, g, repos):
+    root = repos.get(g["repo"]) or os.environ.get("CYCLE_REPO_" + g["repo"].upper().replace("-", "_")) or os.getcwd()
+    try:
+        p = subprocess.run(g["command"], cwd=root, capture_output=True, timeout=g.get("timeout_s", GATE_TIMEOUT))
+        code, out = p.returncode, p.stdout + p.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        code, out = None, str(e).encode()
+    rec = {"type": "mechanical", "repo": g["repo"], "command": g["command"], "exit": code,
+           "expect_exit": g["expect_exit"], "output_sha256": hashlib.sha256(out).hexdigest()}
+    if code != g["expect_exit"]:
+        raise Refused("W-13", f"mechanical gate {shlex.join(g['command'])} exited {code}, expected "
+                              f"{g['expect_exit']}")
+    rec["passed"] = True
     return rec
 
 
-def run_alarm(argv, rec):
-    """The alarm record goes to the host's command, or the CEO line is printed. Returns the hook outcome."""
-    if not argv:
-        print(rec["ceo_line"], file=sys.stderr)
-        return "printed"
-    try:
-        r = subprocess.run(argv, input=json.dumps(rec), text=True, capture_output=True, timeout=HOOK_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        outcome = f"failed: timeout after {HOOK_TIMEOUT}s"
-    except OSError as e:
-        outcome = f"failed: {e.__class__.__name__}"
-    else:
-        outcome = "ran" if r.returncode == 0 else f"failed: exit {r.returncode}"
-    if outcome != "ran":
-        print(rec["ceo_line"] + f" [alarm command {outcome}]", file=sys.stderr)
-    return outcome
+def final_gate(cy, evs, g):
+    sid = g["step"]
+    calls = [e for e in evs if e.get("event") == "call" and e.get("step") == sid]
+    for e in reversed(calls):
+        ref = e.get("ref") or ""
+        if e.get("route") == "tokens" and e.get("outcome") == "done" and "@" in ref:
+            gen = ref.rsplit("@", 1)[1]
+            p = _ref_path(cy, ref)
+            doc = _load(p) if p else None
+            if gen and gen != "none" and isinstance(doc, dict) and doc.get("generation") == gen:
+                return {"type": "final-verdict", "step": sid, "final": True, "receipt": ref, "passed": True}
+    nf = _load(os.path.join(cy.dir, "verdict-not-final.json"))
+    fell = any(e.get("event") == "fallback" and e.get("step") == sid for e in evs)
+    if isinstance(nf, dict) and nf.get("final") is False and fell:
+        return {"type": "final-verdict", "step": sid, "final": False, "ruling": "verdict-not-final.json",
+                "passed": True}
+    raise Refused("W-13", f"final-verdict gate: no verdict receipt with its generation id in a journal call, and no "
+                          f"verdict-not-final.json (final: false) after a fallback of {sid}")
 
 
-def alarm_argv(plan):
-    env_cmd = os.environ.get("TASK_PIPELINE_CYCLE_ALARM", "").strip()
-    if env_cmd:
+def cmd_gate(a):
+    cy = Cycle(a.dir)
+    cy.need_plan()
+    repos = {}
+    for r in a.repo or []:
+        name, _, path = r.partition("=")
+        if not name or not path:
+            raise Usage("--repo takes NAME=PATH")
+        repos[name] = path
+    step_key = f"gate.{a.stage}"
+    with cy.lock():
+        evs = cy.events()
         try:
-            return shlex.split(env_cmd)
-        except ValueError:
-            return ["<unparsable TASK_PIPELINE_CYCLE_ALARM>"]
-    ac = plan.get("alarm_command") if isinstance(plan, dict) else None
-    return ac if isinstance(ac, list) and ac and all(isinstance(x, str) for x in ac) else None
+            if cy.sealed(evs):
+                raise Refused("W-8", "the journal is sealed (seal-final)")
+            und = cy.undelivered()
+            if und:
+                raise Refused("W-9", f"undelivered alarm {', '.join(und)}: the gate stays shut until it is delivered")
+            try:
+                check_plan_intact(cy, evs)
+            except Refused as e:
+                raise Refused("W-13", "gate commands come from the frozen plan only: " + e.reason)
+            gl = cy.plan["gates"].get(a.stage)
+            if not gl:
+                raise Refused("W-13", f"stage {a.stage} declares no gate in the frozen plan")
+            for s in cy.plan["steps"]:
+                if s.get("stage") != a.stage:
+                    continue
+                n_auth = sum(1 for e in evs if e.get("event") == "authorize" and e.get("step") == s["id"])
+                n_call = sum(1 for e in evs if e.get("event") == "call" and e.get("step") == s["id"])
+                if n_call == 0 or n_call < n_auth:
+                    raise Refused("W-8", f"step {s['id']} has {n_auth} authorize and {n_call} call events: every "
+                                         "call is journaled before its stage closes")
+            results = []
+            for g in gl:
+                if g["type"] == "judge":
+                    results.append(judge_gate(cy, evs, g))
+                elif g["type"] == "mechanical":
+                    results.append(mechanical_gate(cy, g, repos))
+                else:
+                    results.append(final_gate(cy, evs, g))
+        except Refused as e:
+            return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor)
+        final = all(r.get("final", True) for r in results)
+        cy.append({"event": "gate", "stage": a.stage, "actor": a.actor, "passed": True, "final": final,
+                   "gates": results})
+    print(f"gate: {a.stage} passed ({len(results)} gate(s))" + ("" if final else
+                                                               "; verdict not final: cycle acceptance stays blocked"))
+    return 0
 
 
-def refuse(c, a, ref, journaled):
-    """Journal the refusal (unless the verb already wrote its line), write the alarm, run the hook."""
-    step = getattr(a, "step", None) or getattr(a, "_step", None)
-    usd = getattr(a, "usd", None)
-    event = "call" if getattr(a, "verb", "") == "record" else "refusal"
-    line = journal_line(c, event, a, step=step, route=getattr(a, "route", None),
-                        model=getattr(a, "model", None), cost=usd if _num(usd) else None,
-                        generation=getattr(a, "generation", None), grant=getattr(a, "grant", None),
-                        verdict="refused", reason=ref.reason, detail=ref.detail)
-    if not journaled:
-        try:
-            c.append(c.journal, line)
-        except OSError:
-            pass  # the alarm below still carries it
-    rec = dict(line, schema="cycle-alarm/1", ceo_line=(
-        f"ALARM cycle {c.cycle_id}: step {step or '?'} refused ({ref.reason}): {ref.detail}"))
-    rec["hook"] = run_alarm(alarm_argv(c.plan), rec)
-    try:
-        c.append(c.alarms, rec)
-    except OSError:
-        rec["alarm_record"] = "not_written"
-    return {"verdict": "invalid" if ref.code == 2 else "refused", "reason": ref.reason,
-            "detail": ref.detail, "cycle": c.cycle_id, "step": step or ""}
-
-
-def refuse_unloaded(plan_path, a, ref):
-    """A plan that cannot be loaded is the largest deviation of all: alarm beside where it should be."""
-    step = getattr(a, "step", None) or ""
-    rec = {"schema": "cycle-alarm/1", "at": now(), "cycle": "", "event": "refusal", "step": step,
-           **identity(a), "verdict": "refused", "reason": ref.reason, "detail": ref.detail,
-           "ceo_line": f"ALARM cycle ?: step {step or '?'} refused ({ref.reason}): {ref.detail}"}
-    rec["hook"] = run_alarm(alarm_argv(None), rec)
-    d = pathlib.Path(plan_path).parent if plan_path else None
-    written = "not_written"
-    if d is not None and d.is_dir():
-        try:
-            with open(d / "alarms.jsonl", "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec) + "\n")
-            written = "alarms.jsonl"
-        except OSError:
-            pass
-    return {"verdict": "invalid", "reason": ref.reason, "detail": ref.detail, "alarm_record": written}
-
-
-def match_route(st, route, model):
-    """(is_fallback) for an allowed route and model, or a Refusal."""
-    role = st.get("role")
-    if route == "tokens" and role not in TOKEN_ROLES:
-        raise Refusal("tokens_role_forbidden", f"step {st['id']!r} has role {role!r}; tokens only for "
-                      f"{' and '.join(TOKEN_ROLES)}")
-    if route == st.get("route") and model == st.get("model"):
-        return False
-    for fb in st.get("fallbacks", []) or []:
-        if fb.get("route") == route and fb.get("model") == model:
-            return True
-    listed = [f"{fb.get('route')}/{fb.get('model')}" for fb in st.get("fallbacks", []) or []]
-    raise Refusal("fallback_not_allowed", f"step {st['id']!r} runs {st.get('route')}/{st.get('model')}; "
-                  f"{route}/{model} is not among its fallbacks {listed or '(none)'}")
-
-
-def reserved(c, g, but_step):
-    """What live grants of other steps hold: issued or claimed, not yet recorded."""
-    return round(sum(float(v.get("usd") or 0) for v in g.values()
-                     if v.get("state") in ("issued", "claimed") and v.get("step") != but_step), 8)
-
-
-def check_budgets(c, st, usd, route, g):
-    step_spent, cycle_spent = c.spent(st["id"]), round(c.spent() + reserved(c, g, st["id"]), 8)
-    sb, cb = float(st.get("budget_usd", 0)), float(c.plan.get("budget_usd", 0))
-    if step_spent + usd > sb + 1e-9 or (route == "tokens" and step_spent >= sb):
-        raise Refusal("step_budget_exceeded", f"step {st['id']!r}: spent {step_spent} + {usd} against "
-                      f"its budget {sb}")
-    if cycle_spent + usd > cb + 1e-9 or (route == "tokens" and cycle_spent >= cb):
-        raise Refusal("cycle_budget_exceeded", f"cycle {c.cycle_id}: spent {cycle_spent} + {usd} against "
-                      f"its total {cb}")
-
-
-def _need_valid(c):
-    """A structurally broken plan stops every verb. A token-role violation is refused per step, at the
-    step that carries it, so the plan's other steps still run."""
-    broken = [p for p in c.problems if p["reason"] == "plan_invalid"]
-    if broken:
-        raise Refusal("plan_invalid", "; ".join(p["detail"] for p in broken[:5]), 2)
-
-
-def _need_usage(a):
-    if not getattr(a, "session", None):
-        raise Refusal("usage", f"{a.verb} needs --session: a caller that does not name its session "
-                      "cannot be held to the end of a token step", 2)
-    usd = getattr(a, "usd", None)
-    if usd is not None and not _num(usd):
-        raise Refusal("usage", "--usd must be a finite number of at least 0", 2)
-    if a.verb == "check-step" and a.route == "tokens" and usd is None:
-        raise Refusal("usage", "a tokens check-step needs --usd, the most the call may cost", 2)
-
-
-def cmd_plan_check(c, a):
-    if c.problems:
-        return 2, {"verdict": "invalid", "cycle": c.cycle_id, "problems": c.problems}
-    steps = c.plan["steps"]
-    return 0, {"verdict": "valid", "cycle": c.cycle_id, "steps": len(steps),
-               "token_steps": [s["id"] for s in steps if s["route"] == "tokens"],
-               "budget_usd": c.plan["budget_usd"]}
-
-
-def cmd_check_step(c, a):
-    st = c.step(a.step)
-    if st is None:
-        raise Refusal("route_not_planned", f"step {a.step!r} is not in the plan of cycle {c.cycle_id}")
-    fallback = match_route(st, a.route, a.model)
-    g = c.grants()
-    if a.session in c.ended_sessions(g):
-        raise Refusal("token_agent_ended", f"session {a.session!r} claimed a token grant; it ends, "
-                      "the next step runs in a new session")
-    usd = float(a.usd or 0)
-    check_budgets(c, st, usd, a.route, g)
-    out = {"verdict": "allowed", "cycle": c.cycle_id, "step": st["id"], "role": st["role"],
-           "route": a.route, "model": a.model, "fallback": fallback}
-    grant = None
-    if a.route == "tokens":
-        mine = {k: v for k, v in g.items() if v.get("step") == st["id"]}
-        used = [k for k, v in mine.items() if v.get("state") in ("claimed", "spent")]
-        if used:
-            raise Refusal("grant_spent", f"step {st['id']!r} already spent its token grant {used[0]}; "
-                          "a retry is a new step in the plan")
-        same = [k for k, v in mine.items() if v.get("state") == "issued"
-                and v.get("route") == a.route and v.get("model") == a.model]
-        if same:
-            grant = same[0]
-            if g[grant].get("usd") != usd:
-                g[grant]["usd"] = usd
-                c.save_grants(g)
-        else:
-            for k, v in mine.items():  # one live grant per step: the fallback replaces the primary
-                if v.get("state") == "issued":
-                    v.update(state="void", voided_at=now())
-            grant = "g-" + uuid.uuid4().hex[:16]
-            g[grant] = {"cycle": c.cycle_id, "step": st["id"], "route": a.route, "model": a.model,
-                        "state": "issued", "issued_at": now(), "usd": usd}
-            c.save_grants(g)
-        out["grant"] = grant
-    c.append(c.journal, journal_line(c, "check", a, step=st["id"], route=a.route, model=a.model,
-                                     grant=grant, fallback=fallback))
-    return 0, out
-
-
-def cmd_claim(c, a):
-    g = c.grants()
-    v = g.get(a.grant)
-    if v is None:
-        raise Refusal("grant_unknown", f"grant {a.grant!r} was never issued in cycle {c.cycle_id}")
-    a._step = v.get("step")
-    if v.get("state") != "issued":
-        raise Refusal("grant_spent", f"grant {a.grant!r} is {v.get('state')}"
-                      + (f" (by session {v.get('session')!r})" if v.get("session") else ""))
-    other = [k for k, w in g.items() if k != a.grant and w.get("step") == v.get("step")
-             and w.get("state") in ("claimed", "spent")]
-    if other:
-        raise Refusal("grant_spent", f"step {v.get('step')!r} already spent its token grant {other[0]}")
-    if a.session in c.ended_sessions(g):
-        raise Refusal("token_agent_ended", f"session {a.session!r} already claimed a token grant")
-    v.update(state="claimed", session=a.session, agent=a.agent or "", claimed_at=now())
-    c.save_grants(g)
-    c.append(c.journal, journal_line(c, "claim", a, step=v["step"], route=v["route"], model=v["model"],
-                                     grant=a.grant))
-    return 0, {"verdict": "allowed", "cycle": c.cycle_id, "grant": a.grant, "step": v["step"],
-               "route": v["route"], "model": v["model"]}
-
-
-def cmd_record(c, a):
-    st = c.step(a.step)
-    cost = round(float(a.usd), 8) if _num(a.usd) else None
-    if a.usd is None and a.route != "tokens" and st is not None and not st.get("budget_usd"):
-        cost = 0.0  # a subscription step with no budget spends nothing; with a budget an unknown cost is its budget
-    g = c.grants()
-    line = journal_line(c, "call", a, step=a.step, route=a.route, model=a.model, cost=cost,
-                        generation=a.generation, grant=a.grant)
-    prior_step = c.spent(a.step) if st else 0.0
-    prior_cycle = c.spent()
-
-    def stop(ref):
-        # The call happened: its line is written whatever is refused, so the journal holds the money.
-        line.update(verdict="refused", reason=ref.reason)
-        c.append(c.journal, line)
-        a._journaled = True
-        raise ref
-
-    if st is None:
-        stop(Refusal("route_not_planned", f"step {a.step!r} is not in the plan of cycle {c.cycle_id}; "
-                     "its call is journaled and counted"))
-    try:
-        line["fallback"] = match_route(st, a.route, a.model)
-    except Refusal as ref:
-        stop(ref)
-    v = g.get(a.grant) if a.grant else None
-    own = a.route == "tokens" and v is not None and v.get("session") == a.session
-    if a.session in c.ended_sessions(g) and not own:
-        stop(Refusal("token_agent_ended", f"session {a.session!r} claimed a token grant; it records its "
-                     "own call and nothing else"))
-    # The same call reported again (same step and generation, by the same or an unnamed session, at the
-    # same or an unknown cost) is journaled as a duplicate and never counted twice.
-    dup = bool(a.generation) and any(
-        x.get("event") == "call" and x.get("step") == st["id"] and x.get("generation") == a.generation
-        and x.get("session") in ("", None, a.session)
-        and (x.get("cost_usd") is None or cost is None or x.get("cost_usd") == cost) for x in c.lines())
-    if dup:
-        line.update(event="duplicate")
-        if a.route == "tokens" and v is not None and v.get("state") == "spent":
-            line.update(verdict="refused", reason="grant_spent")
-            c.append(c.journal, line)
-            a._journaled = True
-            raise Refusal("grant_spent", f"generation {a.generation!r} is already recorded; this report is "
-                          "a duplicate and is not counted")
-        if (a.route == "tokens" and v is not None and v.get("state") == "claimed"
-                and v.get("session") == a.session and v.get("step") == st["id"]):
-            v.update(state="spent", spent_at=now(), usd=cost, generation=a.generation)
-            c.save_grants(g)
-        c.append(c.journal, line)
-        a._journaled = True
-        return 0, {"verdict": "allowed", "duplicate": True, "cycle": c.cycle_id, "step": st["id"],
-                   "cost_usd": cost, "step_spent_usd": prior_step, "cycle_spent_usd": prior_cycle}
-    if a.route == "tokens":
-        ref = None
-        if not a.grant:
-            ref = Refusal("grant_missing", f"a tokens call on step {st['id']!r} recorded without a grant")
-        elif v is None:
-            ref = Refusal("grant_unknown", f"grant {a.grant!r} was never issued in cycle {c.cycle_id}")
-        elif v.get("step") != st["id"] or v.get("route") != a.route or v.get("model") != a.model:
-            ref = Refusal("grant_step_mismatch", f"grant {a.grant!r} is for step {v.get('step')!r} "
-                          f"{v.get('route')}/{v.get('model')}, not {st['id']!r} {a.route}/{a.model}")
-        elif v.get("state") == "spent":
-            ref = Refusal("grant_spent", f"grant {a.grant!r} already has its call recorded")
-        elif v.get("state") != "claimed":
-            ref = Refusal("grant_missing", f"grant {a.grant!r} is {v.get('state')}, never claimed")
-        elif v.get("session") != a.session:
-            ref = Refusal("grant_step_mismatch", f"grant {a.grant!r} was claimed by session "
-                          f"{v.get('session')!r}, not {a.session!r}")
-        if ref is not None:
-            stop(ref)
-        a._granted = v.get("usd")
-        v.update(state="spent", spent_at=now(), usd=cost, generation=a.generation or "")
-        c.save_grants(g)
-        if cost is None:
-            stop(Refusal("cost_unknown", f"a tokens call on step {st['id']!r} recorded without its cost; "
-                         "counted as the step's whole budget"))
-    counted = cost if cost is not None else float(st.get("budget_usd", 0))
-    if prior_step + counted > float(st.get("budget_usd", 0)) + 1e-9:
-        stop(Refusal("step_budget_exceeded", f"step {st['id']!r}: spent {prior_step} + {counted} against "
-                     f"its budget {st.get('budget_usd')}"))
-    if prior_cycle + counted > float(c.plan.get("budget_usd", 0)) + 1e-9:
-        stop(Refusal("cycle_budget_exceeded", f"cycle {c.cycle_id}: spent {prior_cycle} + {counted} "
-                     f"against its total {c.plan.get('budget_usd')}"))
-    granted = getattr(a, "_granted", None)
-    if cost is not None and granted is not None and cost > float(granted) + 1e-9:
-        stop(Refusal("grant_exceeded", f"step {st['id']!r} cost {cost} against the {granted} its grant "
-                     "was issued for"))
-    c.append(c.journal, line)
-    a._journaled = True
-    return 0, {"verdict": "allowed", "cycle": c.cycle_id, "step": st["id"], "cost_usd": cost,
-               "step_spent_usd": round(prior_step + counted, 8), "cycle_spent_usd": round(prior_cycle + counted, 8)}
-
-
-def cmd_status(c, a):
-    _need_valid(c)
-    steps = {}
-    for s in c.plan.get("steps", []) if isinstance(c.plan, dict) else []:
-        if isinstance(s, dict) and s.get("id"):
-            steps[s["id"]] = {"role": s.get("role"), "route": s.get("route"), "model": s.get("model"),
-                              "budget_usd": s.get("budget_usd"), "spent_usd": c.spent(s["id"])}
-    states = {}
-    for v in c.grants().values():
-        states[v.get("state")] = states.get(v.get("state"), 0) + 1
-    alarms = len([x for x in c.alarms.read_text(encoding="utf-8").splitlines() if x.strip()]) if c.alarms.exists() else 0
-    return 0, {"cycle": c.cycle_id, "budget_usd": c.plan.get("budget_usd"), "spent_usd": c.spent(),
-               "steps": steps, "grants": states, "alarms": alarms, "plan_valid": not c.problems}
-
-
-class _Parser(argparse.ArgumentParser):
-    """argparse's own refusals (an unknown route, a cost that is not a number) are refusals too: they
-    reach main as a Refusal, so a writing verb's are journaled and alarmed like any other."""
-
-    def error(self, message):
-        raise Refusal("usage", f"{self.prog}: {message}", 2)
-
-
-def _loose(argv):
-    """The flags of an argv argparse refused, read by hand, so its refusal can still be journaled."""
-    ns = argparse.Namespace(verb=argv[0] if argv and argv[0] in VERBS else "")
-    keys = ("plan", "step", "route", "model", "usd", "grant", "generation", "agent", "session",
-            "machine", "account")
-    for k in keys:
-        setattr(ns, k, None)
-    for i, x in enumerate(argv):
-        if not x.startswith("--") or len(x) < 3:
+def audit_findings(cy, evs, stage=None):
+    out = []
+    plan = cy.plan
+    for e in evs:
+        if e.get("event") != "call":
             continue
-        name, _, val = x[2:].partition("=")
-        hits = [k for k in keys if k.startswith(name)]  # the prefix a caller may have typed
-        if len(hits) == 1:
-            setattr(ns, hits[0], val if _ else (argv[i + 1] if i + 1 < len(argv) else None))
-    return ns
+        st = cy.step(e.get("step"))
+        if stage and (st or {}).get("stage") != stage:
+            continue
+        if st is None:
+            out.append(("W-1", f"call of {e.get('step')} is not a planned step"))
+            continue
+        cands = [dict(route_of(st, {}), model=st.get("model"))] + [route_of(st, f) for f in st.get("fallback") or []]
+        if not any(c["route"] == e.get("route") and c["provider"] == e.get("provider")
+                   and c["machine"] == e.get("machine") for c in cands):
+            out.append(("W-2", f"call of {e.get('step')} ran {e.get('route')}/{e.get('provider')}@{e.get('machine')}, "
+                               "neither the step nor a listed fallback"))
+        if e.get("pool") and pool_hosts(plan, e["pool"]) is None:
+            out.append(("W-2", f"call of {e.get('step')} ran in pool {e['pool']}, outside the plan's pools"))
+        elif e.get("pool") and e.get("machine") not in pool_hosts(plan, e["pool"]) and not (
+                e.get("machine") == "macbook" and "local" in pool_hosts(plan, e["pool"])):
+            out.append(("W-2", f"call of {e.get('step')} ran on {e.get('machine')}, not a host of pool {e['pool']}"))
+        if not any(x.get("event") == "authorize" and x.get("step") == e.get("step") and x.get("actor") == e.get("actor")
+                   for x in evs):
+            out.append(("W-8", f"call of {e.get('step')} by {e.get('actor')} has no authorize"))
+    return out
+
+
+def cmd_audit(a):
+    cy = Cycle(a.dir)
+    cy.need_plan()
+    if a.observed:
+        raise Usage("audit --observed is WP-8 and not in this build: no comparison was made")
+    evs = cy.events()
+    f = audit_findings(cy, evs, a.stage)
+    for rule, reason in f:
+        print(f"deviation: {rule} {reason}")
+    if f:
+        return 4
+    print(f"audit: {len([e for e in evs if e.get('event') == 'call'])} calls, no deviation")
+    return 0
+
+
+def cmd_status(a):
+    cy = Cycle(a.dir)
+    cy.need_plan()
+    evs = cy.events()
+    res = cy.reservations()
+    used, held, reserve, exempt = usage(cy, evs, res)
+    c = caps(cy.plan)
+    h = cy.frozen_hash(evs)
+    reqs = token_requests(evs)
+    role_of = {s["id"]: s.get("role") for s in cy.plan["steps"]}
+    by_role = {}
+    for e in reqs:
+        r = e.get("role") or role_of.get(e.get("step"))
+        by_role[r] = by_role.get(r, 0) + 1
+    gates = {}
+    for e in evs:
+        if e.get("event") == "gate":
+            gates[e.get("stage")] = {"passed": True, "final": e.get("final", True), "at": e.get("at")}
+    stops = stop_reasons(cy, evs, res) if h else []
+    doc = {"schema": "cycle-status/1", "iteration": cy.iteration, "kind": cy.plan.get("kind"),
+           "frozen": h is not None, "plan_sha256": plan_hash(cy.plan),
+           "plan_intact": h is not None and h == plan_hash(cy.plan), "sealed": cy.sealed(evs),
+           "budget": {k: {"cap": c[k], "used": round(used[k], 6), "held": round(held[k], 6)} for k in c},
+           "reserve_kept": reserve, "exempt_roles": sorted(exempt), "stop": stops,
+           "token_requests": {"total": len(reqs), "by_role": by_role},
+           "closed_actors": sorted({e.get("actor") for e in reqs if e.get("actor")}),
+           "reservations": [{"id": k, **{x: v[x] for x in ("step", "actor", "role", "slot", "minutes", "at")}}
+                            for k, v in res.items()],
+           "expired": expired(cy, res), "alarms_undelivered": cy.undelivered(), "gates": gates,
+           "acceptance_blocked": [s for s, g in gates.items() if not g["final"]],
+           "not_enforced": ["W-8 audit --observed (WP-8)", "W-11 pulses (WP-8)"]}
+    if a.json:
+        print(json.dumps(doc, ensure_ascii=False, indent=1))
+    else:
+        print(f"cycle {doc['iteration']} ({doc['kind']}) frozen={doc['frozen']} intact={doc['plan_intact']}")
+        for k, v in doc["budget"].items():
+            print(f"  {k}: used {v['used']} held {v['held']} cap {v['cap']}")
+        print(f"  token requests {len(reqs)} {by_role}")
+        print("  STOP: " + "; ".join(stops) if stops else "  no STOP")
+        if doc["alarms_undelivered"]:
+            print("  undelivered alarms: " + ", ".join(doc["alarms_undelivered"]))
+    return 0
+
+
+# ---- CLI --------------------------------------------------------------------------------------------------------
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Usage(message)
 
 
 def parser():
-    ap = _Parser(description=__doc__.split("\n")[0], allow_abbrev=False,
-                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="verb", required=True)
+    ap = Parser(prog="cycle_guard.py", allow_abbrev=False,
+                description="The cycle watcher's hard rules (cycle v2 spec section 3).")
+    sub = ap.add_subparsers(dest="cmd", parser_class=Parser)
 
-    def common(p, ident=True):
-        p.add_argument("--plan", required=True, help="the cycle-route/1 plan file")
-        if ident:
-            for k in ("agent", "session", "machine", "account"):
-                p.add_argument("--" + k)
-        return p
+    def common(p):
+        p.add_argument("--dir", required=True, help="the cycle directory, docs/cycles/<iteration>")
 
-    common(sub.add_parser("plan-check", help="validate the plan", allow_abbrev=False), ident=False)
-    p = common(sub.add_parser("check-step", help="before a step: allowed or refused", allow_abbrev=False))
-    p.add_argument("--step", required=True)
-    p.add_argument("--route", required=True, choices=ROUTES)
-    p.add_argument("--model", required=True)
-    p.add_argument("--usd", type=float, help="the most the call may cost (required on tokens)")
-    p = common(sub.add_parser("claim", help="the token agent takes its grant, once", allow_abbrev=False))
-    p.add_argument("--grant", required=True)
-    p = common(sub.add_parser("record", help="after the call: its real cost", allow_abbrev=False))
-    p.add_argument("--step", required=True)
-    p.add_argument("--route", required=True, choices=ROUTES)
-    p.add_argument("--model", required=True)
-    p.add_argument("--usd", type=float)
-    p.add_argument("--grant")
-    p.add_argument("--generation")
-    common(sub.add_parser("status", help="spend, grants, alarms; reads only", allow_abbrev=False), ident=False)
+    pp = sub.add_parser("plan", allow_abbrev=False)
+    psub = pp.add_subparsers(dest="plan_cmd", parser_class=Parser)
+    for name in ("check", "freeze", "amend"):
+        x = psub.add_parser(name, allow_abbrev=False)
+        common(x)
+        if name == "freeze":
+            x.add_argument("--check-only", action="store_true")
+        if name == "amend":
+            x.add_argument("--reason", required=True)
+            x.add_argument("--by", required=True)
+    au = sub.add_parser("authorize", allow_abbrev=False)
+    common(au)
+    for k in ("step", "actor", "route", "provider", "model", "machine"):
+        au.add_argument("--" + k, required=True)
+    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception"):
+        au.add_argument("--" + k)
+    au.add_argument("--usd", type=float, help="the request's worst case in USD (default: the step budget)")
+    au.add_argument("--dry-run", action="store_true", help="check only, write nothing")
+    rc = sub.add_parser("record", allow_abbrev=False)
+    common(rc)
+    for k in ("step", "actor", "outcome", "session", "account", "pool", "ref", "finish", "event", "route",
+              "provider", "model", "machine"):
+        rc.add_argument("--" + k)
+    rc.add_argument("--import", dest="import_file")
+    rc.add_argument("--seconds", type=float)
+    rc.add_argument("--cost-usd", type=float)
+    rc.add_argument("--tokens-in", type=int)
+    rc.add_argument("--tokens-out", type=int)
+    rl = sub.add_parser("release", allow_abbrev=False)
+    common(rl)
+    for k in ("step", "actor", "evidence"):
+        rl.add_argument("--" + k, required=True)
+    gt = sub.add_parser("gate", allow_abbrev=False)
+    common(gt)
+    gt.add_argument("--stage", required=True)
+    gt.add_argument("--actor")
+    gt.add_argument("--repo", action="append", help="NAME=PATH: the checkout a mechanical gate runs in")
+    ad = sub.add_parser("audit", allow_abbrev=False)
+    common(ad)
+    ad.add_argument("--observed")
+    ad.add_argument("--stage")
+    st = sub.add_parser("status", allow_abbrev=False)
+    common(st)
+    st.add_argument("--json", action="store_true")
     return ap
 
 
-VERBS = {"plan-check": cmd_plan_check, "check-step": cmd_check_step, "claim": cmd_claim,
-         "record": cmd_record, "status": cmd_status}
-
-
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else list(argv)
     try:
         a = parser().parse_args(argv)
-    except Refusal as ref:
-        a = _loose(argv)
-        if a.verb in WRITERS and not a.plan:
-            print(json.dumps(refuse_unloaded("", a, ref)))
-            return 2
-        if a.verb not in WRITERS:
-            print(json.dumps({"verdict": "invalid", "reason": ref.reason, "detail": ref.detail}))
-            return 2
-        try:
-            c = Cycle(a.plan)
-        except Refusal:
-            print(json.dumps(refuse_unloaded(a.plan, a, ref)))
-            return 2
-        with c.lock():
-            print(json.dumps(refuse(c, a, ref, False)))
+        if not a.cmd or (a.cmd == "plan" and not a.plan_cmd):
+            raise Usage("a command is required: plan check|freeze|amend, authorize, record, release, gate, audit, "
+                        "status")
+        return {"plan": cmd_plan, "authorize": cmd_authorize, "record": cmd_record, "release": cmd_release,
+                "gate": cmd_gate, "audit": cmd_audit, "status": cmd_status}[a.cmd](a)
+    except Usage as e:
+        print(f"usage: {e}", file=sys.stderr)
         return 2
-    try:
-        c = Cycle(a.plan)
-    except Refusal as ref:
-        out = refuse_unloaded(a.plan, a, ref) if a.verb in WRITERS else \
-            {"verdict": "invalid", "reason": ref.reason, "detail": ref.detail}
-        print(json.dumps(out))
-        return ref.code
-    if a.verb not in WRITERS:
-        # plan-check and status only read: no journal line, no alarm; status waits for writers.
-        try:
-            with (c.lock() if a.verb == "status" else contextlib.nullcontext()):
-                code, out = VERBS[a.verb](c, a)
-        except Refusal as ref:
-            code, out = ref.code, {"verdict": "invalid", "reason": ref.reason, "detail": ref.detail,
-                                   "cycle": c.cycle_id}
-        print(json.dumps(out))
-        return code
-    with c.lock():
-        try:
-            _need_valid(c)
-            _need_usage(a)
-            code, out = VERBS[a.verb](c, a)
-        except Refusal as ref:
-            journaled = getattr(a, "_journaled", False)
-            try:
-                out = refuse(c, a, ref, journaled)
-            except Refusal:  # the journal itself is unreadable: the alarm still goes out
-                out = refuse(c, a, ref, True)
-            print(json.dumps(out))
-            return ref.code
-    print(json.dumps(out))
-    return code
+    except UnicodeDecodeError:
+        print("usage: a cycle file is not UTF-8; repair it first", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -52,7 +52,7 @@ reason. "It is quick" is not one of the five entries.
 
 | # | Step | Produces | Done when |
 |---|---|---|---|
-| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id; a cycle's route plan passes `plan-check` |
+| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id; a cycle's envelope plan is frozen (`plan freeze`) |
 | 2 | Module dossiers | one dossier per cluster of items, written in parallel | every inventory item sits in exactly one dossier |
 | 3 | Integration | the canvas of the next version ([`waves.md`](waves.md) → *The canvas*) | a pass changes no dossier, or the remaining conflict became a question |
 | 4 | Question round | answers from the sources, then one batch to the operator | every question is answered, assumed, or blocks a named node |
@@ -75,8 +75,8 @@ act. **Step 11 runs stage 8's verification trio** on what was released. Steps 12
 with stage 10. No gate in [`stages.md`](stages.md) is skipped. The cycle changes when each
 stage runs, and over what.
 
-A cycle with a route plan passes every step through `scripts/cycle_guard.py`: step 1
-writes the plan, a refusal stops the step ([`cycle-guard.md`](cycle-guard.md)).
+A cycle with a route plan passes every step through `scripts/cycle_guard.py`: the
+envelope is frozen before intake, a refusal stops the step ([`cycle-guard.md`](cycle-guard.md)).
 
 **Before each cycle, check for parallel work on the same nodes.** In every target repository,
 list the open PRs and the recently merged ones by branch prefix. Include other CLIs' prefixes,

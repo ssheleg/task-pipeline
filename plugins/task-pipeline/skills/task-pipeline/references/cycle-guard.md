@@ -1,90 +1,85 @@
 # The cycle guard: every route planned, every other step refused
 
 A cycle (an [`iteration`](iteration.md) around its [`waves`](waves.md)) spends only
-where its plan said. `scripts/cycle_guard.py` reads the plan before every step and
-refuses, with exit 3 and a typed reason, what the plan does not allow. A refusal, not a warning. The owner, 2026-11-29 (cycle v2): every step
-marked `subscription` or `tokens` in advance, tokens only for the spec and the final
-verdict; a token agent ends after its step; a fallback only to a planned route; a
-budget per step and per cycle; a journal of every call; an alarm to the CEO on any
-deviation; a test for every rule. Without it a judge or a fallback pays by tokens and
-the paid agent takes the next step, found in a report, not at the call.
+where its route plan said. `scripts/cycle_guard.py` is the watcher's rules W-1 to
+W-13 as refusals in code (exit 3, stdout `refused: W-<n> <reason>`), never warnings.
+The owner, 2026-11-29 (cycle v2): every step's route fixed in advance, tokens only
+for the spec and the final verdict, one request each; a fallback only as planned;
+budgets with a stop; every call journaled; an alarm on any deviation. Without it a
+judge or a retry pays by tokens, found in a report, not at the call.
 
 ## Contents
 
 - The route plan
-- The refusals
-- Grants, the journal, the alarm
+- The commands
+- The rules
 - Where it sits in a cycle
 - Rationalizations
 
 ## The route plan
 
-`cycle-route/1`, one JSON file per cycle, committed with the cycle's records; copy
-[`../assets/cycle-route.example.json`](../assets/cycle-route.example.json). It holds
-`cycle`, the cycle's `budget_usd`, an optional `alarm_command`, and `steps[]`, each
-with `id`, `role`, `route`, `model` (a tier in shipped files), `fallbacks[]`
-(`{route, model}`) and `budget_usd` (`0` on a subscription step). Tokens, as a step's
-route or as a fallback, only on `role: spec` and `role: verdict` (the final verdict,
-not the council's judge): a token fallback
-elsewhere is a paid call by the side door. `plan-check` lists every
-problem; the verbs and their flags are in the script's `--help`.
+`route-plan/1` ([`../templates/route-plan.schema.json`](../templates/route-plan.schema.json)),
+`docs/cycles/<iteration>/route-plan.json`: `iteration`, `tags`, `kind` (`envelope`
+before intake, `full` after the planning step), `pools`, `budget` (`usd`,
+`token_roles`, `token_requests`, `slots`, `session_minutes`, `judge_calls`),
+`reserve` (the verdict's money and request, and the exempt roles), `hooks.escalate`,
+`steps[]` (id, stage, role, route, provider, model as a tier, machine, budget,
+fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
+lifts W-3 for one named role by a request count, only with the owner's board message
+id (`owner_word`), only for its own iteration.
 
-## The refusals
+## The commands
 
-| Reason | When |
+Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 schema or usage,
+3 refused, 4 deviation. Flags are in the script's docstring.
+
+| Command | Does |
 |---|---|
-| `route_not_planned` | the step is not in the plan |
-| `tokens_role_forbidden` | tokens asked for a role other than `spec` or `verdict` |
-| `fallback_not_allowed` | the route and model are neither the step's own nor a listed fallback |
-| `step_budget_exceeded` | the step's journaled spend plus this call passes its `budget_usd` |
-| `cycle_budget_exceeded` | the cycle's spend plus this call passes the plan's `budget_usd` |
-| `grant_spent` | a grant claimed or recorded twice, or a new grant for a token step already claimed |
-| `token_agent_ended` | a session that claimed a token grant asks for anything else |
-| `grant_unknown`, `grant_step_mismatch`, `grant_missing`, `grant_exceeded` | a grant never issued, used elsewhere, absent, or a cost above its estimate |
-| `cost_unknown` | a token call recorded without its cost |
-| `plan_invalid`, `usage` | a broken or absent plan or state file; no `--session`, or a tokens `check-step` without `--usd` (exit 2) |
+| `plan check` | every rule the plan breaks, one line each |
+| `plan freeze [--check-only]` | needs `lessons-read.json`; journals `plan-frozen` with the plan's SHA-256 |
+| `plan amend --reason --by` | re-checks; refuses a lowered reserve, a raised token limit, a new exception |
+| `authorize ... [--dry-run]` | W-1 to W-7 and W-10 before a step; reserves its budget under the lock |
+| `record` | the call after it (`--outcome`, `--seconds`, `--cost-usd`, `--ref <receipt>@<generation>`); `--event` for a watcher's observation, no plan step needed; `--import` a watcher journal, each line once |
+| `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`) |
+| `gate --stage` | every gate the frozen plan declares for the stage, by type |
+| `audit` | the journal against the plan: wrong route, pool or machine, a call with no authorize (exit 4) |
+| `status --json` | budgets used and held, stop reasons, token requests, alarms, gates |
 
-`check-step` counts the estimates other steps' live grants hold. A token call with no
-headroom is refused even at `--usd 0`. A refused `record` is still journaled, because the money is spent; an
-unknown cost counts as the step's whole budget, never as zero. A line keeps the amount it
-was counted at, so a re-cut never re-prices it; a call reported again is counted once.
+## The rules
 
-## Grants, the journal, the alarm
+| Rule | Refused when |
+|---|---|
+| W-1 | the step is not in the frozen plan, nothing is frozen, or the file differs from the last freeze or amend |
+| W-2 | route, provider, model or machine is neither the step's nor a listed fallback |
+| W-3 | a second request of a token role (a continuation, a failed or cut answer's retry), a third role, a request past the iteration's cap, unless a valid exception has one left |
+| W-4 | an actor that made a token request asks again, or a token request comes from a used actor |
+| W-5 | a fallback that is not the next listed entry, any tokens fallback, a builder's move to another machine without a pool |
+| W-6 | the step's attempts are used, or its worst case passes the step's USD |
+| W-7 | a dimension of the cycle's budget would pass its cap; reserve roles still run, and expiry never frees a slot |
+| W-8 | a stage whose steps lack a `call` for each `authorize`; a call with no authorize is journaled and refused |
+| W-9 | `gate` while `alarms.jsonl` holds an undelivered alarm; one alarm per key `W-<n>:<step>` |
+| W-10 | a Studio dispatch without request id, thread id, `#cycle-v2` and the iteration's tags; a restart inherits them |
+| W-12 | a judge gate without a `judge-verdict/1` pass, with blocking points, by the builder, or of its family under `cross_family_of` |
+| W-13 | a stage that runs steps without a gate; a mechanical command off its expected exit or edited after the freeze; an L5 gate with neither the verdict receipt nor the `not-final` ruling after a fallback |
 
-`check-step` on a token call issues a grant bound to the step, route and model; asking
-again before the claim returns the same one. The token agent claims it once with its
-session, makes its one call and `record`s it. The session is then spent: any later
-step from it is `token_agent_ended`, so the next step starts in a new session. A retry is a new plan step (`spec-retry`), committed before it runs.
-
-Beside the plan: `journal.jsonl` (one `cycle-journal/1` line per decision: `at`,
-`step`, `agent`, `session`, `machine`, `route`, `model`, `account` as a label,
-`cost_usd`, `generation`; only `event: call` lines count toward budgets),
-`grants.json`, `alarms.jsonl`, all written under one exclusive lock. The journal is the
-cycle's; the token caller still books the estate's spend ledger
-([`model-tiering.md`](model-tiering.md)).
-
-Every refusal, an absent plan's included, appends an alarm record (beside the plan) and runs the host's command with it as JSON on
-stdin: `$TASK_PIPELINE_CYCLE_ALARM` (split like a shell, never run through one), else
-the plan's `alarm_command`; with neither, the CEO line is printed on stderr. Where
-Fabric is reachable the host's command posts that line for the CEO; this skill ships no
-Fabric client. A failed or slow (30 s) hook is recorded; the refusal stands.
+A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
+`--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per
+key; a hook that cannot run leaves the alarm undelivered, so every gate stays shut.
+A torn journal line stops the cycle (exit 2). Not in this build: `audit --observed`
+(exits 2) and the pulse rule W-11.
 
 ## Where it sits in a cycle
 
-The plan is written and passes `plan-check` at step 1 (intake or survey), before any
-spec work, and is re-cut at the planning gate as a recorded revision. Before each step, `check-step`; a refusal stops that step and is never
-retried on another route. The two token steps claim, call, record and end. Inside a cycle
-the spec's council and validators are subscription steps; `consilium.py`'s judge and
-`research validate` still pay, so until they can import a subscription verdict their
-gates are named gaps. No token caller calls the guard yet: the host's cycle runner
-calls `check-step`, `claim` and `record` around it. The
-hand-back reads `status`; each alarm is a retrospective divergence.
+The envelope is frozen before intake; the planning step amends it into the full
+plan. The host's adapters call `authorize` before a step and `record` after, the
+watcher `release` on verified termination; a stage closes only through `gate`. The
+guard holds no estate knowledge.
 
 ## Rationalizations
 
 | The excuse | Why it fails |
 |---|---|
-| "The subscription is out; one judge on tokens is cheaper than waiting." | It is a third token call. The judge switches account or waits as a registered wait. |
-| "The spec agent has the context; let it write the plan too." | That is the token agent taking the next task: `token_agent_ended`. |
-| "I will record the cost later." | `cost_unknown`, counted as the whole step budget, and alarmed. |
-| "The budget was a guess; a little over is fine." | Change the plan before the step; at run time it is a refusal. |
+| "The answer was cut; one continuation finishes it." | A second request of the role: W-3. The subscription finishes it. |
+| "The subscription is out; one judge on tokens is cheaper." | W-5: the judge falls back along its list or waits. |
+| "The session ended on its own; free the slot." | Expiry is not termination: W-7 keeps the slot until `release` with evidence. |
+| "The budget was a guess; a little over is fine." | Amend the plan before the step; at run time it is a refusal. |
