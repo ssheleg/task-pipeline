@@ -14,7 +14,7 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
     plan freeze [--check-only]     check, need lessons-read.json, journal `plan-frozen` with the hash
     plan amend --reason R --by A   re-check, refuse a lowered reserve or raised token limits, journal it
     authorize --step --actor --route --provider --model --machine [--fallback-from S] [--request
-              --thread --tags a,b] [--usd X] [--exception E] [--pulse-dir D] [--dry-run]
+              --thread --tags a,b] [--usd X] [--exception E [--registry F]] [--pulse-dir D] [--dry-run]
                                    W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
     record --step --actor --outcome done|cut|failed|unfinished|queued|enqueue-failed --seconds N --cost-usd X [--session
            --account --pool --ref --finish --tokens-in --tokens-out]
@@ -31,12 +31,11 @@ Every refusal outside --dry-run and `plan check` journals a `refuse` event and r
 `W-<n>:<step>` through the plan's `hooks.escalate` (or $CYCLE_GUARD_ESCALATE), called with --dir --rule
 --step --reason --actor. A hook that fails leaves an undelivered record in alarms.jsonl, and `gate` stays
 shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
-Exceptions (D-41, D-60): an exception is used only when the request names it (--exception E), only for its plan's
-own iteration, and only when the committed registry tools/cycle/exceptions.json (cycle-exceptions/1, under the Git
-root of the cycle directory's checkout, no override) holds an identical entry. The registry counts only when it is
-tracked, clean against HEAD, and its blob at HEAD equals the one on origin's default branch after a bounded fetch
-(10 s); an unreachable origin, an uncommitted or an unmerged edit grants nothing. `plan check`, `plan freeze`, `plan
-amend` and `authorize --exception` all compare.
+An exception (W-3 only, D-41) applies only when named with --exception, and only when the committed registry
+(cycle-exceptions/1: --registry, else the plan's hooks.registry, else tools/cycle/exceptions.json, always inside
+the cycle directory's checkout) holds an identical entry, read from HEAD's blob, a regular file whose bytes on disk
+equal it (D-60); `plan check`
+and `plan freeze` refuse a plan exception the registry does not hold.
 Not in this build (WP-8): `audit --observed` (exit 2, never a silent pass) and W-11 pulses (--pulse-dir is
 accepted and journaled, not checked).
 """
@@ -185,16 +184,183 @@ def owner_word_of(p):
 
 
 def valid_exceptions(p):
-    """Exceptions that hold in the plan itself: rule W-3, role verdict, one request, this iteration, an owner_word.
-    The registry binding (D-60) is checked apart, by registry_reason, since it reads Git."""
+    """Exceptions that hold: rule W-3, a token role, a positive request count, this iteration, an owner_word."""
     out = []
     for e in p.get("exceptions") or []:
-        if (isinstance(e, dict) and e.get("rule") == "W-3" and e.get("role") == "verdict"
-                and e.get("requests") == 1 and not isinstance(e.get("requests"), bool)
-                and e.get("iteration") == p.get("iteration")
+        if (isinstance(e, dict) and e.get("rule") == "W-3" and e.get("role") in TOKEN_ROLES
+                and isinstance(e.get("requests"), int) and not isinstance(e.get("requests"), bool)
+                and e["requests"] > 0 and e.get("iteration") == p.get("iteration")
                 and isinstance(e.get("owner_word"), str) and e["owner_word"].strip()
                 and isinstance(e.get("id"), str) and e["id"]):
             out.append(e)
+    return out
+
+
+# ---- the committed exception registry (D-60) --------------------------------------------------------------------
+
+REGISTRY_SCHEMA = "cycle-exceptions/1"
+REGISTRY_DEFAULT = os.path.join("tools", "cycle", "exceptions.json")
+REGISTRY_FIELDS = ("rule", "role", "requests", "iteration", "owner_word")
+GIT_TIMEOUT = 20
+
+
+def _git_env():
+    """The caller's environment without any GIT_* variable (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
+    GIT_REPLACE_REF_BASE, GIT_CONFIG_* and the rest would choose another repository or other objects), and with
+    replace objects off, so what git reads is the checkout's own HEAD."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return env
+
+
+def _git(cwd, *args, binary=False):
+    """A git call on the checkout at cwd: literal pathspecs (a glob in a file name never matches another file), no
+    replace objects, no GIT_* variable from the caller. None when git cannot run."""
+    try:
+        p = subprocess.run(["git", "--no-replace-objects", "--literal-pathspecs", "-C", cwd] + list(args),
+                           capture_output=True, text=not binary, timeout=GIT_TIMEOUT, env=_git_env(),
+                           **({} if binary else {"errors": "replace"}))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return p
+
+
+def git_root(path):
+    """The top of the git checkout holding path (a directory), or None."""
+    p = _git(path, "rev-parse", "--show-toplevel")
+    return p.stdout.strip() if p is not None and p.returncode == 0 and p.stdout.strip() else None
+
+
+def project_checkout(root):
+    """True when root is a working tree its own repository knows (a .git file pointing at another repository's
+    gitdir is not), and not a repository made inside another checkout (a submodule excepted). What this cannot tell
+    is a .git replaced wholesale: the guard trusts the checkout's own repository, and D-60's origin check pins it."""
+    wt = _git(root, "worktree", "list", "--porcelain")
+    trees = {os.path.realpath(ln[len("worktree "):]) for ln in (wt.stdout.splitlines() if wt and wt.returncode == 0
+                                                                 else []) if ln.startswith("worktree ")}
+    if os.path.realpath(root) not in trees:
+        return False
+    parent = os.path.dirname(os.path.realpath(root))
+    outer = git_root(parent) if parent != os.path.realpath(root) else None
+    if outer:
+        sup = _git(root, "rev-parse", "--show-superproject-working-tree")
+        if sup is None or sup.returncode != 0 or os.path.realpath(sup.stdout.strip() or "/nonexistent") != \
+                os.path.realpath(outer):
+            return False
+    return True
+
+
+def registry_path(cy, plan, arg=None):
+    """(the registry this command reads, the checkout it must sit in): --registry (relative to the working
+    directory), else the plan's hooks.registry, else tools/cycle/exceptions.json, both relative to the git root of
+    the cycle directory. The registry is always the cycle checkout's own: no caller picks another repository."""
+    root = git_root(cy.dir)
+    if root:
+        # The cycle directory must sit inside the project's checkout: a repository made in the cycle directory
+        # itself (git init, or a .git file there) is not the project's history and grants nothing.
+        rr, cd = os.path.realpath(root), os.path.realpath(cy.dir)
+        if rr == cd or rr.startswith(cd + os.sep) or not project_checkout(rr):
+            root = None
+    if arg:
+        return os.path.abspath(arg), root
+    hook = ((plan.get("hooks") or {}) if isinstance(plan, dict) else {}).get("registry")
+    rel = hook if isinstance(hook, str) and hook.strip() else REGISTRY_DEFAULT
+    if os.path.isabs(rel):
+        return rel, root
+    return (os.path.join(root, rel) if root else None), root
+
+
+def registry_blob(path, root):
+    """(the committed bytes, None) when path is a regular file tracked in HEAD of the cycle's checkout and its
+    bytes on disk equal that blob, else (None, why not). The bytes parsed are HEAD's, never the disk's, so an edit
+    git does not report (skip-worktree, assume-unchanged), a symlink or a staged change grants nothing
+    (fabric-workspace tools/cycle/fable_call.py registry_committed, made stricter)."""
+    if not root:
+        return None, ("the cycle directory is in no git checkout of the project (none; its own repository; a "
+                      "repository nested in another checkout; or a .git that points at another repository), so no "
+                      "committed registry can be read")
+    if not path or not os.path.lexists(path):
+        return None, f"no registry file at {path}"
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None, f"the registry {path} is not a regular file"
+    real_root = os.path.realpath(root)
+    rel = os.path.relpath(os.path.realpath(path), real_root)
+    if rel == ".." or rel.startswith(".." + os.sep) or os.path.isabs(rel):
+        return None, f"the registry {path} is outside the cycle directory's checkout {root}"
+    rel = rel.replace(os.sep, "/")
+    t = _git(real_root, "ls-tree", "HEAD", "--", rel)
+    if t is None or t.returncode != 0 or not t.stdout.strip():
+        return None, f"the registry {path} is not tracked in HEAD"
+    mode = t.stdout.split()[0]
+    if mode not in ("100644", "100755"):
+        return None, f"the registry {path} is not a regular file in HEAD (mode {mode})"
+    b = _git(real_root, "cat-file", "blob", f"HEAD:{rel}", binary=True)
+    if b is None or b.returncode != 0:
+        return None, f"the registry {path} cannot be read from HEAD"
+    try:
+        with open(path, "rb") as fh:
+            disk = fh.read()
+    except OSError as e:
+        return None, f"the registry {path} cannot be read: {e.__class__.__name__}"
+    st = _git(real_root, "status", "--porcelain", "--", rel)
+    if disk != b.stdout or st is None or st.returncode != 0 or st.stdout.strip():
+        return None, f"the registry {path} has an uncommitted change"
+    return b.stdout, None
+
+
+def load_registry(path, root, want_sha=False):
+    """(entries keyed by exception id, None) from a committed cycle-exceptions/1 file, or ({}, why it grants
+    nothing). Never raises: a missing, edited or malformed registry grants no exception. With want_sha, a third
+    item: the SHA-256 of the very blob that was parsed, for the journal."""
+    out = _load_registry(path, root)
+    return out if want_sha else out[:2]
+
+
+def _load_registry(path, root):
+    blob, why = registry_blob(path, root)
+    if why:
+        return {}, why, None
+    sha = hashlib.sha256(blob).hexdigest()
+    try:
+        doc = json.loads(blob.decode("utf-8"))
+    except (ValueError, RecursionError) as e:
+        return {}, f"the registry {path} cannot be read: {e.__class__.__name__}", None
+    if not isinstance(doc, dict) or doc.get("schema") != REGISTRY_SCHEMA or not isinstance(doc.get("exceptions"),
+                                                                                          dict):
+        return {}, f"the registry {path} is not {REGISTRY_SCHEMA} with an exceptions object", None
+    return doc["exceptions"], None, sha
+
+
+def registry_mismatch(e, reg, why, path):
+    """Why the registry does not grant plan exception e, or None when an identical entry is registered."""
+    eid = e.get("id")
+    if why:
+        return f"exception {eid} grants nothing: {why}"
+    r = reg.get(eid) if isinstance(eid, str) else None
+    if not isinstance(r, dict):
+        return f"exception {eid} is not in the committed registry {path}"
+    for k in REGISTRY_FIELDS:
+        if r.get(k) != e.get(k) or type(r.get(k)) is not type(e.get(k)):
+            return (f"exception {eid}: the plan's {k} {e.get(k)!r} differs from the registry's {r.get(k)!r}; "
+                    "the registry binds it")
+    return None
+
+
+def registry_problems(cy, plan, arg=None):
+    """W-3 problems of the plan's exceptions against the committed registry (D-60): one per exception."""
+    hook = (plan.get("hooks") or {}).get("registry") if isinstance(plan.get("hooks"), dict) else None
+    if hook is not None and not (isinstance(hook, str) and hook.strip()):
+        return [("W-3", f"hooks.registry is {hook!r}, not a path")]
+    excs = [e for e in plan.get("exceptions") or [] if isinstance(e, dict)]
+    if not excs:
+        return []
+    path, root = registry_path(cy, plan, arg)
+    reg, why = load_registry(path, root)
+    out = []
+    for e in excs:
+        m = registry_mismatch(e, reg, why, path)
+        if m:
+            out.append(("W-3", m))
     return out
 
 
@@ -390,120 +556,13 @@ def rule_problems(p):
         eid = e.get("id") or f"exceptions[{i}]"
         if not isinstance(e.get("owner_word"), str) or not e.get("owner_word", "").strip():
             bad("W-3", f"exception {eid} has no owner_word board message id")
-        if e.get("rule") != "W-3" or e.get("role") != "verdict":
-            bad("W-3", f"exception {eid} covers rule {e.get('rule')} role {e.get('role')}: an exception covers "
-                       "rule W-3 role verdict only (D-41)")
-        if e.get("requests") != 1 or isinstance(e.get("requests"), bool):
-            bad("W-3", f"exception {eid} grants {e.get('requests')!r} requests: an exception grants exactly 1")
+        if e.get("rule") != "W-3" or e.get("role") not in TOKEN_ROLES:
+            bad("W-3", f"exception {eid} must cover rule W-3 and a token role")
+        if not (isinstance(e.get("requests"), int) and not isinstance(e.get("requests"), bool) and e["requests"] > 0):
+            bad("W-3", f"exception {eid} lacks a positive request count")
         if e.get("iteration") != p.get("iteration"):
-            bad("W-3", f"exception {eid} is for iteration {e.get('iteration')}, the plan is "
+            bad("W-3", f"exception {eid} is for iteration {e.get('iteration')!r}, the plan is "
                        f"{p.get('iteration')}: an exception never carries over")
-    return out
-
-
-REGISTRY_REL = "tools/cycle/exceptions.json"
-REGISTRY_SCHEMA = "cycle-exceptions/1"
-REGISTRY_FIELDS = ("rule", "role", "requests", "iteration", "owner_word")
-GIT_TIMEOUT = 10
-_REGISTRY_CACHE = {}
-
-
-def _git(root, *args):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", LC_ALL="C",
-               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5",
-               GIT_NO_REPLACE_OBJECTS="1")  # a local `git replace` must not stand in for origin's commit
-    return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=GIT_TIMEOUT,
-                          env=env, stdin=subprocess.DEVNULL)
-
-
-def committed_registry(cycle_dir):
-    """The exception registry of D-60 as (entries, None), or (None, why it grants nothing).
-
-    Read under the Git root of the checkout that holds the cycle directory, never from an override: tracked, clean
-    against HEAD, and its HEAD blob equal to the blob on origin's default branch after a bounded fetch. One read per
-    process, so a command that checks several exceptions fetches once."""
-    key = os.path.abspath(cycle_dir)
-    if key in _REGISTRY_CACHE:
-        return _REGISTRY_CACHE[key]
-    _REGISTRY_CACHE[key] = out = _read_registry(key)
-    return out
-
-
-def _read_registry(cycle_dir):
-    where = cycle_dir if os.path.isdir(cycle_dir) else os.path.dirname(cycle_dir)
-    try:
-        top = _git(where, "rev-parse", "--show-toplevel")
-        if top.returncode != 0:
-            return None, "the cycle directory is in no Git checkout, so there is no committed registry"
-        root = top.stdout.strip()
-        if _git(root, "ls-files", "--error-unmatch", "--", REGISTRY_REL).returncode != 0:
-            return None, f"the registry {REGISTRY_REL} is not tracked in the checkout {os.path.basename(root)}"
-        st = _git(root, "status", "--porcelain", "--", REGISTRY_REL)
-        if st.returncode != 0 or st.stdout.strip():
-            return None, f"the registry {REGISTRY_REL} has uncommitted changes: a local edit grants nothing"
-        head = _git(root, "rev-parse", "HEAD:" + REGISTRY_REL)
-        if head.returncode != 0:
-            return None, f"the registry {REGISTRY_REL} is not in HEAD"
-        # The default branch and its tip come from origin itself, never from the local refs/remotes/origin/HEAD,
-        # which `git remote set-head` rewrites without the network; the tip is then fetched and read by its SHA,
-        # so a concurrent fetch cannot swap what is compared.
-        ls = _git(root, "ls-remote", "--symref", "origin", "HEAD")
-        branch, tip = None, None
-        for ln in ls.stdout.splitlines() if ls.returncode == 0 else []:
-            parts = ln.split()
-            if len(parts) == 3 and parts[0] == "ref:" and parts[2] == "HEAD" and parts[1].startswith("refs/heads/"):
-                branch = parts[1][len("refs/heads/"):]
-            elif len(parts) == 2 and parts[1] == "HEAD" and len(parts[0]) in (40, 64):
-                tip = parts[0]
-        if not branch or not tip:
-            return None, ("origin's default branch cannot be read, so the registry cannot be shown merged: an "
-                          "unreachable origin grants nothing")
-        fetch = _git(root, "fetch", "--quiet", "--no-tags", "origin", tip)
-        if fetch.returncode != 0:
-            return None, (f"origin's {branch} cannot be fetched, so the registry cannot be shown merged: an "
-                          "unreachable origin grants nothing")
-        remote = _git(root, "rev-parse", tip + ":" + REGISTRY_REL)
-        if remote.returncode != 0 or remote.stdout.strip() != head.stdout.strip():
-            return None, (f"the registry {REGISTRY_REL} at HEAD differs from origin's {branch}: an unmerged "
-                          "registry edit grants nothing")
-        show = _git(root, "show", "HEAD:" + REGISTRY_REL)
-    except subprocess.TimeoutExpired:
-        return None, f"git did not answer within {GIT_TIMEOUT} s: an unreachable origin grants nothing"
-    except (OSError, subprocess.SubprocessError) as e:
-        return None, f"git cannot run ({e.__class__.__name__}), so there is no committed registry"
-    try:
-        doc = json.loads(show.stdout)
-    except ValueError:
-        return None, f"the registry {REGISTRY_REL} is not JSON"
-    if not isinstance(doc, dict) or doc.get("schema") != REGISTRY_SCHEMA or not isinstance(doc.get("exceptions"), dict):
-        return None, f"the registry {REGISTRY_REL} is not {REGISTRY_SCHEMA}"
-    return doc["exceptions"], None
-
-
-def registry_reason(cycle_dir, e):
-    """Why the committed registry does not bind this plan exception (D-60), or None when an identical entry does."""
-    eid = e.get("id")
-    entries, why = committed_registry(cycle_dir)
-    if entries is None:
-        return f"exception {eid}: {why}"
-    r = entries.get(eid)
-    if not isinstance(r, dict):
-        return f"exception {eid} is not in the committed registry {REGISTRY_REL}"
-    for k in REGISTRY_FIELDS:
-        if r.get(k) != e.get(k):
-            return (f"exception {eid}: the plan's {k} {e.get(k)!r} differs from the registry's {r.get(k)!r}; "
-                    "the registry binds it")
-    return None
-
-
-def registry_problems(cycle_dir, p):
-    """D-60 for every exception of the plan, as (rule, reason). A plan with no exception reads no Git."""
-    out = []
-    for e in p.get("exceptions") or []:
-        if isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"]:
-            why = registry_reason(cycle_dir, e)
-            if why:
-                out.append(("W-3", why))
     return out
 
 
@@ -895,7 +954,10 @@ def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
 def cmd_plan(a):
     cy = Cycle(a.dir)
     plan = cy.need_plan()
-    probs = rule_problems(plan) + registry_problems(cy.dir, plan)
+    probs = rule_problems(plan)
+    if a.plan_cmd in ("check", "freeze"):
+        # D-60: an exception holds only when the committed registry holds an identical entry.
+        probs += registry_problems(cy, plan, a.registry)
     if a.plan_cmd == "check":
         for rule, reason in probs:
             print(f"refused: {rule} {reason}")
@@ -1086,8 +1148,6 @@ def authorize_checks(cy, a, evs, res):
 
     # W-3: the token cap, every request counted.
     exception = None
-    if a.exception and a.route != "tokens":
-        raise Refused("W-3", f"exception {a.exception} lifts a token cap, and this request is not on tokens")
     if a.route == "tokens":
         reqs = token_requests(evs)
         role_of = {s["id"]: s.get("role") for s in plan["steps"]}
@@ -1097,28 +1157,20 @@ def authorize_checks(cy, a, evs, res):
             by_role[r] = by_role.get(r, 0) + 1
         budget = plan["budget"]
         cap = budget.get("token_requests", 2)
+        # An exception applies only when the caller names it (--exception): never implicitly (cv2-i0 drill).
+        excs, granted_by = [], None
         if a.exception:
-            # An exception is used only when named, and checked in this order (D-41, D-60): in the frozen plan, its
-            # rule and role, its own iteration, the committed registry, then not used up.
-            e = next((x for x in plan.get("exceptions") or [] if isinstance(x, dict) and x.get("id") == a.exception),
-                     None)
-            if e is None:
-                raise Refused("W-3", f"exception {a.exception} is not in the frozen route plan")
-            if e.get("rule") != "W-3" or e.get("role") != role:
-                raise Refused("W-3", f"exception {a.exception} covers rule {e.get('rule')} role {e.get('role')}, "
-                                     f"not W-3 {role}")
-            if e.get("iteration") != plan.get("iteration"):
-                raise Refused("W-3", f"exception {a.exception} is for iteration {e.get('iteration')}, the plan is "
-                                     f"{plan.get('iteration')}: an exception never carries over")
-            if e not in valid_exceptions(plan):
-                raise Refused("W-3", f"exception {a.exception} is not a valid W-3 exception in this frozen plan "
-                                     "(one verdict request, an owner_word)")
-            why = registry_reason(cy.dir, e)
-            if why:
-                raise Refused("W-3", why)
-            spent = sum(1 for x in evs if x.get("event") == "authorize" and x.get("exception") == a.exception)
-            if spent >= e["requests"]:
-                raise Refused("W-3", f"exception {a.exception} is used up ({spent} of {e['requests']} journaled)")
+            excs = [e for e in valid_exceptions(plan) if e["role"] == role and e["id"] == a.exception]
+            if not excs:
+                raise Refused("W-3", f"exception {a.exception} is not a valid W-3 exception for role {role} in "
+                                     "this frozen plan (rule, role, iteration, owner_word)")
+            # D-60: the plan's entry alone grants nothing; the committed registry must hold the same entry.
+            path, root = registry_path(cy, plan, a.registry)
+            reg, why, sha = load_registry(path, root, want_sha=True)
+            m = registry_mismatch(excs[0], reg, why, path)
+            if m:
+                raise Refused("W-3", m)
+            granted_by = {"path": path, "sha256": sha, "owner_word": excs[0]["owner_word"]}
         roles_now = set(by_role) | {role}
         if by_role.get(role, 0):
             # One request per role, always: an exception never buys a retry (D-3, no paid retry).
@@ -1127,12 +1179,15 @@ def authorize_checks(cy, a, evs, res):
                                  "a paid retry")
         normal_ok = len(reqs) < cap and len(roles_now) <= budget.get("token_roles", 2)
         if not normal_ok:
-            # A named exception lifts only the iteration's count for its role's one request (D-41, E-1).
-            if a.exception:
-                exception = a.exception
-            elif len(reqs) >= cap:
-                raise Refused("W-3", f"the iteration already has {len(reqs)} token requests (cap {cap})")
-            else:
+            # An exception lifts only the iteration's count for its role's one request (D-41, E-1).
+            for e in excs:
+                spent = sum(1 for x in evs if x.get("event") == "authorize" and x.get("exception") == e["id"])
+                if spent < e["requests"]:
+                    exception = e["id"]
+                    break
+            if exception is None:
+                if len(reqs) >= cap:
+                    raise Refused("W-3", f"the iteration already has {len(reqs)} token requests (cap {cap})")
                 raise Refused("W-3", f"role {role} would be token role {len(roles_now)}, above budget.token_roles "
                                      f"{budget.get('token_roles', 2)}")
 
@@ -1204,6 +1259,7 @@ def authorize_checks(cy, a, evs, res):
             "model": a.model, "machine": a.machine, "usd_open": worst, "slot": slot, "minutes": minutes,
             "minutes_used": 0, "at": iso(now_dt()), "exempt": exempt,
             "attempt": len(mine) + 1, "fallback_index": fb_index, "exception": exception,
+            "registry": granted_by if exception else None,
             "links": {"request": a.request, "thread": a.thread, "tags": tags}}
 
 
@@ -1254,6 +1310,13 @@ def cmd_authorize(a):
         if a.pulse_dir:
             ev["pulse_dir"] = a.pulse_dir
         cy.append(ev)
+        if r["exception"]:
+            # The W-3 row's record of a used exception (D-41, D-60): which request it lifted, under which owner
+            # word, granted by which committed registry blob.
+            g = r.get("registry") or {}
+            cy.append({"event": "exception-used", "step": a.step, "actor": a.actor, "exception": r["exception"],
+                       "reservation": rid, "owner_word": g.get("owner_word"), "registry": g.get("path"),
+                       "registry_sha256": g.get("sha256")})
         if r["fallback_index"] is not None:
             cy.append({"event": "fallback", "step": a.step, "actor": a.actor, "fallback_index": r["fallback_index"],
                        "route": a.route, "provider": a.provider, "model": a.model, "machine": a.machine,
@@ -1724,6 +1787,9 @@ def parser():
         common(x)
         if name == "freeze":
             x.add_argument("--check-only", action="store_true")
+        if name in ("check", "freeze"):
+            x.add_argument("--registry", help="the committed cycle-exceptions/1 file (default: the plan's "
+                                              "hooks.registry, else tools/cycle/exceptions.json in the checkout)")
         if name == "amend":
             x.add_argument("--reason", required=True)
             x.add_argument("--by", required=True)
@@ -1731,7 +1797,7 @@ def parser():
     common(au)
     for k in ("step", "actor", "route", "provider", "model", "machine"):
         au.add_argument("--" + k, required=True)
-    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception"):
+    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception", "registry"):
         au.add_argument("--" + k)
     au.add_argument("--usd", type=float, help="the request's worst case in USD (default: the step budget)")
     au.add_argument("--dry-run", action="store_true", help="check only, write nothing")

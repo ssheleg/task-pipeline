@@ -25,8 +25,9 @@ before intake, `full` after the planning step), `pools`, `budget` (`usd`,
 `reserve` (the verdict's money and request, and the exempt roles), `hooks.escalate`,
 `steps[]` (id, stage, role, route, provider, model as a tier, machine, budget,
 fallback list, judges, plan item), `gates` per stage and `exceptions`. An exception
-lifts the iteration's cap for one verdict request, named, and held identically by the
-merged `tools/cycle/exceptions.json` (D-60).
+lifts the iteration cap for a role's one request, never a retry: with an
+`owner_word`, in its iteration, named by `--exception`, held unchanged by the
+committed registry (D-60).
 
 ## The commands
 
@@ -74,8 +75,7 @@ unguarded (B-205).
 
 The envelope is frozen before intake and amended at planning. The host's adapters
 call `authorize` before a step and `record` after, the watcher `release` on verified
-termination; a stage closes only through `gate`. `waves.py claim` authorizes before
-`graph.py claim`; `waves.py close` records.
+termination; a stage closes only through `gate`.
 
 ## Rationalizations
 
