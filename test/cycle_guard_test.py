@@ -1505,7 +1505,23 @@ class S2(Base):
         self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
         self.assertNotIn("W-9", c.g("gate", "--stage", "L7")[1])  # L7 answers on its own merits, not a shut gate
         log = os.path.join(c.dir, "hook.log")
-        self.assertFalse(os.path.exists(log) and any(ln.startswith("S-") for ln in open(log)))
+        if os.path.exists(log):
+            with open(log, encoding="utf-8") as fh:
+                self.assertFalse(any(ln.startswith("S-") for ln in fh))
+
+    def test_an_s_problem_never_hides_a_w_problems_alarm_on_amend(self):
+        # Seam round 5: amend with an unknown class and a cycle USD overrun filed S-1 first, so no W-7 alarm.
+        c = Cycle(self, "slots")
+        p = c.plan()
+        p["steps"][0]["class"] = "medium"
+        p["steps"][0]["budget"]["usd"] = 11
+        c.write_plan(p)
+        code, out, _ = c.g("plan", "amend", "--reason", "probe", "--by", "ceo")
+        self.assertEqual(code, 3, out)
+        self.assertIn("refused: S-1 ", out)
+        self.assertEqual(c.journal("refuse")[-1]["rule"], "W-7")
+        with open(os.path.join(c.dir, "hook.log"), encoding="utf-8") as fh:
+            self.assertIn("W-7:plan", fh.read())
 
     def test_s2_retry_waits_its_turn(self):
         c = Cycle(self, "slots", mutate=retries())

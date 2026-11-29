@@ -981,6 +981,12 @@ def flush_alarms():
             pass  # it delivers on its own, or its record stays undelivered and the gate stays shut
 
 
+def lead(probs):
+    """The problem a refusal is filed under: the first W- one when there is one, since S- rules raise no alarm and
+    an S- problem first would hide a W- problem's alarm until the next attempt."""
+    return next((p for p in probs if not p[0].startswith("S-")), probs[0])
+
+
 def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
     """Print the refusal; outside a dry run journal it and alarm once per key. Returns exit 3."""
     print(f"refused: {rule} {reason}")
@@ -1031,7 +1037,8 @@ def cmd_plan(a):
             for rule, reason in probs:
                 print(f"refused: {rule} {reason}")
             if a.plan_cmd == "amend" or not a.check_only:
-                return refuse(cy, probs[0][0], f"plan {a.plan_cmd}: {probs[0][1]}", "plan", getattr(a, "by", None))
+                rule, reason = lead(probs)
+                return refuse(cy, rule, f"plan {a.plan_cmd}: {reason}", "plan", getattr(a, "by", None))
             return 3
         h = plan_hash(plan)
         current = cy.frozen_hash(evs)
@@ -1082,7 +1089,8 @@ def cmd_plan(a):
         if ap:
             for rule, reason in ap:
                 print(f"refused: {rule} {reason}")
-            return refuse(cy, ap[0][0], f"plan amend: {ap[0][1]}", "plan", a.by)
+            rule, reason = lead(ap)
+            return refuse(cy, rule, f"plan amend: {reason}", "plan", a.by)
         save_frozen(cy, plan, h)
         cy.append({"event": "plan-amend", "plan_sha256": h, "previous_sha256": current, "kind": plan["kind"],
                    "reason": a.reason, "by": a.by})
@@ -1115,7 +1123,8 @@ def check_plan_intact(cy, evs):
         raise Refused("W-1", "route-plan.json differs from the frozen plan and no plan-amend records it")
     probs = rule_problems(cy.plan)
     if probs:
-        raise Refused(probs[0][0], "the frozen plan breaks a rule: " + probs[0][1])
+        rule, reason = lead(probs)
+        raise Refused(rule, "the frozen plan breaks a rule: " + reason)
 
 
 def route_of(step, entry):
