@@ -8,6 +8,9 @@ The full gate and freedom level remain in [stages.md](stages.md).
   ledger, no open decision) and `spec_judge.py check --verify <dir>` exits 0 (a judge of
   another family passed this exact content; [`spec-protocol.md`](spec-protocol.md) section 5).
   Until then `build-gate.sh` refuses product edits.
+- Model: the meanings and the final spec's review run on the spec-only tier as a
+  subagent or one API call, booked by `model_policy.py record` (roles `spec`,
+  `spec-review`); the session stays on the main tier ([`model-tiering.md`](model-tiering.md)).
 - Who does what ([`spec-protocol.md`](spec-protocol.md) → *The loop*): the author defines
   the spec and plans the research; other agents research; the author and validators
   of another family verify.

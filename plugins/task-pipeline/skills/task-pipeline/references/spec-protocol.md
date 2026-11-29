@@ -26,7 +26,8 @@ Five steps in this order; `spec_protocol.py loop` prints them.
 | 5. Verification | 3 to 4 | the author; validators of other families by tokens, one call each; the scripts | the dossier and the spec | Recommendation, verdicts, `check` and `gate` pass |
 
 Who runs on tokens and who on the subscription: [`model-tiering.md`](model-tiering.md),
-*Roles and money*. An M or L spec carries `Meanings: <file>`. Size S runs steps 1, 2, 5.
+*Roles and money*; steps 2 and 5 may use the spec-only tier as a subagent, booked
+(*One step on the spec-only tier*). An M or L spec carries `Meanings: <file>`. Size S runs steps 1, 2, 5.
 
 ## 1. Size the spec
 

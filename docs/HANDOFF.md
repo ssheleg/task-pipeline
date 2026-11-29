@@ -1,3 +1,23 @@
+## v1.117.0: the spec-only tier for one step, the session on the main tier (2026-11-28)
+
+- **Objective.** The owner's order of 2026-11-28 (~21:05 UTC, the Fabric CEO window): a step done "with Fable" runs
+  as a subagent or one API call, the session stays on Opus; each step books the model it ran on; a check refuses
+  Fable on any step but a spec step, and on the session; a warning at the build stage.
+- **Done.** `scripts/model_policy.py` (record, stage-entry, check); `graph.py certify` refuses an off-policy ledger
+  before writing; `plan_audit.py --models` refuses a stage map on the spec-only tier; `meanings.py write` books the
+  served model; doctrine in `model-tiering.md`, `SKILL.md`, stages 2 to 5, `spec-protocol.md`, `consilium.md`. PR #197.
+  A blind unit review found no blocker; six of its seven risks are fixed, the seventh (steps with no record are not
+  named) is a board row.
+- **Decisions.** Version 1.117.0: 1.115.0, 1.115.1 and 1.116.0 are claimed by open PRs #191 to #194. The tier word
+  `fable` is built in (a tier name, not a vendor id); a host renames it in `~/.config/task-pipeline/models.json`.
+- **Checks run.** `npm test` exit 0 on the branch head (model_policy 19 cases, graph 188, spend 36, plan_audit
+  self-test 13, prompt-lint ratchet 195,098).
+- **Prerequisite, the owner's.** GitHub's billing hold: the default-branch ruleset requires CI, which cannot run (open
+  board question f7680f80); the merge is not forced with admin rights.
+- **Next task.** When CI runs: PR #197 checks green, squash-merge, tag `v1.117.0` on the merge commit, watch the
+  release run, `npm view task-pipeline-skill version`, move the family pin in sshlg-skills, `npx --yes
+  sshlg-skills@latest update`, record the shipped state in `docs/evidence/verification.md`.
+
 ## v1.116.0: a host's own council; the judges-by-complexity work kept private (2026-11-27)
 
 - **Objective.** Task 1878a280 (judges by task complexity, the owner's order of 2026-11-24) after the owner's answer

@@ -1,5 +1,12 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.117.0 (candidate 2026-11-28: tag, run and npm version are added once shipped; 1.115.0, 1.115.1 and 1.116.0 are claimed by open PRs #191 to #194)
+
+`scripts/model_policy.py` (record, stage-entry, check) with `test/model_policy_test.py` (19 cases over fixture
+transcripts and API answers); `graph.py certify` refuses an off-policy ledger before writing (three new cases in
+`test/graph_test.py`); `plan_audit.py --models` refuses a stage map on the spec-only tier (its self-test); `meanings.py
+write` books the served model (`test/spend_test.py`). `npm test` green on the branch.
+
 ## Shipped state — v1.116.0 (candidate 2026-11-27: a host may run its own council; tag, run and npm version are added once shipped)
 
 `test/consilium_test.py` 49 cases: a probe script named by the variable and by the host file receives the arguments and

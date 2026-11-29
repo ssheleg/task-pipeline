@@ -15,7 +15,7 @@ stricter, never looser.
 
 1. A blind panel: each panelist reads only the artefact and the brief, through its own lens, and answers a verdict,
    a score and findings with the exact change.
-2. The judge, the strongest model of the host's map, reads the panel anonymised; accepts or rejects every finding
+2. The judge, the strongest model of the host's map (role `adjudicate`), reads the panel anonymised; accepts or rejects every finding
    with a reason and adds what all missed. A reason binds, a majority does not. A pass leaves no accepted blocker or
    major finding.
 3. The author applies the ruling and records each accepted finding in the decision table.
