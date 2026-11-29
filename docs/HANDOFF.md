@@ -20,7 +20,13 @@
   privacy scan could not run here (its list lives only in the MacBook's instance data), so the marker count stands in
   for it. IP gate: pass on each PR's own diff, commits and body; over the whole train diff one window of #192's
   decision record reads as a consilium mention because neighbouring hunks shift its 8-line window (not a PR diff).
-- **Not run.** `npm run test:all`: the Studio's stop crane is engaged (watchdog, 2026-11-29 10:26 UTC, disk 1.6 %
+- **test:all on the train (2026-11-29 11:42 to 12:15 UTC, head 13cd370): exit 2.** Steps 1 to 26 passed, the 541
+  negative self-tests included; `test:certify` refused its control: `graph_test.py` holds 43 `certify:` fixtures
+  since #197 added three for the spec-only tier, `certify_mutations.py` still expected 40. Fixed on #197 (ce7dc93,
+  `EXPECTED_FIXTURES = 43`), merged here (27e1c33). #197 alone had run only `npm test`, which skips this step. The
+  re-run is a detached runner (`tp-train-logs/bin/run2.sh` on the Studio): the steps from `test:certify` on, then
+  `test:all` on this branch, on #192 (0b34c76) and on #197 (ce7dc93); results in `tp-train-logs/watch.log`.
+- **Earlier, not run.** `npm run test:all`: the Studio's stop crane was engaged (watchdog, 2026-11-29 10:26 UTC, disk 1.6 %
   free) and the load slot refuses builds; only the operator releases the crane. A watcher session-process waits for the
   release and then runs `test:all` on the train head and each PR head (logs in the Studio's
   `~/DATA/_worktrees/tp-train-logs/`); it does not survive the session.
