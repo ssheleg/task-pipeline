@@ -1,6 +1,7 @@
-# Run ledger: `.task-pipeline/run.md`
+# Run ledger: `.task-pipeline/runs/<run-id>.md`
 
 > **One file per run.** Seeded at stage 0, appended by every stage, never rewritten.
+> `.task-pipeline/run.md` links to the current run's file.
 > Two readers depend on it and neither can work from the agent's memory: the skill's
 > `references/loop-guard.md` reads the `touch:` lines to detect churn mechanically, and
 > its `references/progress.md` reads the `stage:` verdicts and the `iter:` count to
@@ -10,6 +11,9 @@
 > run's position lives in a context window that will not survive one.
 
 Run: `<topic>` · started `<YYYY-MM-DD>` · module map: `<path or "none">`
+owner: session <session-id> - <ISO-8601>
+
+> Seeded by `scripts/ledger.py start --topic <topic>`.
 
 ## Contents
 
@@ -61,21 +65,25 @@ as a count.
 
 Append-only. These shapes, and nothing else belongs here (the list is the count: a written one drifts, and this one already had):
 
+Fields are separated by ` - `; readers also take an older ledger's spaced em dash.
+
 ```
-stage: <id> <name> — gate <auto|manual> — verdict <pass|fail|skip> — <ISO-8601>
-iter:  <N> — item <B-NNN or task id> — closed at gate <stage id>
-touch: <file> — pass <N> (<stage|round|module>) — reason: <finding id / gate item>
-hand:  <N|10> — task "<quoted>" — done <n> — surfaced <n> — decisions <n> — amb <n> (<ids or "— no register">)
-       scope <commit>/<env>/<REQ ids> — unverified <n|none-in-scope> (<what, or the literal>)
-holds: <stage id> — <n> (<class: what, owner>; … or "none") — enumerated <n>/8 classes, <unlooked: classes not enumerable>
-gate:  <stage id> — command "<cmd>" — exit <N> — <ISO-8601>
-event: <compact|session-end|subagent> - <detail> - <ISO-8601>
-event: memory — <detail> — <ISO-8601>
-review: <stage id> — surface <name> — rounds <N> — <returned|approved|unresolved> — <ISO-8601>
-finding: <id> — blocking:B<n> | deferred:B-NNN | noise — round <N> — base-repro yes|no|n/a
-round: <N> — <reading> — new blocking <k>
-agents: <N> — <most sub-agents running at once in round N>
-finish: done|budget|blocked — rounds <n>/<max> — releases <n>/<max> — agents <n>/<max>
+stage: <id> <name> - gate <auto|manual> - verdict <pass|fail|skip> - <ISO-8601>
+iter:  <N> - item <B-NNN or task id> - closed at gate <stage id>
+touch: <file> - pass <N> (<stage|round|module>) - reason: <finding id / gate item>
+hand:  <N|10> - task "<quoted>" - done <n> - surfaced <n> - decisions <n> - amb <n> (<ids or "no register">)
+       scope <commit>/<env>/<REQ ids> - unverified <n|none-in-scope> (<what, or the literal>)
+holds: <stage id> - <n> (<class: what, owner>; … or "none") - enumerated <n>/8 classes, <unlooked: classes not enumerable>
+gate:  <stage id> - command "<cmd>" - exit <N> - <ISO-8601>
+owner: session <session-id> - <ISO-8601>
+event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
+event: archived - not closed - session <session-id> - <ISO-8601>
+event: memory - <detail> - <ISO-8601>
+review: <stage id> - surface <name> - rounds <N> - <returned|approved|unresolved> - <ISO-8601>
+finding: <id> - blocking:B<n> | deferred:B-NNN | noise - round <N> - base-repro yes|no|n/a
+round: <N> - <reading> - new blocking <k>
+agents: <N> - <most sub-agents running at once in round N>
+finish: done|budget|blocked - rounds <n>/<max> - releases <n>/<max> - agents <n>/<max>
 read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no writer field)
 ```
 
@@ -92,20 +100,17 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   constrains and confirms an assertion with itself. Absent where the project
   declares no command, and the release gate then degrades to the claim alone.
 
-- **`event:`**: written by `hooks/run-lifecycle.sh`, the three moments this file
-  otherwise cannot show. `compact` marks the boundary the ledger exists *because
-  of*: without it a resumed run cannot tell a compaction from nothing happening.
-  `session-end` marks a run whose session ended without reaching acceptance, which
-  is what `/task-pipeline checkup` looks for and what was previously invisible: the
-  ledger simply stopped, and a stopped ledger looks exactly like a run still in
-  progress. `subagent` records one finishing, so the `hand:` count below has
-  something to be checked against other than itself (`unknown` when the payload
-  names no agent type). After acceptance the hook writes none of the three. Its fields
-  are separated by ` - `, not an em dash.
-
-  **It never writes a `hand:` line.** That shape carries `done`, `surfaced`,
-  `decisions` and `amb`: judgements only the agent holds, and a hook filling them
-  in would fabricate the evidence the line exists to provide.
+- **`event:`**: written by `hooks/run-lifecycle.sh`: `compact` (a compaction,
+  told from nothing happening), `session-end` (ended short of acceptance, what
+  `checkup` looks for), `subagent` (one finished; checks the `hand:` count). Only the session the last `owner:` line names writes them,
+  with its id; an unowned ledger is written as before, attributed. Nothing after
+  acceptance: a `stage:` row with `verdict pass` and `accept`, `- stage: 10
+  acceptance ✓` or `- [x] 10 acceptance` (the mark is the verdict; `✗`, fail, skip or
+  rejected on the line wins). Parser: `scripts/ledger.py`. **It never writes a
+  `hand:` line**: those are judgements only the agent holds.
+- **`owner:`**: the owning session's id (`CLAUDE_CODE_SESSION_ID`); written by
+  `ledger.py start`, or `own` on takeover; the last wins. `event: archived` marks an
+  open run filed by `start --archive-open`.
 
 - **`iter:`**: one line per iteration closed. The progress line's counter is
   `grep -c '^iter:'`, never a number anyone remembers.
@@ -116,7 +121,7 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   check that the instruction was still written, and none could check that a run obeyed
   it. A later audit reads `grep -c '^hand:'` against `grep -c '^iter:'` and the two
   should agree, plus one for stage 10.
-  **`amb` prints its ids or `— no register`, never a bare `0` with nothing beside it.**
+  **`amb` prints its ids or `no register`, never a bare `0` with nothing beside it.**
 - **`review:`**: one line each time the person reviewing a visual surface's contact sheet
   answers it: `returned` with triples, `approved`, or `unresolved` items they took over.
   `rounds` is the sheet's `review_rounds` after that answer: the count of human passes the
@@ -150,31 +155,32 @@ never entered look identical from outside, and they mean opposite things.
 ## Log
 
 ```
+owner: session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T11:10Z
 read:  references/grill.md
 read:  references/knowledge-sources.md
-stage: 0 Intake — gate manual — verdict pass — 2026-08-10T11:14Z
-iter:  1 — item B-025 — closed at gate 0
-stage: 1 Docs study — gate auto — verdict pass — 2026-08-10T11:31Z
-touch: src/export.ts — pass 1 (stage 5) — reason: TASK-3
-touch: src/export.ts — pass 2 (stage 5) — reason: F-014
-touch: src/export.ts — pass 3 (stage 5) — reason: F-014
-event: compact - auto - 2026-08-10T11:58Z
-event: subagent - general-purpose - 2026-08-10T12:00Z
-gate:  6 — command "npm test" — exit 0 — 2026-08-10T12:02Z
-review: 6 — surface landing — rounds 1 — returned — 2026-08-10T12:02Z
-finding: F-021 — blocking:B3 — round 1 — base-repro no
-finding: F-022 — deferred:B-118 — round 1 — base-repro yes
-round: 1 — exit checks + audit axis seams — new blocking 1
-agents: 1 — 2
-finding: F-023 — noise — round 2 — base-repro n/a
-round: 2 — exit checks + observer — new blocking 0
-round: 3 — exit checks + post-release readback — new blocking 0
-stage: 6 Tests — gate manual — verdict pass — 2026-08-10T12:03Z
-hand:  3 — task "add CSV export to the orders table" — done 2 — surfaced 1 — decisions 1 — amb 2 (OQ-0007, ledger row 4)
-       scope 5f21ac3/node-24-linux/REQ-001,REQ-004 — unverified 1 (XLSX path: no fixture)
-holds: 5 — 2 (worktree: build-csv-export, this run; container: pg-test, this run) — enumerated 8/8 classes
-holds: 10 — none — enumerated 7/8 classes, unlooked: containers (no docker on this host)
-finish: done — rounds 3/3 — releases 1/2 — agents 2/2
+stage: 0 Intake - gate manual - verdict pass - 2026-08-10T11:14Z
+iter:  1 - item B-025 - closed at gate 0
+stage: 1 Docs study - gate auto - verdict pass - 2026-08-10T11:31Z
+touch: src/export.ts - pass 1 (stage 5) - reason: TASK-3
+touch: src/export.ts - pass 2 (stage 5) - reason: F-014
+touch: src/export.ts - pass 3 (stage 5) - reason: F-014
+event: compact - auto - session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T11:58Z
+event: subagent - general-purpose - session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T12:00Z
+gate:  6 - command "npm test" - exit 0 - 2026-08-10T12:02Z
+review: 6 - surface landing - rounds 1 - returned - 2026-08-10T12:02Z
+finding: F-021 - blocking:B3 - round 1 - base-repro no
+finding: F-022 - deferred:B-118 - round 1 - base-repro yes
+round: 1 - exit checks + audit axis seams - new blocking 1
+agents: 1 - 2
+finding: F-023 - noise - round 2 - base-repro n/a
+round: 2 - exit checks + observer - new blocking 0
+round: 3 - exit checks + post-release readback - new blocking 0
+stage: 6 Tests - gate manual - verdict pass - 2026-08-10T12:03Z
+hand:  3 - task "add CSV export to the orders table" - done 2 - surfaced 1 - decisions 1 - amb 2 (OQ-0007, ledger row 4)
+       scope 5f21ac3/node-24-linux/REQ-001,REQ-004 - unverified 1 (XLSX path: no fixture)
+holds: 5 - 2 (worktree: build-csv-export, this run; container: pg-test, this run) - enumerated 8/8 classes
+holds: 10 - none - enumerated 7/8 classes, unlooked: containers (no docker on this host)
+finish: done - rounds 3/3 - releases 1/2 - agents 2/2
 ```
 
 The last two lines are a **trip**: the same file, two consecutive passes, the same
@@ -195,15 +201,16 @@ run's memory lived inside the build directory that stage 5 deletes.
 
 ## What closes it, and what survives it
 
-**This file is git-ignored**: `.task-pipeline/` is, and this lives inside it. It is
-the run's working memory, not its record: it exists to survive a **compaction**, which
-is a different problem from surviving the run.
+**This file is git-ignored**, inside `.task-pipeline/`. It is the run's working
+memory, not its record: it survives a **compaction**, not the run.
 
 So stage 10 **reads it and copies out what outlives the run**: the pass counts and
 any loop-guard ruling go into the acceptance file and the retro stamp, which are
-committed. What is not carried out is gone when the directory is cleared, and that is
-the correct outcome for a `touch:` line whose finding has been closed.
+committed. What is not carried out is gone when the directory is cleared: correct for
+a `touch:` line whose finding has been closed.
+
+One file per run: `ledger.py start` seeds `runs/<date>-<topic>.md` and links `run.md`
+to it; `ledger.py check` fails on several runs, a tracked file or a dangling link.
 
 Never treat it as evidence in a later run. A file that is not in git cannot be quoted
-at a commit, and a claim nobody can navigate to is the thing this repository's
-documentation canon exists to refuse.
+at a commit, and a claim nobody can navigate to is what the documentation canon refuses.

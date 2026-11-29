@@ -11,6 +11,11 @@ compares the fixture's bytes before and after). The first draft of this PR (163 
 blocking items) had another CLI and was replaced; its findings (NaN amounts, abbreviated flags, torn or non-UTF-8
 state files, a refused record still counted) are kept as cases of the new suite. `npm test` green on the Mac Studio.
 
+## Shipped state — v1.119.0 (candidate 2026-11-29: one run ledger per run, owned by one session, #cycle-v2 lane L1; not tagged; merged and released by the release train after v1.115.0 to v1.118.0, which adds tag, run and npm version once shipped)
+
+- Branch `fix/ledger-per-run-cycle-v2`, built and tested on the Mac Studio. The checks run on it are listed in its PR
+  and in `docs/HANDOFF.md`. Plan and spec: `docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md`.
+
 ## Shipped state — v1.114.0 (shipped 2026-11-23: tag v1.114.0 on 14a6cf0, release run 45276162070 release and publish success, npm task-pipeline-skill 1.114.0)
 
 - PR #188 squash-merged as `14a6cf0` (tree equal to the checked branch head); its PR checks were green, and `test:all` ran
