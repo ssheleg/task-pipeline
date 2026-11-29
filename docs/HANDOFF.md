@@ -22,7 +22,10 @@
 - **Checks run (Mac Studio).** `python3 -m unittest test/cycle_guard_test.py` OK (111 tests); `python3
   test/waves_test.py` PASS (182 cases); `npm test` exit 0; the WP-13 command on `min/` prints `refused: W-1 step X is
   not in the frozen plan`, exit 3. Probed both ways: 15 of 16 new guard tests fail on the v1.120.0 guard; the waves
-  suite fails with the guard call removed. IP gate on the added lines: pass. Blind round: see the PR.
+  suite fails with the guard call removed. IP gate on the added lines: pass. Blind round 1 (fresh Claude subagent, unit and seam): one blocking (the registry's
+  default branch read from the local `origin/HEAD`, bypassed by `git remote set-head`), fixed by `ls-remote --symref`
+  and a SHA read-back with a test; the base moved (PR #200 rounds 7 and 8), merged in without a force-push; three
+  non-blocking fixed. The rewritten-origin-URL edge is B-312.
 - **Open.** The FW half of WP-13 (`fable_call.py` acceptance, `npm run test:cycle`) is fabric-workspace's lane. TP-6
   (`graph.py claim` refusing a tokens route) still open, so `waves.py claim` does not refuse a tokens step by itself
   (W-4 holds only at authorize). `waves.py` carries no `exception-used` event yet (the guard writes `exception` on the

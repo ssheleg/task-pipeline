@@ -386,6 +386,42 @@ def cycle_guard_cases():
     res = json.loads((d / "cycle" / "reservations.json").read_text())
     ok(res.get("open") == {}, f"the lost claim's reservation is freed ({res})")
 
+    # A lost claim whose enqueue-failed record the guard refuses says so and exits with the guard's code, never
+    # claiming a freed reservation; a claim that hangs is a failure (124), journaled, never a traceback.
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import argparse as _ap
+    import contextlib
+    import importlib
+    import io
+    wmod = importlib.import_module("waves")
+    d = guarded_tree()
+    calls = []
+
+    def fake_guard(*args):
+        calls.append(args[0])
+        if args[0] == "authorize":
+            return subprocess.CompletedProcess(args, 0, "authorized: C2.B1.dispatch\n", "")
+        return subprocess.CompletedProcess(args, 3, "refused: W-8 the journal is sealed (seal-final)\n", "")
+
+    real_guard, real_run = wmod._guard, wmod._run
+    wmod._guard = fake_guard
+    wmod._run = lambda cmd: subprocess.CompletedProcess(cmd, 5, "", "lost\n")
+    args = _ap.Namespace(graph=str(d / "graph.json"), authority="a.sqlite", owner="studio:w1", node="N-001",
+                         ttl=1800, route_plan=str(d / "cycle"), pipeline=None, step="C2.B1.dispatch",
+                         route="subscription", provider="claude-code", model="opus", machine="studio-sshlg",
+                         request=None, thread=None, tags=None, fallback_from=None, exception=None, usd=None)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        code = wmod.cmd_claim(args)
+    wmod._guard, wmod._run = real_guard, real_run
+    ok(calls == ["authorize", "record"], f"authorize, then the enqueue-failed record ({calls})")
+    ok(code == 3 and "keeps its reservation" in err.getvalue() and "reservation freed" not in err.getvalue(),
+       f"a refused record is named, not reported as freed ({code}: {err.getvalue()})")
+    wmod.RUN_TIMEOUT = 1
+    hung = wmod._run([sys.executable, "-c", "import time; time.sleep(5)", "claim"])
+    wmod.RUN_TIMEOUT = 600
+    ok(hung.returncode == 124 and "did not finish" in hung.stderr, f"a hung child is exit 124 ({hung})")
+
     # A close that does not take is not recorded: the authorize stays open, the gate stays shut.
     d = guarded_tree()
     ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")

@@ -409,7 +409,8 @@ _REGISTRY_CACHE = {}
 
 
 def _git(root, *args):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", LC_ALL="C")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", LC_ALL="C",
+               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5")
     return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=GIT_TIMEOUT,
                           env=env, stdin=subprocess.DEVNULL)
 
@@ -442,13 +443,25 @@ def _read_registry(cycle_dir):
         head = _git(root, "rev-parse", "HEAD:" + REGISTRY_REL)
         if head.returncode != 0:
             return None, f"the registry {REGISTRY_REL} is not in HEAD"
-        ref = _git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-        branch = ref.stdout.strip().split("/", 1)[1] if ref.returncode == 0 and "/" in ref.stdout else "main"
-        fetch = _git(root, "fetch", "--quiet", "--no-tags", "origin", branch)
+        # The default branch and its tip come from origin itself, never from the local refs/remotes/origin/HEAD,
+        # which `git remote set-head` rewrites without the network; the tip is then fetched and read by its SHA,
+        # so a concurrent fetch cannot swap what is compared.
+        ls = _git(root, "ls-remote", "--symref", "origin", "HEAD")
+        branch, tip = None, None
+        for ln in ls.stdout.splitlines() if ls.returncode == 0 else []:
+            parts = ln.split()
+            if len(parts) == 3 and parts[0] == "ref:" and parts[2] == "HEAD" and parts[1].startswith("refs/heads/"):
+                branch = parts[1][len("refs/heads/"):]
+            elif len(parts) == 2 and parts[1] == "HEAD" and len(parts[0]) in (40, 64):
+                tip = parts[0]
+        if not branch or not tip:
+            return None, ("origin's default branch cannot be read, so the registry cannot be shown merged: an "
+                          "unreachable origin grants nothing")
+        fetch = _git(root, "fetch", "--quiet", "--no-tags", "origin", tip)
         if fetch.returncode != 0:
             return None, (f"origin's {branch} cannot be fetched, so the registry cannot be shown merged: an "
                           "unreachable origin grants nothing")
-        remote = _git(root, "rev-parse", "FETCH_HEAD:" + REGISTRY_REL)
+        remote = _git(root, "rev-parse", tip + ":" + REGISTRY_REL)
         if remote.returncode != 0 or remote.stdout.strip() != head.stdout.strip():
             return None, (f"the registry {REGISTRY_REL} at HEAD differs from origin's {branch}: an unmerged "
                           "registry edit grants nothing")

@@ -825,8 +825,17 @@ def _flag(a, name):
     return getattr(a, name.replace("-", "_"))
 
 
+RUN_TIMEOUT = 600
+
+
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+    """A child that outlives RUN_TIMEOUT is a failure (exit 124), never a traceback, so a grant whose claim hangs
+    is still journaled and its reservation freed."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=RUN_TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 124, "", f"waves: {pathlib.Path(cmd[1]).name} {cmd[2]} did not "
+                                                         f"finish within {RUN_TIMEOUT} s\n")
 
 
 def _guard(*args) -> subprocess.CompletedProcess:
@@ -887,6 +896,11 @@ def cmd_claim(a) -> int:
         r = _guard("record", "--dir", d, "--step", a.step, "--actor", a.owner, "--outcome", "enqueue-failed",
                    "--seconds", "0", "--cost-usd", "0")
         sys.stderr.write(r.stdout + r.stderr)
+        if r.returncode != 0:
+            print(f"waves: graph.py claim exited {p.returncode} and the guard refused to journal it (exit "
+                  f"{r.returncode}): the grant for {a.step} keeps its reservation; settle it with cycle_guard.py",
+                  file=sys.stderr)
+            return r.returncode
         print(f"waves: graph.py claim exited {p.returncode}: the grant for {a.step} is journaled as enqueue-failed "
               "and its reservation freed", file=sys.stderr)
     return p.returncode

@@ -1145,12 +1145,27 @@ class Registry(Base):
         self.refused(res, "W-3")
         self.assertIn("differs from origin's main", res[1])
 
+    def test_registry_local_set_head_grants_nothing(self):
+        # The default branch is origin's own answer: pointing the local origin/HEAD at an unmerged branch that
+        # rebinds E-1 to cv2-i1 does not make the e1-rebound plan pass (blind round, finding 1).
+        c = Cycle(self, "e1-rebound", freeze=False, checkout=True)
+        path = os.path.join(c.repo, "tools", "cycle", "exceptions.json")
+        git(c.repo, "checkout", "--quiet", "-b", "rebind")
+        self.edit_registry(path, iteration="cv2-i1")
+        git(c.repo, "commit", "--quiet", "-am", "rebind E-1")
+        git(c.repo, "push", "--quiet", "origin", "rebind")
+        git(c.repo, "fetch", "--quiet", "origin")
+        git(c.repo, "remote", "set-head", "origin", "rebind")
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("differs from origin's main", res[1])
+
     def test_registry_origin_unreachable_refused(self):
         c, _ = self.setup_e1()
         git(c.repo, "remote", "set-url", "origin", os.path.join(c.tmp, "gone.git"))
         res = c.g("authorize", *E1, "--dry-run", "--exception", "E-1")
         self.refused(res, "W-3")
-        self.assertIn("cannot be fetched", res[1])
+        self.assertIn("an unreachable origin grants nothing", res[1])
 
     def test_registry_without_the_entry_refused(self):
         c, path = self.setup_e1()
