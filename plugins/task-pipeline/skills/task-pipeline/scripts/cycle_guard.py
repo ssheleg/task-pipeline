@@ -17,11 +17,13 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
               --thread --tags a,b] [--usd X] [--exception E [--registry F]] [--pulse-dir D] [--dry-run]
                                    W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
     record --step --actor --outcome done|cut|failed|unfinished|queued|enqueue-failed --seconds N --cost-usd X [--session
-           --account --pool --ref --finish --tokens-in --tokens-out]
+           --account --pool --ref --finish --tokens-in --tokens-out --reservation RID]
                                    the call after the step; settles its USD, token and judge reservation
+                                   (with --reservation that grant's only; a settled one is a no-op, exit 0)
     record --event E --step S --actor A [--outcome --session --ref]   a watcher event (no plan step needed)
     record --import FILE           a watcher journal (journal.watcher.jsonl), each line once
-    release --step --actor --evidence <kind>:<ref>   frees a slot and its minutes, verified termination only
+    release --step --actor --evidence <kind>:<ref> [--reservation RID]   frees a slot and its minutes, verified
+                                   termination only (with --reservation that grant's; a no-op once it holds none)
     gate --stage S [--repo NAME=PATH]   every gate the frozen plan declares for S, by type (W-8, W-9, W-12, W-13)
     audit [--stage S]              the journal against the plan after the fact (W-2, W-8); exit 4 per finding
     status [--json]                budgets, reservations, token requests, alarms, gates, STOP reasons
@@ -1325,6 +1327,20 @@ def cmd_authorize(a):
         return 0
 
 
+def granted_reservation(evs, a):
+    """--reservation RID, checked against the journal: an authorize of this step by this actor must hold it, or
+    nothing is written. None when the flag is not given (the step's newest open grant is settled, as before)."""
+    rid = getattr(a, "reservation", None)
+    if rid is None:
+        return None
+    if not rid.strip():
+        raise Usage("--reservation is empty")
+    if not any(e.get("event") == "authorize" and e.get("reservation") == rid and e.get("step") == a.step
+               and e.get("actor") == a.actor for e in evs):
+        raise Usage(f"--reservation {rid}: no authorize of {a.step} by {a.actor} holds it; nothing written")
+    return rid
+
+
 def cmd_record(a):
     cy = Cycle(a.dir)
     if a.import_file:
@@ -1357,8 +1373,18 @@ def cmd_record(a):
             print("refused: W-8 the journal is sealed (seal-final)")
             return 3
         res = cy.reservations() if not cy.plan_error else {}
+        want = granted_reservation(evs, a)
+        if want and a.outcome not in OPEN_OUTCOMES:
+            done = next((e for e in evs if e.get("event") == "call" and e.get("reservation") == want
+                         and e.get("outcome") not in OPEN_OUTCOMES), None)
+            if done:
+                # Idempotent on the reservation, decided under the journal lock: an overlapping retry that read
+                # the step as unrecorded before another settled it appends nothing and is not a W-8 call.
+                print(f"recorded: already, {a.step} reservation {want} is settled ({done.get('outcome')}); "
+                      "nothing appended")
+                return 0
         mine = [(rid, r) for rid, r in res.items() if r.get("step") == a.step and r.get("actor") == a.actor
-                and not r.get("recorded")]
+                and not r.get("recorded") and (not want or rid == want)]
         mine.sort(key=lambda x: x[1].get("at", ""))
         step = cy.step(a.step) if not cy.plan_error else None
         rid, r = mine[-1] if mine else (None, None)
@@ -1368,7 +1394,8 @@ def cmd_record(a):
             calls = {e.get("reservation") for e in evs if e.get("event") == "call"
                      and e.get("outcome") not in OPEN_OUTCOMES}
             late = next((e for e in reversed(evs) if e.get("event") == "release" and e.get("step") == a.step
-                         and e.get("actor") == a.actor and e.get("reservation") not in calls), None)
+                         and e.get("actor") == a.actor and e.get("reservation") not in calls
+                         and (not want or e.get("reservation") == want)), None)
             if late:
                 rid, r = late["reservation"], dict(late)
         cost = a.cost_usd if cost_known else ((step or {}).get("budget") or {}).get("usd", 0) or 0
@@ -1473,8 +1500,14 @@ def cmd_release(a):
         if kind not in EVIDENCE or not ref.strip():
             return refuse(cy, "W-7", f"release of {a.step} needs --evidence <kind>:<ref> with kind one of "
                                      f"{', '.join(EVIDENCE)} (verified termination, D-34)", a.step, a.actor)
-        mine = sorted(((rid, r) for rid, r in res.items() if r.get("step") == a.step and r.get("actor") == a.actor),
-                      key=lambda x: x[1].get("at", ""))
+        want = granted_reservation(evs, a)
+        if want and want not in res:
+            # Idempotent on the reservation: it was released already, or recorded without a slot, so an
+            # overlapping retry frees nothing, and never another grant's slot.
+            print(f"released: already, {a.step} reservation {want} holds no slot; nothing appended")
+            return 0
+        mine = sorted(((rid, r) for rid, r in res.items() if r.get("step") == a.step and r.get("actor") == a.actor
+                       and (not want or rid == want)), key=lambda x: x[1].get("at", ""))
         if not mine:
             return refuse(cy, "W-7", f"no open reservation of {a.step} by {a.actor} to release", a.step, a.actor)
         rid, r = mine[0]
@@ -1807,6 +1840,8 @@ def parser():
               "provider", "model", "machine"):
         rc.add_argument("--" + k)
     rc.add_argument("--import", dest="import_file")
+    rc.add_argument("--reservation", help="settle this grant's reservation only; a second record of a settled "
+                                          "reservation is a no-op (exit 0)")
     rc.add_argument("--seconds", type=float)
     rc.add_argument("--cost-usd", type=float)
     rc.add_argument("--tokens-in", type=int)
@@ -1815,6 +1850,8 @@ def parser():
     common(rl)
     for k in ("step", "actor", "evidence"):
         rl.add_argument("--" + k, required=True)
+    rl.add_argument("--reservation", help="free this grant's reservation only; a no-op (exit 0) once it holds "
+                                          "no slot")
     gt = sub.add_parser("gate", allow_abbrev=False)
     common(gt)
     gt.add_argument("--stage", required=True)

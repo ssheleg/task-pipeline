@@ -926,6 +926,92 @@ class W8(Base):
         self.refused(c.build(1, "b1"), "W-8")
 
 
+# ---- settling one named reservation: record and release --reservation, idempotent under the journal lock --------
+
+class Reservation(Base):
+    """waves.py close names the grant it settles, so two overlapping retries cannot both append (Codex, #203)."""
+
+    def rid(self, c, step):
+        return [e["reservation"] for e in c.journal("authorize") if e["step"] == step][-1]
+
+    def test_second_record_of_a_settled_reservation_is_a_noop(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+        out = self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+        self.assertIn("recorded: already", out)
+        self.assertEqual([e.get("reservation") for e in c.journal("call")], [rid])
+        self.assertEqual(c.journal("refuse"), [])
+
+    def test_concurrent_records_of_one_reservation_append_one_call(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        args = [sys.executable, GUARD, "record", "--dir", c.dir, "--step", "C2.B2.WP-1", "--actor", "b1",
+                "--outcome", "done", "--seconds", "60", "--cost-usd", "0", "--reservation", rid]
+        procs = [subprocess.Popen(args, cwd=c.tmp, env=c.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                 for _ in range(4)]
+        for p in procs:
+            p.communicate(timeout=60)
+        self.assertEqual([p.returncode for p in procs], [0, 0, 0, 0])
+        self.assertEqual(len(c.journal("call")), 1)
+        self.assertEqual(c.journal("refuse"), [])
+
+    def test_unknown_or_empty_reservation_writes_nothing(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        for rid in ("no-such-grant", ""):
+            code, out, err = c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid)
+            self.assertEqual(code, 2, out + err)
+            code, out, err = c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence",
+                                 "process-exit:1", "--reservation", rid)
+            self.assertEqual(code, 2, out + err)
+        self.assertEqual((c.journal("call"), c.journal("release")), ([], []))
+        self.assertEqual(len(c.status()["reservations"]), 1)
+
+    def test_another_actors_reservation_is_refused(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        code, out, err = c.rec("C2.B2.WP-1", "b2", "done", 60, 0, "--reservation", self.rid(c, "C2.B2.WP-1"))
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(c.journal("call"), [])
+
+    def test_release_of_a_freed_reservation_is_a_noop(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+        rel = ("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "process-exit:1",
+               "--reservation", rid)
+        self.ok(c.g(*rel))
+        out = self.ok(c.g(*rel))
+        self.assertIn("released: already", out)
+        self.assertEqual(len(c.journal("release")), 1)
+        self.assertEqual(c.status()["reservations"], [])
+
+    def test_release_frees_the_named_grant_not_the_oldest(self):
+        # B-311: without --reservation release frees the step's oldest grant; with it, exactly the named one.
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        self.ok(c.build(1, "b1"))
+        old, new = [e["reservation"] for e in c.journal("authorize")]
+        self.assertNotEqual(old, new)
+        rel = ("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "process-exit:1",
+               "--reservation", new)
+        self.ok(c.g(*rel))
+        self.ok(c.g(*rel))
+        self.assertEqual([e["reservation"] for e in c.journal("release")], [new])
+        self.assertEqual([r.get("id", r.get("reservation")) for r in c.status()["reservations"]], [old])
+
+    def test_release_still_needs_termination_evidence(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        self.refused(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "timeout:x",
+                         "--reservation", rid), "W-7")
+
+
 # ---- W-9 one alarm per deviation; an undelivered alarm shuts the gate ----------------------------------------------
 
 class W9(Base):

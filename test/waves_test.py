@@ -601,6 +601,54 @@ def close_settlement_cases(wmod):
     ok(code == 0 and "nothing to release" in err and len(journal(d, "release")) == 1,
        f"a third run releases nothing ({code}: {err})")
 
+    # Codex round 2 (#203): two overlapping retries both read the step as unrecorded before either records. The
+    # inner close runs to the end inside the outer one's record call; the outer record is then a no-op on the
+    # same reservation (exit 0), so the journal holds exactly one call and no W-8 refusal.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+    inner = {}
+
+    def overlap(real, *args):
+        if args[0] == "record" and not inner:
+            inner["r"] = wclose(d, "--seconds", "7")
+        return real(*args)
+
+    code, err = in_process_close(wmod, d, guard=overlap)
+    ok(inner.get("r", (None,))[0] == 0, f"the inner retry closes and records ({inner})")
+    ok(code == 0, f"the outer retry's record is a no-op on the settled reservation ({code}: {err})")
+    ok(len(journal(d, "call")) == 1, f"two interleaved closes journal exactly one call ({journal(d, 'call')})")
+    ok([e for e in journal(d, "refusal") if e.get("rule") == "W-8"] == [], "no W-8 refusal from the overlap")
+
+    # The same overlap at release: the inner retry frees the slot; the outer release is a no-op, exit 0.
+    d = slot_tree()
+    fail = lambda real, *args: (subprocess.CompletedProcess(args, 1, "", "release crashed\n")
+                                if args[0] == "release" else real(*args))
+    ok(in_process_close(wmod, d, guard=fail, release_evidence="process-exit:42")[0] == 1, "recorded, slot held")
+    inner = {}
+
+    def overlap_release(real, *args):
+        if args[0] == "release" and not inner:
+            inner["r"] = wclose(d, "--seconds", "7", "--release-evidence", "process-exit:42")
+        return real(*args)
+
+    code, err = in_process_close(wmod, d, guard=overlap_release, release_evidence="process-exit:42")
+    res = json.loads((d / "cycle" / "reservations.json").read_text())["open"]
+    ok(inner.get("r", (None,))[0] == 0 and code == 0, f"both overlapping releases exit 0 ({inner} {code}: {err})")
+    ok(len(journal(d, "release")) == 1 and res == {} and len(journal(d, "call")) == 1,
+       f"two interleaved releases journal exactly one release ({journal(d, 'release')} {res})")
+
+    # An empty supplied value is refused before graph.py close, never read as absent and forwarded after it.
+    for flag in ("--cost-usd", "--session", "--account", "--ref", "--finish", "--outcome", "--release-evidence"):
+        d = guarded_tree()
+        ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+        code, out, err = wclose(d, "--seconds", "5", flag, "")
+        ok(code == 2 and flag in err and "empty" in err, f"{flag} '': refused before any close ({code}: {err})")
+        ok(graph_status(d, "N-001") != "done" and journal(d, "call") == [], f"{flag} '': nothing closed or recorded")
+    d = guarded_tree()
+    code, out, err = wrun(d, "close", "--graph", "graph.json", "--verdict", "verdict.json", "--cost-usd", "")
+    ok(code == 2 and "nothing runs unguarded" in err and graph_status(d, "N-001") != "done",
+       f"no route plan and an empty guard flag: refused, not closed ({code}: {err})")
+
 def main():
     d = tree()
     raw = survey(d)

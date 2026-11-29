@@ -871,7 +871,7 @@ def _guarded_needs(a, names) -> None:
 def _unguarded_refusal(a, names) -> None:
     """Guard flags with no route plan found: the caller meant a guarded step (perhaps from another directory than
     the config's), so the step is refused rather than run unguarded."""
-    given = [f"--{n}" for n in names if _flag(a, n) not in (None, "")]
+    given = [f"--{n}" for n in names if _flag(a, n) is not None]  # an empty value is given too
     if given:
         raise Fail(2, [f"{', '.join(given)} given, but no route plan was found (--route-plan, --pipeline, "
                        "./pipeline.json or ./.task-pipeline/pipeline.json with run.cycle.routePlan): nothing runs "
@@ -959,6 +959,11 @@ def _close_checks(a, d: pathlib.Path):
     """Every argument a guarded close needs, checked before graph.py close mutates anything: a bad value found
     after the close would leave a closed node whose step is never settled (W-8 shut for good)."""
     gm = _guard_mod()
+    empty = [f"--{n}" for n in ("step", "actor", "seconds", "release-evidence") + RECORD_EXTRA
+             if _flag(a, n) is not None and not str(_flag(a, n)).strip()]
+    if empty:
+        # Never read as absent here and forwarded to the guard after the close: refused before anything changes.
+        raise Fail(2, [f"{', '.join(empty)} given empty; nothing was closed or recorded"])
     _guarded_needs(a, ("step", "actor", "seconds"))
     _close_number(a, "seconds", True)
     _close_number(a, "cost-usd", False)
@@ -984,7 +989,9 @@ def _close_checks(a, d: pathlib.Path):
 def _settlement(d: pathlib.Path, step: str, actor: str) -> dict:
     """Where the latest grant of step to actor stands, read from the guard's own files: its reservation id, whether
     a call that settles it is journaled, and whether its reservation is still held. A retry decides from this, so a
-    record or a release is never made twice and a half-settled close can be resumed."""
+    record or a release is never made twice and a half-settled close can be resumed. This read only decides what
+    to ask for: the guard re-checks the same reservation under its journal lock (record and release --reservation),
+    so a retry that overlaps another one appends nothing."""
     evs = []
     jp = d / "journal.jsonl"
     try:
@@ -1014,10 +1021,7 @@ def _settlement(d: pathlib.Path, step: str, actor: str) -> dict:
         res = json.loads(rp.read_text(encoding="utf-8")).get("open") or {} if rp.exists() else {}
     except (OSError, ValueError, AttributeError):
         raise Fail(2, [f"{rp} cannot be read; repair it with cycle_guard.py first"])
-    older = sorted((r.get("at", ""), k) for k, r in res.items() if isinstance(r, dict) and r.get("step") == step
-                   and r.get("actor") == actor and k != rid and r.get("at", "") <= (res.get(rid) or {}).get("at", ""))
-    return {"rid": rid, "recorded": call is not None, "outcome": (call or {}).get("outcome"), "held": rid in res,
-            "older": [k for _, k in older]}
+    return {"rid": rid, "recorded": call is not None, "outcome": (call or {}).get("outcome"), "held": rid in res}
 
 
 def cmd_close(a) -> int:
@@ -1053,7 +1057,7 @@ def cmd_close(a) -> int:
               "again", file=sys.stderr)
     else:
         rec = ["record", "--dir", d, "--step", a.step, "--actor", a.actor, "--seconds", a.seconds,
-               "--outcome", a.outcome or "done"]
+               "--outcome", a.outcome or "done", "--reservation", st["rid"]]
         for k in RECORD_EXTRA:
             if k != "outcome" and _flag(a, k) is not None:
                 rec += [f"--{k}", _flag(a, k)]
@@ -1073,14 +1077,11 @@ def cmd_close(a) -> int:
         if not st["held"]:
             print(f"waves: step {a.step} reservation {st['rid']} holds no slot now; nothing to release",
                   file=sys.stderr)
-        elif st["older"]:
-            # cycle_guard.py release frees the oldest reservation of a step and actor (B-311): releasing here would
-            # free another grant's slot, and a retry would free one more.
-            print(f"waves: {a.actor} holds an older reservation of {a.step} ({', '.join(st['older'])}); release "
-                  f"would free that one, not {st['rid']}: release it with cycle_guard.py first", file=sys.stderr)
-            return 3
         else:
-            rl = _guard("release", "--dir", d, "--step", a.step, "--actor", a.actor, "--evidence", a.release_evidence)
+            # --reservation frees this grant's slot only, never an older one (B-311), and is a no-op under the
+            # guard's lock when an overlapping retry has freed it already.
+            rl = _guard("release", "--dir", d, "--step", a.step, "--actor", a.actor, "--evidence", a.release_evidence,
+                        "--reservation", st["rid"])
             _relay(rl)
             if _settlement(d, a.step, a.actor)["held"]:
                 print(f"waves: step {a.step} is recorded but its slot is not released (cycle_guard.py release exited "
