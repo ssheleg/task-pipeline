@@ -72,17 +72,21 @@ from datetime import datetime, timezone
 DEFAULT_LEDGER = ".task-pipeline/run.md"
 STATE_NAME = "memory.json"
 OWNER = "agent:task-pipeline"
-STAGE = re.compile(r"^stage:\s*(\d+)\s+(.+?)\s+—\s+gate\s+(\S+)\s+—\s+verdict\s+(\S+)\s+—\s+(\S+)\s*$")
+# Fields are separated by ` - ` (templates/run.md since v1.119.0) or by a spaced em dash
+# (every ledger written before it); both are read, spaced, so a hyphen inside a name never
+# splits it.
+SEP = r"\s+[\u2014-]\s+"
+STAGE = re.compile(r"^stage:\s*(\d+)\s+(.+?)" + SEP + r"gate\s+(\S+)" + SEP + r"verdict\s+(\S+)" + SEP + r"(\S+)\s*$")
 TOPIC = re.compile(r"^Run:\s*`([^`]+)`")
 # The contact sheet's human rounds (`references/browser.md` → *The visual half*): one line per
 # return or approval. Carried into the checkpoint of the stage it names, so the number of
 # passes a surface took is measured at the boundary rather than remembered at the end.
-REVIEW = re.compile(r"^review:\s*(\d+)\s+—\s+surface\s+(.+?)\s+—\s+rounds\s+(\d+)\s+—\s+(\S+)\s+—\s+\S+\s*$")
+REVIEW = re.compile(r"^review:\s*(\d+)" + SEP + r"surface\s+(.+?)" + SEP + r"rounds\s+(\d+)" + SEP + r"(\S+)" + SEP + r"\S+\s*$")
 STATUS = {"pass": "done", "skip": "done", "fail": "blocked"}
 # What `handoff` counts for its idempotency key: the memory events this script appended
 # (checkpoint, refused, handoff offered) — never `unavailable`, which records no state change.
-MEMORY_EVENT = re.compile(r"^event:\s*memory\s+—\s")
-MEMORY_UNAVAILABLE = re.compile(r"^event:\s*memory\s+—\s+unavailable\b")
+MEMORY_EVENT = re.compile(r"^event:\s*memory" + SEP)
+MEMORY_UNAVAILABLE = re.compile(r"^event:\s*memory" + SEP + r"unavailable\b")
 
 
 def _profile(root: pathlib.Path) -> tuple[list[dict], dict]:
@@ -238,9 +242,37 @@ def marker_for_this_run(ledger: pathlib.Path, state: dict) -> dict | None:
     return gone
 
 
+def _run_pointer(ledger: pathlib.Path) -> pathlib.Path | None:
+    """The one link this script follows: the ledger -> `runs/<name>.md`, a regular file in
+    the link's own folder's `runs/` (`ledger.py start`, cycle v2 TP-3; `ledger.py
+    pointer()` reads the same rule, wherever `--ledger` puts the link). Its state stays
+    beside the link, as for a ledger that is a file, so there is one place for it; a
+    `runs/memory.json` beside the target would be a second, and is refused. The link
+    path (its folder resolved) is returned; None for any other link."""
+    try:
+        rel = pathlib.PurePosixPath(os.readlink(ledger))
+    except OSError:
+        return None
+    if rel.is_absolute() or len(rel.parts) != 2 or rel.parts[0] != "runs" or rel.suffix != ".md":
+        return None
+    if (ledger.parent / "runs").is_symlink():
+        return None  # `runs/` itself a link would carry the run outside the project
+    target = ledger.parent / rel
+    try:
+        if not stat.S_ISREG(target.lstat().st_mode):
+            return None
+    except OSError:
+        return None
+    if (target.parent / STATE_NAME).exists() or (target.parent / STATE_NAME).is_symlink():
+        raise SystemExit("stage_checkpoint: memory state beside the run's own file as well as beside run.md; "
+                         "reconcile it before continuing")
+    return ledger.parent.resolve() / ledger.name
+
+
 def _canonical_ledger(ledger: pathlib.Path) -> pathlib.Path:
     # A file alias can put a prior record beside the link while emit read its target.
-    # Refuse it rather than choosing one of two potentially live workflow receipts.
+    # Refuse it rather than choosing one of two potentially live workflow receipts. The
+    # run pointer `ledger.py` makes is the one exception, with one place for its state.
     try:
         mode = ledger.lstat().st_mode
     except FileNotFoundError:
@@ -248,6 +280,9 @@ def _canonical_ledger(ledger: pathlib.Path) -> pathlib.Path:
     except OSError:
         raise SystemExit("stage_checkpoint: ledger cannot be read")
     if stat.S_ISLNK(mode):
+        pointer = _run_pointer(ledger)
+        if pointer is not None:
+            return pointer
         raise SystemExit("stage_checkpoint: ledger file alias is unsupported; reconcile and use the real ledger path")
     if not stat.S_ISREG(mode):
         raise SystemExit("stage_checkpoint: ledger is not a regular file")
