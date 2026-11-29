@@ -1491,6 +1491,22 @@ class S2(Base):
         self.ok(c2.build(1, "b2", "--changed", "load", "--load1", "9", env=at(4)))
         self.assertTrue(c2.journal("authorize")[-1].get("changed_unverified"))
 
+    def test_s1_and_s2_refusals_are_journaled_never_escalated(self):
+        # Seam round 4: the estate's hook takes W- rules only, so an escalated S- refusal stayed undelivered and
+        # W-9 shut every gate of the iteration. The stub now refuses non-W rules as alarm.py does.
+        def m(p):
+            retries()(p)
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0], **{"class": "heavy"})]
+        c = Cycle(self, "slots", mutate=m)
+        self.refused(c.g("gate", "--stage", "R1"), "S-1")
+        self.failed_first(c, "--head", "aaa")
+        self.refused(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(2)), "S-2")
+        self.assertEqual([e["rule"] for e in c.journal("refuse")], ["S-1", "S-2"])
+        self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
+        self.assertNotIn("W-9", c.g("gate", "--stage", "L7")[1])  # L7 answers on its own merits, not a shut gate
+        log = os.path.join(c.dir, "hook.log")
+        self.assertFalse(os.path.exists(log) and any(ln.startswith("S-") for ln in open(log)))
+
     def test_s2_retry_waits_its_turn(self):
         c = Cycle(self, "slots", mutate=retries())
         self.failed_first(c, "--head", "aaa")

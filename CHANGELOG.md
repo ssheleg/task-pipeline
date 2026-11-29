@@ -27,7 +27,9 @@ the two refusals the strategy assigns to this repository.
   failed, cut, unfinished or enqueue-failed call names `--changed head|load|ground` and the guard checks it against
   the failed attempt (another `--head`, a lower `--load1`, another machine, route or listed fallback), waits its
   turn, and is refused after the last wait. A failed attempt that recorded no head or load never holds its retry:
-  the retry names its own value and is journaled `changed_unverified` (the ledger does the same). `plan check` refuses an unknown class, a class on a non-mechanical gate,
+  the retry names its own value and is journaled `changed_unverified` (the ledger does the same). S-1 and S-2
+  refusals are journaled but never escalated: the estate's hook takes W- rules only, so an S- alarm would stay
+  undelivered and W-9 would shut every gate; the test hook now refuses non-W rules as the estate's does. `plan check` refuses an unknown class, a class on a non-mechanical gate,
   a malformed `heavy_tokens` and falling or too many waits. `route-plan/1` gains `class`, `heavy_tokens` and
   `retries`.
 - **Why S-2 is off in the guard without `retries`:** frozen plans of running iterations and fabric-workspace
@@ -35,7 +37,7 @@ the two refusals the strategy assigns to this repository.
   mid-iteration. The ledger applies S-2 always. Turning it on by default is B-317.
 - **Rule ids `S-1` and `S-2`, not W-17 and W-18:** the W- series is the spec's, and these rules come from the
   strategy; `guard_client.py` reads any id after `refused:`.
-- Tests: `test/streams_test.py` (47 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 141 (`test_s1_*`,
+- Tests: `test/streams_test.py` (47 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 142 (`test_s1_*`,
   `test_s2_*`, and the blind rounds' findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
   scripts' docstrings (`stage_checkpoint.py`: profile authority, ledger root and recovery, the retried offer's key;
   `waves.py`: the `validate`, `assign` and `sync-graph` refusals), and `cycle-guard.md`'s commands table becomes a

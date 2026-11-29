@@ -31,8 +31,8 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
 Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: W-<n> <reason>`), 4 deviation found.
 Every refusal outside --dry-run and `plan check` journals a `refuse` event and raises one alarm per key
 `W-<n>:<step>` through the plan's `hooks.escalate` (or $CYCLE_GUARD_ESCALATE), called with --dir --rule
---step --reason --actor. A hook that fails leaves an undelivered record in alarms.jsonl, and `gate` stays
-shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
+--step --reason --actor (S-1 and S-2 are journaled only). A hook that fails leaves an undelivered record in
+alarms.jsonl, and `gate` stays shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
 An exception (W-3 only, D-41) applies only when named with --exception, and only when the committed registry
 (cycle-exceptions/1: --registry, else the plan's hooks.registry, else tools/cycle/exceptions.json, always inside
 the cycle directory's checkout) holds an identical entry, read from HEAD's blob, a regular file whose bytes on disk
@@ -999,7 +999,10 @@ def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
     ev = {"event": "refuse", "step": step, "actor": actor, "rule": rule, "reason": reason[:500]}
     ev.update(extra or {})
     cy.append(ev)
-    raise_alarm(cy, rule, step or "cycle", reason, actor)
+    if not rule.startswith("S-"):
+        # S-1 and S-2 are flow control (a held token, a retry's wait), not a deviation: journaled, never escalated.
+        # The estate's hook takes W- rules only, so an S- alarm would stay undelivered and W-9 would shut every gate.
+        raise_alarm(cy, rule, step or "cycle", reason, actor)
     return 3
 
 
