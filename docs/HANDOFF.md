@@ -9,6 +9,19 @@
   `artifacts.md` (the migration note), `exposure.md`, `continuity.md`, `stage-00-intake.md`, the command. Tests: `test/ledger_test.py`
   (new, in `npm test`), owned fixtures in `test/release_gate_test.py`, negatives 005 (re-anchored), 562, 563. Spec and
   plan: [the lane's plan](evidence/plans/2026-11-29-cycle-v2-l1-ledger.md).
+- **Follow-up r3, aligned with the cycle v2 spec (2026-11-29).** fabric-workspace `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/spec.md` section 6 rows TP-2, TP-3 and section 7 WP-2. TP-2 was met; three gaps of
+  TP-3 and WP-2 are closed: `ledger.py start` seeds `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md` and makes `run.md` a
+  relative link to it (every reader follows it unchanged; `stage_checkpoint.py` follows that one link only, with the
+  state beside `run.md`); `templates/run.md` carries no em dash (` - ` separators, readers take both); `python3 -m
+  unittest test/ledger_test.py` runs (`test/__init__.py`, a unittest suite with the spec's four named checks). Three
+  blind review rounds on the r3 delta (Claude subagents on the subscription): r3-1 found the checkpoint refusing the
+  link (fixed, test seen failing first), r3-2 nothing blocking (two narrowings done anyway, tests seen failing
+  first), r3-3 found `ledger.py` following a pointer whose target links out of the project (fixed: one rule in both
+  scripts, tests seen failing first), r3-4 on the final commit; all in the plan's table. Filed: B-259 (writers still print the em dash),
+  B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
+  `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package:
+  at PR #200's head `dbab07a` `plan check` reads no `exceptions` key, the next step there.
 - **Decisions.** A ledger with no owner line is written as before, attributed (silence there blinded `checkup` to
   abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
   ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
@@ -40,7 +53,7 @@
   what shipped); fabric-workspace's own migration (its project, from the note in `references/artifacts.md`).
 - **Retro.** `v1.119.0` is declared in `docs/evidence/retro.md` *Releases that carry no stamp*, so its release run does
   not refuse it.
-- **Next task.** When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
+- **Next task.** (Unchanged by r3.) When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
   resolve `templates/run.md` and the version surfaces, re-run `npm test` and `npm run test:hooks`, push, and leave the
   merge and the v1.119.0 tag to the train. Then B-213 and B-214 by priority.
 

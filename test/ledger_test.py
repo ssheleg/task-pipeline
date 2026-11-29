@@ -655,6 +655,42 @@ def tp3_only_the_run_pointer_is_a_pointer():
     os.symlink("runs/a.md", e / ".task-pipeline" / "run.md")
     r = tool(e, "check")
     ok("pointer: none" in r.stdout, f"a linked runs/ made a pointer: {r.stdout!r}")
+    r = tool(e, "start", "--topic", "z", "--archive-open", session=ME)
+    ok(r.returncode == 2 and sorted(p.name for p in (e / "elsewhere").iterdir()) == ["a.md"],
+       f"start wrote through a linked runs/: {r.returncode} {sorted(p.name for p in (e / 'elsewhere').iterdir())}")
+    # A pointer-shaped link whose target is itself a link out of the project is no pointer
+    # for either script; the outside file and the state stay where they are.
+    f = project()
+    (f / ".task-pipeline" / "runs").mkdir(parents=True)
+    (f / "docs").mkdir()
+    (f / "docs" / "out.md").write_text(OWNED + OPEN, encoding="utf-8")
+    os.symlink("../../docs/out.md", f / ".task-pipeline" / "runs" / "a.md")
+    os.symlink("runs/a.md", f / ".task-pipeline" / "run.md")
+    ok("pointer: none" in tool(f, "check").stdout, "a linked target made a pointer")
+    ok(tool(f, "start", "--topic", "n", "--archive-open", session=ME).returncode == 0, "start over a linked target")
+    ok((f / "docs" / "out.md").read_text(encoding="utf-8") == OWNED + OPEN and
+       not (f / "docs" / "out.memory.json").exists(), "start wrote outside the project through a linked target")
+    # The two scripts read one rule: a spelling of the same link is a pointer to both.
+    ck = SCRIPT.parent / "stage_checkpoint.py"
+    for prefix in ("./runs/", "runs//"):
+        g = project()
+        ok(tool(g, "start", "--topic", "b", session=ME).returncode == 0, "start")
+        link = g / ".task-pipeline" / "run.md"
+        name = os.path.basename(os.readlink(link))
+        os.remove(link)
+        os.symlink(prefix + name, link)
+        r = tool(g, "check")
+        ok(("pointer: runs/" + name) in r.stdout, f"{prefix!r}: ledger.py reads no pointer: {r.stdout!r}")
+        r = subprocess.run([sys.executable, str(ck), "state"], cwd=str(g), env=env_for(g),
+                           capture_output=True, text=True, timeout=60)
+        ok(r.returncode == 0, f"{prefix!r}: the checkpoint refuses what ledger.py follows: {r.stderr!r}")
+    d2 = project()
+    (d2 / ".task-pipeline").mkdir()
+    (d2 / "adir").mkdir()
+    os.symlink("../adir", d2 / ".task-pipeline" / "run.md")
+    ok(tool(d2, "check").returncode == 1, "check on a link to a folder")
+    r = tool(d2, "start", "--topic", "q", session=ME)
+    ok(r.returncode == 2 and "Traceback" not in r.stderr, f"start on a link to a folder: {r.returncode} {r.stderr[-200:]!r}")
     ck = SCRIPT.parent / "stage_checkpoint.py"
     r = subprocess.run([sys.executable, str(ck), "state"], cwd=str(e), env=env_for(e),
                        capture_output=True, text=True, timeout=60)

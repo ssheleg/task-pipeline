@@ -44,7 +44,9 @@ import argparse
 import datetime
 import json
 import os
+import pathlib
 import re
+import stat
 import subprocess
 import sys
 
@@ -258,13 +260,20 @@ def pointer(path):
     `_run_pointer` follows the same shape and no other."""
     if not os.path.islink(path):
         return None
-    rel = os.readlink(path)
-    parts = rel.split("/")
-    runs = os.path.join(os.path.dirname(path), "runs")
-    if os.path.isabs(rel) or len(parts) != 2 or parts[0] != "runs" or not parts[1].endswith(".md") \
-            or parts[1] == ".md" or os.path.islink(runs):
+    try:
+        rel = pathlib.PurePosixPath(os.readlink(path))
+    except OSError:
         return None
-    return rel
+    runs = os.path.join(os.path.dirname(path), "runs")
+    if rel.is_absolute() or len(rel.parts) != 2 or rel.parts[0] != "runs" or rel.suffix != ".md" \
+            or os.path.islink(runs):
+        return None
+    try:
+        if not stat.S_ISREG(os.lstat(os.path.join(runs, rel.parts[1])).st_mode):
+            return None
+    except OSError:
+        return None
+    return str(rel)
 
 
 def ensure_state_ignored(runs):
@@ -306,6 +315,13 @@ def cmd_start(args):
         return 2
     folder = os.path.dirname(path)
     runs = os.path.join(folder, "runs")
+    if os.path.islink(runs) or (os.path.lexists(runs) and not os.path.isdir(runs)):
+        print("ledger.py: %s is a link or not a folder; the runs live in a folder of their own "
+              "inside %s. Move it aside and start again." % (runs, folder), file=sys.stderr)
+        return 2
+    if os.path.exists(path) and not os.path.isfile(path):
+        print("ledger.py: %s is not a file; move it aside and start again." % path, file=sys.stderr)
+        return 2
     if os.path.lexists(path):
         if tracked(path) and not args.allow_tracked:
             print(MIGRATION_NOTE, file=sys.stderr)
@@ -414,6 +430,9 @@ def cmd_check(args):
         print("ledger: %s" % path)
         print("pointer: %s (missing: the run it names is gone; `ledger.py start` replaces it)"
               % os.readlink(path))
+        return 1
+    if not os.path.isfile(path):
+        print("ledger: %s is not a file" % path)
         return 1
     lines = read_lines(path)
     runs = run_count(lines) or 1

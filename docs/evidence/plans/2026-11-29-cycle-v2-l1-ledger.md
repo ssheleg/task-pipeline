@@ -197,6 +197,7 @@ own iteration, an `owner_word` board message id, never carried to another iterat
 | 7 | `e82f3ed` | 0 | documentation-only delta verified true against the code; this table added |
 | r3-1 | `c3a934b` | 1 | the spec alignment: `stage_checkpoint.py` refused the `run.md` link (every checkpoint dead after `start`); it follows that one link now, with a test seen failing first; B-259, B-260 filed |
 | r3-2 | `a9ecd07` | 0 | `ledger.py` took any link for its pointer and `stage_checkpoint.py` a linked `runs/`: both follow only `run.md` to `runs/<name>.md` with `runs/` a folder now, tests seen failing first; the gates' other separator readings added to B-260 |
+| r3-3 | `571f5c7` | 1 | `ledger.py` took a pointer whose target is itself a link out of the project (state and an `archived` line written outside): both scripts now read one rule (normalised `runs/<name>.md`, a regular-file target, `runs/` a folder); `start` refuses a linked `runs/` and a `run.md` that is a folder; tests seen failing first |
 
 The prompt-lint word ratchet (`test/prompt_lint.py`, never above the committed baseline)
 held the doctrine to one statement: `templates/run.md` *Lines* carries the rules, the
