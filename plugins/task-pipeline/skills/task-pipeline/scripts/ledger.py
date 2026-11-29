@@ -46,22 +46,22 @@ SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 OWNER_RE = re.compile(r"^owner:\s*session\s+(\S+)")
 # The run header in column 0, outside fenced examples, as `stage_checkpoint.py` reads it
 # (`^Run:`): a quoted or indented `Run:` example never starts a run.
-RUN_HEADER_RE = re.compile(r"^Run:")
+RUN_HEADER_RE = re.compile(r"^Run:\s*`")
 # The two row forms this parser ADDS to the rule the hook always had (`_old_rule`). Both
 # may be indented, since a list nests; a bare indented `stage:` is wrapped prose and only
 # the old rule reads it.
 LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?i:stage):(.*)$")          # - stage: 10 acceptance ✓
 BARE_RE = re.compile(r"^(?i:stage):(.*)$")                                   # stage: 10 acceptance ✓
 BOX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]\s*(?:(?i:stage)\b\s*:?)?\s*(.*)$")  # - [x] 10 acceptance
-# A check right after the stage's id and name: nothing but the name before it.
-MARK_AFTER_NAME_RE = re.compile(r"(?i)^\s*\S+\s+(?:\S+\s+)?accept\w*\s*[—:-]?\s*$")
-# A ticked box: the id, then one word starting `accept`, then the end or a separator.
-BOX_NAME_RE = re.compile(r"(?i)^\d+\w*[.:]?\s+accept\w*(?::|\.?\s*$|\.?\s+[—–|(-])")
+# The stage's id and name in an added form: the id, at most one more word (`final`) or
+# a separator, then a word starting `accept`, then nothing but the end, punctuation, a
+# mark or a separator. Never `3 spec acceptance criteria`, never `5 build`.
+NAME_RE = re.compile(r"(?i)^\s*\d+\w*[.:]?\s*(?:[—–|-]+\s*|\w+\s+)?accept\w*(?=$|[^\w\s]|\s+[^\w\s]|\s*$)")
 # The mark is the verdict; prose after it is evidence and is not parsed (a word list
 # over prose never ends, and the fourth review showed it opening runs on "rework none").
 # Only an explicit counter-verdict on the same line wins over the mark: a cross, a
 # `verdict` other than pass, or the pipeline's own verdict words.
-COUNTER_VERDICT_RE = re.compile(r"(?i)✗|\bverdict\s+(?!pass\b)\w+|\b(?:fail|failed|skip|skipped|"
+COUNTER_VERDICT_RE = re.compile(r"(?i)✗|\bverdict\s+(?!pass(?:ed)?\b)\w+|\b(?:fail|failed|skip|skipped|"
                                 r"rejected|declined|not\s+accepted|not\s+passed|unaccepted)\b")
 # `stage_checkpoint.py` keeps the run's workflow state beside the ledger under this name.
 STATE_NAME = "memory.json"
@@ -159,9 +159,10 @@ def _added_rule(line):
       - stage: 10 acceptance ✓       a list row; or `stage: 10 acceptance ✓` in column 0
       - [x] 10 acceptance            a ticked box (`Stage 10: Acceptance` too)
 
-    A check closes only right after the stage id and a name ending in a word starting
-    `accept`; a box only when its id is followed by one such word and then the end or a
-    separator. The mark is the verdict and the prose after it is evidence, not parsed;
+    The name is the stage id, at most one more word or a separator, then a word starting
+    `accept`, then the end, punctuation or a mark (`NAME_RE`). A list row closes on a
+    check right after the name or a `verdict pass` field; a ticked box on the name alone.
+    The mark is the verdict and the prose after it is evidence, not parsed;
     only an explicit counter-verdict on the line wins (`✗`, a `verdict` other than pass,
     fail, skip, rejected, declined, not accepted, not passed).
     """
@@ -170,15 +171,14 @@ def _added_rule(line):
         return False
     m = BOX_RE.match(line)
     if m:
-        return bool(BOX_NAME_RE.match(m.group(1)))
+        return bool(NAME_RE.match(m.group(1)))
     m = LIST_RE.match(line) or BARE_RE.match(line)
-    if not m:
+    name = m and NAME_RE.match(m.group(1))
+    if not name:
         return False
-    body = m.group(1)
-    mark = re.search(r"[✓✔]", body)
-    if mark and MARK_AFTER_NAME_RE.match(body[:mark.start()]):
-        return True
-    return _old_rule("stage:" + body)
+    # The name is right: a check right after it, or a `verdict pass` field, closes it.
+    after = m.group(1)[name.end():]
+    return bool(re.match(r"^\s*[—:-]?\s*[✓✔]", after) or re.search(r"(?i)\bverdict\s+pass", after))
 
 
 def is_closed(lines):
@@ -285,7 +285,9 @@ def cmd_start(args):
         # or run changed"). It goes with its ledger, so the next run starts its own; it
         # moves before the ledger is removed.
         state = os.path.join(os.path.dirname(path), STATE_NAME)
-        if os.path.isfile(state) and not os.path.islink(state):
+        if os.path.isfile(state) and not os.path.islink(state) and tracked(state):
+            print("kept: %s is tracked by git; untrack it with the ledger" % os.path.relpath(state))
+        elif os.path.isfile(state) and not os.path.islink(state):
             moved = stem + "." + STATE_NAME
             os.rename(state, moved)
             print("archived: %s (the run's workflow state)" % os.path.relpath(moved))

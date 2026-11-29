@@ -6,11 +6,11 @@
   `- stage: 10 acceptance ✓`; several runs piled up in one tracked file.
 - **Done.** `scripts/ledger.py` (new: `start`, `own`, `check`, `hook`); `hooks/run-lifecycle.sh` delegates to it;
   the `owner:` line and `event: ... - session <id> - <ISO>`; doctrine in `templates/run.md`, `references/progress.md`,
-  `artifacts.md` (with the migration note), `exposure.md`, `continuity.md`, `SKILL.md`. Tests: `test/ledger_test.py`
+  `artifacts.md` (the migration note), `exposure.md`, `continuity.md`, `stage-00-intake.md`, the command. Tests: `test/ledger_test.py`
   (new, in `npm test`), owned fixtures in `test/release_gate_test.py`, negatives 005 (re-anchored), 562, 563. Spec and
   plan: [the lane's plan](evidence/plans/2026-11-29-cycle-v2-l1-ledger.md).
-- **Decisions.** An unowned ledger takes no hook line (the defect was writing for sessions that do not own the run;
-  claim an old ledger with `ledger.py own`). The word `pass` in prose is not a verdict. `start` refuses a tracked
+- **Decisions.** A ledger with no owner line is written as before, attributed (silence there blinded `checkup` to
+  abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
   ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
   gates keep the canonical grammar (B-213). The closure test reads the v1.114.0 rule first and never narrows it (a
   property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: four blind

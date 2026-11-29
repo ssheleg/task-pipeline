@@ -31,7 +31,7 @@ plan, with the shapes each defect can take and which are covered, are
   the line wins (`✗`, a `verdict` other than pass, fail, skip, rejected, declined, not
   accepted, not passed). Within a run's own lines, nothing that closed a run on v1.114.0 opens
   one now, and `test/ledger_test.py` checks that as a property over its corpus; what
-  changed is that only the file's last run is read. Four blind review rounds (Claude
+  changed is that only the file's last run is read. Five blind review rounds (Claude
   subagents on the subscription) found false closes, lost spellings and a template line
   read as a row; each is a case now.
 - **One ledger per run.** **`scripts/ledger.py`** (new, stdlib only) is the one parser
@@ -50,9 +50,11 @@ plan, with the shapes each defect can take and which are covered, are
   the archive), `references/progress.md` (*The run's own lifecycle*),
   `references/artifacts.md` (one file per run, the migration note),
   `references/exposure.md` (checkup reads the archive too), `references/continuity.md`
-  (a resuming session claims the run), `SKILL.md` (stage 0 seeds with `ledger.py start`).
-- **Tests.** `test/ledger_test.py` (new, in `npm test`): 370 cases over the owner rules,
-  fifty-six spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
+  (a resuming session claims the run), `references/stage-00-intake.md` (stage 0 seeds with `ledger.py start`), the
+  command's resume line. The prompt-lint word ratchet holds: the doctrine says it once, in `templates/run.md`'s
+  *Lines*, and the other files point there.
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 403 cases over the owner rules,
+  sixty-three spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
   on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
   fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
   `562` (another session's events written into the run) and `563` (a run closed in the

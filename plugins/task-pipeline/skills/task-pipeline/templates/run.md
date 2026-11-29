@@ -12,8 +12,7 @@
 Run: `<topic>` · started `<YYYY-MM-DD>` · module map: `<path or "none">`
 owner: session <session-id> - <ISO-8601>
 
-> Seed it with `scripts/ledger.py start --topic <topic>`: it files a finished run's ledger
-> under `.task-pipeline/runs/`, refuses to bury an open one, and writes the `owner:` line.
+> Seeded by `scripts/ledger.py start --topic <topic>`.
 
 ## Contents
 
@@ -98,45 +97,18 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   constrains and confirms an assertion with itself. Absent where the project
   declares no command, and the release gate then degrades to the claim alone.
 
-- **`event:`**: written by `hooks/run-lifecycle.sh`, the three moments this file
-  otherwise cannot show. `compact` marks the boundary the ledger exists *because
-  of*: without it a resumed run cannot tell a compaction from nothing happening.
-  `session-end` marks a run whose session ended without reaching acceptance, which
-  is what `/task-pipeline checkup` looks for and what was previously invisible: the
-  ledger simply stopped, and a stopped ledger looks exactly like a run still in
-  progress. `subagent` records one finishing, so the `hand:` count below has
-  something to be checked against other than itself (`unknown` when the payload
-  names no agent type). After acceptance the hook writes none of the three. Its fields
-  are separated by ` - `, not an em dash.
-
-  **Only the session that owns the run writes them, and the line names it.** The hook
-  once wrote every session's events in a folder into one shared ledger with no session
-  id (cycle v2, 2026-11-29: 55 lines in one host's ledger, two same-second pairs nobody
-  could attribute). Now the payload's `session_id` must be the run's last `owner:`
-  line. A ledger with **no** owner line (seeded before ownership existed, its run
-  perhaps in flight) is written as before, now attributed: silence there would blind
-  `checkup` to abandoned runs already under way. **Acceptance** is read as it always
-  was, plus the spellings hosts write. The old rule comes first and is never narrowed:
-  a row that starts with the `stage:` word (once stripped) holding `verdict pass` and
-  `accept` closes the run. Added, outside fenced examples and with markdown emphasis
-  ignored: a list row `- stage: 10 acceptance ✓` with the check right after the name,
-  and a ticked box `- [x] 10 acceptance`. The mark is the verdict and the prose after
-  it is evidence, never parsed; only an explicit counter-verdict on the line wins (`✗`,
-  a `verdict` other than pass, fail, skip, rejected, declined, not accepted, not
-  passed). The word `pass` in prose is not a verdict. Everything is read from the **current run**
-  (the file's last `Run:` header on). The parser is `scripts/ledger.py`, which the
-  hook calls.
-- **`owner:`**: which session owns the run. Written by `scripts/ledger.py start` when
-  the run is seeded, and by `ledger.py own` when a successor session takes it over after
-  a lost or ended session; the last one wins. The id is the one the host gives the
-  session (`CLAUDE_CODE_SESSION_ID` in a Claude Code shell, `session_id` in every hook
-  payload), a token of letters, digits and `. _ : -`.
-- **`event: archived`**: written by `ledger.py start --archive-open` on an open run it
-  files away unclosed, so the archive says the run was never accepted, and by whom.
-
-  **It never writes a `hand:` line.** That shape carries `done`, `surfaced`,
-  `decisions` and `amb`: judgements only the agent holds, and a hook filling them
-  in would fabricate the evidence the line exists to provide.
+- **`event:`**: written by `hooks/run-lifecycle.sh`: `compact` (a compaction,
+  told from nothing happening), `session-end` (ended short of acceptance, what
+  `checkup` looks for), `subagent` (one finished; checks the `hand:` count). Fields
+  are separated by ` - `. Only the session the last `owner:` line names writes them,
+  with its id; an unowned ledger is written as before, attributed. Nothing after
+  acceptance: a `stage:` row with `verdict pass` and `accept`, `- stage: 10
+  acceptance ✓` or `- [x] 10 acceptance` (the mark is the verdict; `✗`, fail, skip or
+  rejected on the line wins). Parser: `scripts/ledger.py`. **It never writes a
+  `hand:` line**: those are judgements only the agent holds.
+- **`owner:`**: the owning session's id (`CLAUDE_CODE_SESSION_ID`); written by
+  `ledger.py start`, or `own` on takeover; the last wins. `event: archived` marks an
+  open run filed by `start --archive-open`.
 
 - **`iter:`**: one line per iteration closed. The progress line's counter is
   `grep -c '^iter:'`, never a number anyone remembers.
@@ -236,15 +208,8 @@ any loop-guard ruling go into the acceptance file and the retro stamp, which are
 committed. What is not carried out is gone when the directory is cleared, and that is
 the correct outcome for a `touch:` line whose finding has been closed.
 
-**One file per run, and the next run does not write into this one.** `scripts/ledger.py
-start --topic <topic>` moves a finished ledger to `.task-pipeline/runs/<started>-<topic>.md`
-(never overwriting one) with the run's workflow state (`memory.json`) beside it, then
-seeds the new run. Over an **open** run it refuses: resume it (`ledger.py own`), or file
-it unclosed with `--archive-open`. A run in progress in another session belongs in that
-session's own worktree. `ledger.py check` prints how many runs the file holds, its owner,
-whether it closed, and whether git tracks it; it fails over one run or a tracked file.
-A host that committed this file gets the migration note from `check` and from
-`references/artifacts.md` inside the skill.
+One file per run: `ledger.py start` archives a finished one under `runs/`;
+`ledger.py check` fails on several runs or a tracked file.
 
 Never treat it as evidence in a later run. A file that is not in git cannot be quoted
 at a commit, and a claim nobody can navigate to is the thing this repository's

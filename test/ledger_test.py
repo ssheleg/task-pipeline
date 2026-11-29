@@ -216,6 +216,11 @@ CLOSED_SPELLINGS = (
     "- stage: 10 acceptance \u2713 \u2014 rework none",
     "- stage: 10 acceptance \u2713 (in progress notes follow)",
     "- [x] 10 acceptance \u2014 pending operator's read of the PR",
+    # The fifth review:
+    "- [x] 10 acceptance \u2713",
+    "- [x] 10 acceptance, signed off",
+    "- [x] Stage 10 \u2014 Acceptance",
+    "- stage: 10 acceptance \u2713 verdict passed",
 )
 OPEN_SPELLINGS = (
     "- [ ] 10 acceptance: the lead reads the PR and merges",
@@ -242,6 +247,9 @@ OPEN_SPELLINGS = (
     "- stage: 10 acceptance \u2713 \u2014 unaccepted",
     "- [x] 10 acceptance (skipped)",
     "- stage: 10 acceptance \u2713 \u2014 skipped",
+    "- stage: 5 build \u2014 verdict pass \u2014 next: acceptance",
+    "- stage: 3 spec acceptance criteria \u2014 verdict pass",
+    "- [x] 10 Acceptance passed",
 )
 
 
@@ -279,6 +287,22 @@ def d3_an_existing_runs_ignore_gains_the_state_entry():
     ok(tool(d, "start", "--topic", "y", session=ME).returncode == 0, "start with an existing ignore file")
     lines = (d / ".task-pipeline" / "runs" / ".gitignore").read_text().splitlines()
     ok(lines == ["notes.md", "*.memory.json"], f"the ignore file: {lines}")
+
+
+def d2_prose_starting_run_is_no_header():
+    text = OWNED + "stage: 10 Acceptance \u2014 gate manual \u2014 verdict pass \u2014 2026-11-29T12:00Z\nRun: tests green\n"
+    ok(hook(project(text), END) == text, "a prose line starting `Run:` reopened a closed run")
+
+
+def d3_a_tracked_state_is_left_in_place():
+    d = project(OWNED + "- stage: 10 acceptance \u2713\n")
+    (d / ".task-pipeline" / "memory.json").write_text("{}", encoding="utf-8")
+    git(d, "init", "-q")
+    git(d, "add", "-f", ".task-pipeline/memory.json")
+    git(d, "commit", "-qm", "x")
+    r = tool(d, "start", "--topic", "y", session=ME)
+    ok(r.returncode == 0 and (d / ".task-pipeline" / "memory.json").exists() and "kept:" in r.stdout,
+       f"a tracked memory.json was moved: {r.returncode} {r.stdout!r}")
 
 
 def d2_an_unclosed_fence_hides_nothing():
@@ -456,6 +480,7 @@ def main():
                  d2_every_closed_spelling_closes, d2_open_spellings_stay_open,
                  d2_closure_is_read_from_the_current_run_only, d2_nothing_that_closed_before_opens_now,
                  d2_an_unclosed_fence_hides_nothing, d2_a_quoted_run_header_starts_no_run,
+                 d2_prose_starting_run_is_no_header, d3_a_tracked_state_is_left_in_place,
                  d3_an_existing_runs_ignore_gains_the_state_entry,
                  d3_start_seeds_an_owned_ledger, d3_start_needs_a_session,
                  d3_start_archives_a_closed_run, d3_start_files_the_run_state_with_its_ledger,

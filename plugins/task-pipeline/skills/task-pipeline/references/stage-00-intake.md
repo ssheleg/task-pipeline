@@ -14,12 +14,7 @@ The full gate and freedom level remain in [stages.md](stages.md).
   (in the brief file, or on the short path in the run ledger) is a **failed run**:
   stop and go back. The entry-from-super-ux short-circuit below is the other
   sanctioned shortening.
-- **The run ledger is seeded, or claimed, before anything is written into it.** A new
-  run: `scripts/ledger.py start --topic <topic>` (it files a finished predecessor under
-  `.task-pipeline/runs/`, refuses an open one, writes the `owner:` line). A run this
-  session resumes from another: `ledger.py own`. A ledger with no owner is still
-  written by the lifecycle hook, as before, attributed; an owned one only by its owner
-  (`templates/run.md` → *Lines*, `event:`).
+- Seed the run ledger: `scripts/ledger.py start --topic <topic>` (resume: `own`).
 - **Entry-from-super-ux short-circuit (check FIRST).** task-pipeline is often
   launched *from* super-ux — its `/ux` action menu offers "execute autonomously
   via the task-pipeline plugin" once the UX chain (and often a

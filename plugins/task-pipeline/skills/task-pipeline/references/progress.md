@@ -410,33 +410,12 @@ event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8
 event: memory — <detail> — <ISO-8601>
 ```
 
-The hook separates fields with ` - ` (board request 9d0eeb27); readers take the
-first word and last field, so both separators parse.
+Readers take the first word and the last field, so both separators parse. The
+fourth kind, `memory`, comes from `scripts/stage_checkpoint.py`: a checkpoint, a
+refusal, or memory unavailable ([`continuity.md`](continuity.md) → *Part 3*).
 
-The fourth kind, `memory`, is appended by `scripts/stage_checkpoint.py` rather than
-by the hook. It records a workflow checkpoint written at a stage boundary, a refusal,
-or that memory was unavailable ([`continuity.md`](continuity.md) → *Part 3*).
-
-Once a stage line records acceptance as passed, the hook writes none of its three
-kinds: the run is closed, and a subagent or a compaction later in the same session
-belongs to other work, not to a ledger already committed as final. Passed is the
-rule the hook always had (a `stage:` row with `verdict pass` and `accept`), plus two
-spellings hosts write: a check right after the name in a list row (`- stage: 10
-acceptance ✓`) and a ticked box (`- [x] 10 acceptance`). The mark is the verdict, the
-prose after it evidence; only an explicit counter-verdict on the line (`✗`, fail, skip,
-rejected, a `verdict` other than pass) wins. A test that read only the first filed every later
-session end of those hosts as abandoned (cycle v2, 2026-11-29). The added spellings are
-not read inside fenced examples.
-
-**It writes only for the session that owns the run.** The payload's `session_id`
-must be the ledger's last `owner: session <id>` line (`scripts/ledger.py start` writes
-it at stage 0, `ledger.py own` when a successor takes the run over), and the line
-carries it. Before this, every session in a folder wrote into the one ledger there,
-and a host's held 55 lines nobody could attribute. A ledger with no owner line is
-written as before, attributed, so its abandoned runs stay visible to `checkup`;
-`ledger.py own` makes it strict.
-Ownership, closure and the current run (the file's last `Run:` header on) are parsed
-by `scripts/ledger.py` alone, which the hook calls.
+After acceptance the hook writes none of its kinds, and it writes only for the
+session the `owner:` line names ([`../templates/run.md`](../templates/run.md)).
 
 The rail reads none of them; `checkup` reads `session-end`, so an abandoned run
 is no longer indistinguishable from one still in progress (*absent is a word,

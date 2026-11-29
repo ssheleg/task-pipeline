@@ -101,8 +101,7 @@ narrative to the archive, verbatim and hash-proved.
 ## How to run
 
 1. Restate the task in one line; track each stage from 0 in the run ledger
-   (`.task-pipeline/run.md`, one per run, seeded by `scripts/ledger.py start`) and tick
-   it as work lands. Triage first: `scripts/short_path.py` decides from the request,
+   (`.task-pipeline/run.md`) and tick it as work lands. Triage first: `scripts/short_path.py` decides from the request,
    its files and the instruction file (`references/stage-00-intake.md` → Phase 1d).
    Short path: its line, no companion block, no full harvest. Full flow: the
    preflight notice, never a stop: the model kept, the choice inherited verbatim
