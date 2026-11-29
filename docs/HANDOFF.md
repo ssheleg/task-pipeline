@@ -16,6 +16,11 @@
 - **Open.** The handoff tier at spec and acceptance is named in the output; the cross-family reading itself is the
   run's act. A project declares its system paths in `docs/placements/system-paths.txt`; none does yet. The PR is not
   merged (the queue item's rule), and v1.118.0 is not tagged.
+- **Headroom fix (2026-11-29, Studio session).** `npm run test:all` on eb3bde9 failed one check: SKILL.md at 16709
+  bytes, past the 16650 bound (`test/audit_regressions/diet_proportional.py`). The branch's one SKILL.md addition, the
+  `placement.md` trigger row, moved to `references/doctrine-map.md`; `stages.md` keeps the stage-entry pointer.
+  SKILL.md is 16641 bytes, README figure 215 lines, prompt-lint words 195,099. Gate result on the new head: the PR
+  comment of that date.
 - **Next task.** The release lead merges the PR (version re-checked against the remote tags first: open PRs claim
   1.115.0 to 1.117.0), then the tag, the release run and npm `task-pipeline-skill@1.118.0`.
 
