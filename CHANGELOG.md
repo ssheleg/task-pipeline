@@ -22,8 +22,16 @@ D-60 (the committed registry); this release keeps that one guard and adds the wa
   `--release-evidence`, the verdict's node, the plan, an authorize of the step by the actor) is checked before
   anything is closed, with the guard's own outcomes, evidence kinds and number rule. Settlement is read from the
   guard's journal and reservations: the same command run again does not close a closed node again, records only a
-  grant with no journaled call, releases only a slot still held, and refuses to release when an older reservation of
-  the same step and actor would be freed instead (B-311).
+  grant with no journaled call and releases only a slot still held.
+- **Settlement is atomic across overlapping retries** (Codex judge round 2 on PR #203, blocking 1). Two retries of
+  one close could both read the step as unrecorded before either recorded; the second `record` then appended another
+  call with no reservation left and returned W-8. Now `waves.py close` names the grant it settles: `cycle_guard.py
+  record --reservation RID` and `release --reservation RID` (new flags) re-check that reservation under the guard's
+  journal lock, and a record of a settled reservation or a release of a freed one appends nothing and exits 0. An
+  unknown, empty or another actor's reservation is usage (exit 2, nothing written). The targeted release frees the
+  named grant, never the step's oldest (B-311), so the earlier refusal for an older reservation is gone. An empty
+  supplied value (`--cost-usd ""`, `--session ""`, `--release-evidence ""` and the like) is refused before
+  `graph.py close`, with or without a route plan, instead of being read as absent and forwarded after the close.
 - **One guard** (blocking 2). The branch's own D-41 and D-60 implementation in `cycle_guard.py` is dropped for lane
   L2b's on the base; its WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and `e1-rebound/` are kept and read
   through L2b's guard (`E1Fixtures`, 8 tests). D-60's origin check (the registry equal to origin's default branch) is
@@ -32,8 +40,13 @@ D-60 (the committed registry); this release keeps that one guard and adds the wa
   lost claim, the close that did not take, usage, a missing cycle directory, `run.cycle.routePlan`, no route plan;
   and the settlement cases: six bad arguments refused before any close, then the fixed retry recording once; no
   grant; a second close recording nothing; a record timeout resumed; a record that journaled before its timeout not
-  recorded again; a failed release resumed and not repeated). The settlement cases fail on the previous
-  `waves.py` (13 failures and a crash). `test/cycle_guard_test.py`: L2b's suite plus `E1Fixtures`.
+  recorded again; a failed release resumed and not repeated; two interleaved closes journaling exactly one call; two
+  interleaved releases journaling exactly one release; seven empty values and one unguarded empty value refused
+  before any close). The settlement cases fail on the previous `waves.py` (13 failures and a crash); the overlap
+  case fails on d160eb1 (outer exit 3). `test/cycle_guard_test.py`: L2b's suite plus `E1Fixtures` and
+  `Reservation` (7 tests: a second record a no-op, four concurrent records one call, unknown or empty or another
+  actor's reservation writes nothing, a second release a no-op, the named grant freed rather than the oldest, W-7
+  evidence still required; 5 fail on d160eb1).
 
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 

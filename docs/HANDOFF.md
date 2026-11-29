@@ -1,3 +1,29 @@
+## Lane L7c on PR #203: settlement atomic across overlapping retries (2026-11-30, #cycle-v2)
+
+- **Objective.** Fix the blocking finding of the cross-family judge (Codex, round 2 at d160eb1, FAIL 7/10, PR #203
+  comment "Cross-family judge ... round 2"): two overlapping `waves.py close` retries could both read the step as
+  unrecorded, so the second `record` appended another call and returned W-8. Also its non-blocking 1: an empty
+  `--cost-usd ""` read as absent before the close and forwarded after it.
+- **Done.** `scripts/cycle_guard.py`: `record --reservation RID` and `release --reservation RID` (new, optional;
+  `granted_reservation` checks an authorize of the step by the actor holds RID, else exit 2 with nothing written).
+  Under the journal lock, a record of a reservation that already has a settling call, or a release of one that holds
+  no slot, appends nothing and exits 0; otherwise exactly that grant is settled or freed (never the step's oldest,
+  B-311's first item). `scripts/waves.py`: `cmd_close` passes the grant's reservation to both calls; the earlier
+  refusal for an older reservation is removed (the targeted release makes it moot); `_close_checks` refuses any
+  empty supplied value before `graph.py close`; `_unguarded_refusal` counts an empty flag as given. Doctrine table
+  in `references/cycle-guard.md`, CHANGELOG v1.121.0 and verification updated.
+- **Decisions.** (1) Idempotency lives in the guard, on the reservation id, decided under its own lock, rather than
+  waves holding the guard's lock across a child process: one lock owner, and every other caller of `record` gets the
+  same guarantee. (2) The no-op applies to settling outcomes only; an open outcome (`queued`) still journals.
+- **Checks run (Mac Studio).** `python3 test/cycle_guard_test.py`: 136 tests OK (7 new, `Reservation`, including four
+  concurrent records of one reservation journaling one call). `python3 test/waves_test.py`: PASS, 251 cases (30 new:
+  two interleaved closes journal exactly one call and no W-8; two interleaved releases journal one release; eight
+  empty-value refusals). Red first: on d160eb1 the overlap case fails (outer exit 3) and 5 of 7 `Reservation` tests
+  fail. The full `npm test` result on the final head is in the PR's local gate comment.
+- **Open.** B-311's other items stay open (the backlog row is not edited here). The integration with `main` after
+  PR #207 is recorded in the PR (retarget to `main`, merge with 19b1ca68 as the content base).
+- **Next task.** Codex judge round 3 on PR #203 (the coordinator runs it).
+
 ## Lane L7b on PR #203: the Codex judge's two blocking findings (2026-11-29, #cycle-v2)
 
 - **Objective.** Fix the blocking findings of the cross-family judge (Codex, round 1, FAIL 6/10, PR #203 comment
