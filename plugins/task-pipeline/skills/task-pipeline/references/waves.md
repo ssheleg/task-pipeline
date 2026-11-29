@@ -200,6 +200,8 @@ refuses stale events. Exit 4 retains mixed or unclassified barriers: read the re
 before choosing the next action. Neither code is proof of completion or authority
 ([`work-graph.md`](work-graph.md) → *Watched external waits*).
 
+Under `run.cycle.routePlan`, nodes go through `waves.py claim|close` ([`cycle-guard.md`](cycle-guard.md)).
+
 Research, the audit and the blind readings run in parallel agents; builds stay sequential
 wherever two of them share a seam ([`planning.md`](planning.md) → file ownership).
 

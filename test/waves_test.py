@@ -292,6 +292,143 @@ def finish_cases():
        "finish-line.md carries the exact invocation and its exit codes")
 
 
+# ---------------------------------------------------------------------------- the cycle guard (TP-11)
+
+CYCLE_FIX = ROOT / "test" / "fixtures" / "cycle_guard"
+STEP = ("--step", "C2.B1.dispatch", "--route", "subscription", "--provider", "claude-code",
+        "--model", "opus", "--machine", "studio-sshlg")
+
+
+def guarded_tree():
+    """A work graph with two runnable nodes and the WP-13 `min` cycle (one step, frozen) beside it."""
+    d = tree()
+    shutil.copytree(CYCLE_FIX / "min", d / "cycle")
+    shutil.copy(CYCLE_FIX / "alarm_stub.py", d / "alarm_stub.py")
+    node = {"title": "t", "owner": "implementer", "status": "pending", "blocked_by": [],
+            "serves": "REQ-001", "check": "test"}
+    (d / "graph.json").write_text(json.dumps({"goal": "goal", "requirements": ["REQ-001"], "edges": [],
+                                              "nodes": [dict(node, id="N-001"), dict(node, id="N-002")]}))
+    v = {"node": "N-001", "done": ["the thing was built"], "not_done": [], "not_verified": [], "blockers": [],
+         "replan": {"possible": True, "add": [], "park": [], "why": ""}, "evidence": ["test -> PASS"]}
+    (d / "verdict.json").write_text(json.dumps(v))
+    return d
+
+
+def wrun(d, *args):
+    env = dict(os.environ, CYCLE_GUARD_ESCALATE=f"{sys.executable} {d / 'alarm_stub.py'}")
+    env.pop("CYCLE_GUARD_NOW", None)
+    r = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=d, capture_output=True, text=True,
+                       timeout=120, env=env)
+    return r.returncode, r.stdout, r.stderr
+
+
+def journal(d, event=None):
+    p = d / "cycle" / "journal.jsonl"
+    evs = [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.exists() else []
+    return [e for e in evs if event is None or e["event"] == event]
+
+
+def graph_status(d, nid):
+    return next(n["status"] for n in json.loads((d / "graph.json").read_text())["nodes"] if n["id"] == nid)
+
+
+def claim(d, node, owner, *extra, plan=True):
+    return wrun(d, "claim", "--graph", "graph.json", "--authority", "auth.sqlite", "--owner", owner,
+                "--node", node, *(("--route-plan", "cycle") if plan else ()), *extra)
+
+
+def cycle_guard_cases():
+    # Happy path: authorize before the claim, the claim, then close and record; the stage's gate opens.
+    d = guarded_tree()
+    code, out, err = claim(d, "N-001", "studio:w1", *STEP)
+    ok(code == 0, f"a granted claim exits 0 ({code}: {out}{err})")
+    ok(json.loads(out).get("node") == "N-001", "stdout stays graph.py's grant")
+    auth = journal(d, "authorize")
+    ok([(e["step"], e["actor"]) for e in auth] == [("C2.B1.dispatch", "studio:w1")],
+       "the claim journals one authorize, with --owner as the actor")
+    code, out, err = wrun(d, "close", "--graph", "graph.json", "--verdict", "verdict.json", "--route-plan", "cycle",
+                          "--step", "C2.B1.dispatch", "--actor", "studio:w1", "--seconds", "42", "--cost-usd", "0")
+    ok(code == 0, f"close exits 0 ({code}: {out}{err})")
+    ok(graph_status(d, "N-001") == "done", "close closed the node")
+    calls = journal(d, "call")
+    ok([(e["step"], e["actor"], e["outcome"], e["seconds"]) for e in calls]
+       == [("C2.B1.dispatch", "studio:w1", "done", 42)], "close journals one call after the node closed")
+    ok(calls[0].get("reservation") == auth[0].get("reservation"), "the call settles the claim's reservation")
+    g = subprocess.run([sys.executable, str(SKILL / "scripts" / "cycle_guard.py"), "gate", "--dir", str(d / "cycle"),
+                        "--stage", "B1"], capture_output=True, text=True, timeout=120)
+    ok(g.returncode == 0, f"the stage's gate passes after claim and close ({g.stdout}{g.stderr})")
+
+    # A refusal stops the step with its W-rule: no claim is made, the refusal is journaled.
+    for extra, rule in ((("--step", "X") + STEP[2:], "W-1"),
+                        (STEP[:7] + ("haiku",) + STEP[8:], "W-2")):
+        d = guarded_tree()
+        code, out, err = claim(d, "N-001", "studio:w1", *extra)
+        ok(code == 3 and out.startswith(f"refused: {rule} "), f"{rule}: the claim exits 3 with the guard's line "
+                                                              f"({code}: {out}{err})")
+        ok("graph.py claim was not run" in err, f"{rule}: the stop is named")
+        ok(not (d / "auth.sqlite").exists(), f"{rule}: graph.py claim never ran (no authority written)")
+        ok([e["rule"] for e in journal(d, "refuse")] == [rule], f"{rule}: one refuse event journaled")
+        ok(journal(d, "authorize") == [], f"{rule}: nothing authorized")
+
+    # W-6 through waves: the step's one attempt is spent by the first claim, so a second node's claim stops.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "first claim granted")
+    code, out, err = claim(d, "N-002", "studio:w2", *STEP)
+    ok(code == 3 and out.startswith("refused: W-6 "), f"W-6: the second claim stops ({code}: {out}{err})")
+    ok(graph_status(d, "N-002") == "pending", "W-6: the refused node stays unclaimed")
+
+    # A grant whose claim then loses: journaled as enqueue-failed, the reservation freed, graph.py's exit kept.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "someone-else", plan=False)[0] == 0, "an unguarded claim takes the node first")
+    code, out, err = claim(d, "N-001", "studio:w1", *STEP)
+    ok(code == 5, f"a lost claim keeps graph.py's exit 5 ({code}: {out}{err})")
+    ok([e["outcome"] for e in journal(d, "call")] == ["enqueue-failed"], "the lost claim is journaled")
+    res = json.loads((d / "cycle" / "reservations.json").read_text())
+    ok(res.get("open") == {}, f"the lost claim's reservation is freed ({res})")
+
+    # A close that does not take is not recorded: the authorize stays open, the gate stays shut.
+    d = guarded_tree()
+    ok(claim(d, "N-001", "studio:w1", *STEP)[0] == 0, "claim granted")
+    (d / "bad.json").write_text(json.dumps({"node": "N-001", "done": ["x"]}))
+    code, out, err = wrun(d, "close", "--graph", "graph.json", "--verdict", "bad.json", "--route-plan", "cycle",
+                          "--step", "C2.B1.dispatch", "--actor", "studio:w1", "--seconds", "5")
+    ok(code != 0 and "is not recorded" in err, f"a refused close records nothing ({code}: {err})")
+    ok(journal(d, "call") == [], "no call journaled for a node that did not close")
+
+    # Usage: a guarded step needs its route; a named route plan that is missing refuses (W-1, no plan, no run).
+    d = guarded_tree()
+    code, out, err = claim(d, "N-001", "studio:w1", "--step", "C2.B1.dispatch")
+    ok(code == 2 and "--route" in err and "--model" in err, f"a guarded claim without its route is usage ({err})")
+    ok(not (d / "auth.sqlite").exists(), "usage: no claim")
+    code, out, err = wrun(d, "claim", "--graph", "graph.json", "--authority", "auth.sqlite", "--owner", "w",
+                          "--node", "N-001", "--route-plan", "nowhere", *STEP)
+    ok(code == 3 and out.startswith("refused: W-1 "), f"a missing cycle directory refuses W-1 ({code}: {out}{err})")
+    ok(not (d / "auth.sqlite").exists(), "W-1 missing plan: no claim")
+
+    # The run names the route plan in its pipeline config (run.cycle.routePlan), relative to the project root.
+    d = guarded_tree()
+    (d / ".task-pipeline").mkdir()
+    (d / ".task-pipeline" / "pipeline.json").write_text(json.dumps({"run": {"cycle": {"routePlan":
+                                                                                         "cycle/route-plan.json"}}}))
+    code, out, err = claim(d, "N-001", "studio:w1", *STEP, plan=False)
+    ok(code == 0 and len(journal(d, "authorize")) == 1, f"run.cycle.routePlan arms the guard ({code}: {err})")
+    code, out, err = claim(d, "N-002", "studio:w2", "--step", "X", *STEP[2:], plan=False)
+    ok(code == 3 and out.startswith("refused: W-1 "), "run.cycle.routePlan: a refusal stops the claim")
+    (d / ".task-pipeline" / "pipeline.json").write_text(json.dumps({"run": {"cycle": {"routePlan": ""}}}))
+    code, out, err = claim(d, "N-002", "studio:w2", *STEP, plan=False)
+    ok(code == 2 and "routePlan is not a path" in err, f"an unreadable routePlan runs nothing ({code}: {err})")
+
+    # No route plan: exactly graph.py claim, with a note when guard flags were given.
+    d = guarded_tree()
+    code, out, err = claim(d, "N-001", "w1", *STEP, plan=False)
+    ok(code == 0 and json.loads(out).get("node") == "N-001", "no route plan: graph.py's claim, unchanged")
+    ok("no cycle guard" in err, "no route plan: the unused guard flags are named")
+    ok(journal(d) == [line for line in journal(d) if line["event"] == "plan-frozen"], "no route plan: nothing journaled")
+    code, out, err = wrun(d, "close", "--graph", "graph.json", "--verdict", "verdict.json")
+    ok(code == 0 and graph_status(d, "N-001") == "done" and journal(d, "call") == [],
+       f"no route plan: graph.py's close, nothing recorded ({code}: {err})")
+
+
 def main():
     d = tree()
     raw = survey(d)
@@ -595,6 +732,7 @@ def main():
         print("note: jsonschema not installed — the schema conformance pass was not run")
     conservative_plan_controls()
     finish_cases()
+    cycle_guard_cases()
     print(f"PASS: waves.py — {CASES} cases")
 
 

@@ -1,3 +1,35 @@
+## v1.121.0: a wave step asks the cycle guard first, and an exception binds only through the committed registry (#cycle-v2)
+
+Guards: 539 → **539**.
+
+The cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11 and section 7
+WP-13, the walking skeleton) wires the guard of v1.120.0 into the skill's own waves, and closes the gap D-60 names: a
+plan whose iteration and whose E-1 entry were both rewritten to `cv2-i1` agreed with itself, so the guard honoured an
+exception the owner granted for `cv2-i0` only. Built on the guard branch `feat/cycle-guard` (PR #200).
+
+- **`waves.py claim` and `waves.py close`** (new verbs). When the run names a route plan (`run.cycle.routePlan`, new
+  in `pipeline.schema.json`, or `--route-plan`), `claim` runs `cycle_guard.py authorize` with the claim's owner as
+  the actor before `graph.py claim`; a refusal stops the step before any claim, prints the guard's `refused: W-<n>`
+  line and exits 3. A grant whose claim then loses (5), finds the node not runnable (4) or meets no authority (1) is
+  journaled as `enqueue-failed`, which frees its reservation. `close` runs `graph.py close` and, only when the node
+  closed, `cycle_guard.py record` (and `release` with `--release-evidence`); a close that did not take records
+  nothing, so the stage's gate stays shut (W-8). No route plan: both verbs are exactly `graph.py`'s.
+- **D-60 in the guard.** An exception binds only when the committed registry `tools/cycle/exceptions.json`
+  (`cycle-exceptions/1`, under the Git root of the cycle directory's checkout, no override) holds an identical entry
+  (`rule`, `role`, `requests`, `iteration`, `owner_word`), and the registry counts only when tracked, clean against
+  HEAD and equal to origin's default branch after a 10 s fetch. `plan check`, `plan freeze`, `plan amend` and
+  `authorize --exception` all compare; an unreachable origin, a local edit or an unmerged commit grants nothing.
+- **D-41 at the guard's door.** An exception is used only when the request names it with `--exception` (the token
+  caller forwards it); unnamed, a request past the iteration's cap is refused as before. Checked in order: in the
+  frozen plan, rule W-3 and the step's role (verdict only), its own iteration, the registry, not used up. `plan
+  check` now refuses an exception for another role or for more than one request, as section 3 says.
+- **Tests.** `test/cycle_guard_test.py` (+16: the WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and
+  `e1-rebound/` through `authorize --dry-run` in a scratch checkout with a local bare origin holding
+  `test/fixtures/cycle_guard/registry/exceptions.json`, and every registry refusal); `test/waves_test.py` (the happy
+  path through the stage's gate, W-1, W-2 and W-6 stopping a claim, the lost claim, the close that did not take, usage,
+  a missing cycle directory, `run.cycle.routePlan`, and no route plan). Each new case was seen failing on the
+  v1.120.0 guard or on an unwired `waves.py`.
+
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
 Guards: 539 → **539**.

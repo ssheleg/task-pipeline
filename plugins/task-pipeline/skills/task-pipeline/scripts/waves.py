@@ -52,6 +52,26 @@ reviewed; a table and a re-run can. This script is that re-run:
         too: a round over --max-agents (run.finish.maxAgents, 2 by default) is a budget
         verdict, exit 5, unless --operator-go.
 
+    waves.py claim --graph FILE --authority DB --owner ID --node N [--ttl S]
+                   [--route-plan DIR | --pipeline FILE]
+                   [--step S --route R --provider P --model M --machine H [--request --thread --tags
+                    --fallback-from --exception --usd]]
+        a wave step's claim. When the run names a route plan (`run.cycle.routePlan` in the pipeline
+        config, or --route-plan), `cycle_guard.py authorize` runs first with --owner as the actor;
+        a refusal stops the step before `graph.py claim` runs, printing the guard's `refused: W-<n>`
+        line and exiting with the guard's code (3). A grant then runs `graph.py claim`; a claim
+        that loses (5), finds the node not runnable (4) or meets no authority (1) is journaled as
+        `record --outcome enqueue-failed`, which frees the reservation, and exits with graph.py's
+        code. No route plan: exactly `graph.py claim` (`references/cycle-guard.md`).
+    waves.py close --graph FILE --verdict FILE [--route-plan DIR | --pipeline FILE]
+                   [--step S --actor A --seconds N [--cost-usd X --outcome O --session --account
+                    --ref --finish --release-evidence KIND:REF]]
+        a wave step's close. Runs `graph.py close`; when the run names a route plan and the
+        verdict's node is closed afterwards, `cycle_guard.py record` journals the call (and, with
+        --release-evidence, `release` frees its slot). A node that did not close is not recorded,
+        so its authorize stays open and the stage's gate (W-8) stays shut. Exit: graph.py's code,
+        or the guard's when `record` or `release` refuses (3) or finds a deviation (4).
+
 **The plan** is any JSON whose `nodes` list `{id, wave, closes}` — a work graph that carries
 `closes` on its nodes is one, and so is a short hand-written table. A node may carry
 `graph_id`, the work-graph id it is built as, where the canvas id is not graph.py's `N-001`.
@@ -75,12 +95,17 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = HERE.parent / "templates" / "inventory.schema.json"
 GRAPH_PY = HERE / "graph.py"
+GUARD_PY = HERE / "cycle_guard.py"
+GUARD_ROUTE = ("step", "route", "provider", "model", "machine")
+GUARD_LINKS = ("request", "thread", "tags", "fallback-from", "exception", "usd")
+RECORD_EXTRA = ("cost-usd", "outcome", "session", "account", "ref", "finish")
 REQUIRED = ("id", "title", "area", "kind", "severity", "evidence", "proposed_fix")
 OPTIONAL = ("status", "source", "source_file", "repo", "module", "node", "wave", "release",
             "register_id", "blocked_by", "closable_in_one_pass", "needs_operator", "notes",
@@ -765,6 +790,154 @@ def cmd_finish(a) -> int:
     return code
 
 
+# ---------------------------------------------------------------------------- the cycle guard (TP-11)
+
+
+def route_plan_dir(a) -> pathlib.Path | None:
+    """The cycle directory the run names: --route-plan, else `run.cycle.routePlan` of the pipeline config
+    (--pipeline, else ./pipeline.json, else ./.task-pipeline/pipeline.json), resolved from the project root.
+    A path to route-plan.json names its directory. None when the run names no route plan."""
+    if a.route_plan:
+        p = pathlib.Path(a.route_plan)
+    else:
+        cfg = pathlib.Path(a.pipeline) if a.pipeline else next(
+            (c for c in (pathlib.Path("pipeline.json"), pathlib.Path(".task-pipeline") / "pipeline.json")
+             if c.is_file()), None)
+        if cfg is None:
+            return None
+        doc = read_json(cfg, "pipeline config")
+        run = doc.get("run") if isinstance(doc, dict) else None
+        cyc = run.get("cycle") if isinstance(run, dict) else None
+        if cyc is None or (isinstance(cyc, dict) and cyc.get("routePlan") is None):
+            return None
+        rp = cyc.get("routePlan") if isinstance(cyc, dict) else None
+        if not isinstance(rp, str) or not rp.strip():
+            raise Fail(2, [f"{cfg}: run.cycle.routePlan is not a path; a named route plan that cannot be read "
+                           "runs nothing"])
+        root = cfg.resolve().parent
+        if root.name == ".task-pipeline":
+            root = root.parent
+        p = pathlib.Path(rp) if os.path.isabs(rp) else root / rp
+    return p.parent if p.suffix == ".json" else p
+
+
+def _flag(a, name):
+    return getattr(a, name.replace("-", "_"))
+
+
+def _run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+
+
+def _guard(*args) -> subprocess.CompletedProcess:
+    return _run([sys.executable, str(GUARD_PY), *[str(x) for x in args]])
+
+
+def _relay(p: subprocess.CompletedProcess) -> None:
+    if p.stdout:
+        sys.stdout.write(p.stdout)
+    if p.stderr:
+        sys.stderr.write(p.stderr)
+
+
+def _rule(out: str) -> str:
+    return next((ln.split()[1] for ln in out.splitlines() if ln.startswith("refused: ") and len(ln.split()) > 1),
+                "a refusal")
+
+
+def _guarded_needs(a, names) -> None:
+    missing = [f"--{n}" for n in names if _flag(a, n) in (None, "")]
+    if missing:
+        raise Fail(2, [f"the run names a route plan, so this step goes through the cycle guard and needs "
+                       f"{', '.join(missing)}"])
+
+
+def _unguarded_note(a, names) -> None:
+    given = [f"--{n}" for n in names if _flag(a, n) not in (None, "")]
+    if given:
+        print(f"waves: no route plan named (run.cycle.routePlan, --route-plan): {', '.join(given)} unused, no "
+              "cycle guard", file=sys.stderr)
+
+
+def cmd_claim(a) -> int:
+    d = route_plan_dir(a)
+    claim = [sys.executable, str(GRAPH_PY), "claim", "--graph", a.graph, "--authority", a.authority,
+             "--owner", a.owner, "--node", a.node, "--ttl", str(a.ttl)]
+    if d is None:
+        _unguarded_note(a, GUARD_ROUTE + GUARD_LINKS)
+        p = _run(claim)
+        _relay(p)
+        return p.returncode
+    _guarded_needs(a, GUARD_ROUTE)
+    auth = ["authorize", "--dir", d, "--step", a.step, "--actor", a.owner, "--route", a.route,
+            "--provider", a.provider, "--model", a.model, "--machine", a.machine]
+    for k in GUARD_LINKS:
+        if _flag(a, k) is not None:
+            auth += [f"--{k}", _flag(a, k)]
+    g = _guard(*auth)
+    if g.returncode != 0:
+        _relay(g)
+        print(f"waves: claim of {a.node} stopped: the cycle guard did not grant step {a.step} ({_rule(g.stdout)}); "
+              "graph.py claim was not run", file=sys.stderr)
+        return g.returncode
+    sys.stderr.write(g.stdout)
+    p = _run(claim)
+    _relay(p)
+    if p.returncode != 0:
+        r = _guard("record", "--dir", d, "--step", a.step, "--actor", a.owner, "--outcome", "enqueue-failed",
+                   "--seconds", "0", "--cost-usd", "0")
+        sys.stderr.write(r.stdout + r.stderr)
+        print(f"waves: graph.py claim exited {p.returncode}: the grant for {a.step} is journaled as enqueue-failed "
+              "and its reservation freed", file=sys.stderr)
+    return p.returncode
+
+
+def _node_closed(graph: str, nid) -> bool:
+    try:
+        g = json.loads(pathlib.Path(graph).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(isinstance(n, dict) and n.get("id") == nid and n.get("status") == "done"
+               for n in g.get("nodes") or []) if isinstance(g, dict) else False
+
+
+def cmd_close(a) -> int:
+    d = route_plan_dir(a)
+    close = [sys.executable, str(GRAPH_PY), "close", "--graph", a.graph, "--verdict", a.verdict]
+    if d is None:
+        _unguarded_note(a, ("step", "actor", "seconds", "release-evidence") + RECORD_EXTRA)
+        p = _run(close)
+        _relay(p)
+        return p.returncode
+    _guarded_needs(a, ("step", "actor", "seconds"))
+    try:
+        nid = json.loads(pathlib.Path(a.verdict).read_text(encoding="utf-8")).get("node")
+    except (OSError, ValueError, AttributeError):
+        nid = None
+    was_closed = _node_closed(a.graph, nid)
+    p = _run(close)
+    _relay(p)
+    if was_closed or not _node_closed(a.graph, nid):
+        print(f"waves: node {nid} did not close here, so step {a.step} is not recorded: its authorize stays open "
+              "and the stage's gate stays shut (W-8)", file=sys.stderr)
+        return p.returncode or 1
+    rec = ["record", "--dir", d, "--step", a.step, "--actor", a.actor, "--seconds", a.seconds,
+           "--outcome", a.outcome or "done"]
+    for k in RECORD_EXTRA:
+        if k != "outcome" and _flag(a, k) is not None:
+            rec += [f"--{k}", _flag(a, k)]
+    r = _guard(*rec)
+    _relay(r)
+    if r.returncode != 0:
+        return r.returncode
+    if a.release_evidence:
+        rl = _guard("release", "--dir", d, "--step", a.step, "--actor", a.actor, "--evidence", a.release_evidence)
+        _relay(rl)
+        if rl.returncode != 0:
+            return rl.returncode
+    return p.returncode
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="waves.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -810,9 +983,32 @@ def main(argv: list[str]) -> int:
     f.add_argument("--max-agents", type=int, default=2,
                    help="run.finish.maxAgents: sub-agents running at once in one round (default 2)")
     f.add_argument("--artefact", help="what they ran on, as NAME@SHA")
+    for name, helptext in (("claim", "a wave step's claim: the cycle guard's authorize, then graph.py claim"),
+                           ("close", "a wave step's close: graph.py close, then the cycle guard's record")):
+        x = sub.add_parser(name, help=helptext)
+        x.add_argument("--graph", required=True)
+        x.add_argument("--route-plan", help="the cycle directory (or its route-plan.json); default: "
+                                            "run.cycle.routePlan of the pipeline config")
+        x.add_argument("--pipeline", help="the pipeline config (default ./pipeline.json, then "
+                                          "./.task-pipeline/pipeline.json)")
+        x.add_argument("--step", help="the route plan's step id this node runs as")
+    cl = sub.choices["claim"]
+    cl.add_argument("--authority", required=True, help="graph.py claim's execution authority")
+    cl.add_argument("--owner", required=True, help="the session or attempt identity; the guard's actor")
+    cl.add_argument("--node", required=True)
+    cl.add_argument("--ttl", type=int, default=1800)
+    for k in ("route", "provider", "model", "machine") + GUARD_LINKS:
+        cl.add_argument(f"--{k}")
+    co = sub.choices["close"]
+    co.add_argument("--verdict", required=True)
+    co.add_argument("--actor", help="the actor the step was authorized for (claim's --owner)")
+    co.add_argument("--seconds")
+    for k in RECORD_EXTRA:
+        co.add_argument(f"--{k}")
+    co.add_argument("--release-evidence", help="KIND:REF, verified termination that frees the step's slot")
     a = p.parse_args(argv)
     verbs = {"merge": cmd_merge, "assign": cmd_assign, "count": cmd_count, "validate": cmd_validate,
-             "sync-graph": cmd_sync_graph, "finish": cmd_finish}
+             "sync-graph": cmd_sync_graph, "finish": cmd_finish, "claim": cmd_claim, "close": cmd_close}
     try:
         return verbs[a.cmd](a)
     except Fail as exc:

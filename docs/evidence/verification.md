@@ -1,5 +1,16 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.121.0 (candidate 2026-11-29: the walking skeleton, WP-13 TP-11, #cycle-v2, lane L7; stacked on PR #200 (v1.120.0, branch `feat/cycle-guard`); not tagged, not on npm; tag, run and npm version are added once shipped)
+
+`scripts/waves.py claim` and `close` call `cycle_guard.py authorize` before `graph.py claim` and `record` after a close
+that took, when the run names a route plan (`run.cycle.routePlan`); the guard binds exceptions through the committed
+registry (D-60) and uses one only when named (D-41). `python3 -m unittest test/cycle_guard_test.py` prints `OK` (111
+tests, 16 new: the E-1 fixtures and the registry refusals); `python3 test/waves_test.py` prints `PASS: waves.py — 182
+cases`. Probed both ways: on the v1.120.0 guard 15 of the 16 new guard tests fail (the one that passes is the allowed
+named E-1, which the old guard allowed unnamed too), and with the guard call removed from `waves.py claim` the waves
+suite fails at `the claim journals one authorize`. The WP-13 command on `test/fixtures/cycle_guard/min` still prints
+`refused: W-1 step X is not in the frozen plan`, exit 3.
+
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,
