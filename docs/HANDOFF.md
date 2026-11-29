@@ -66,9 +66,13 @@
   became cases of the new suite. (3) The prompt-lint word ratchet decides how long a reference may grow. The
   `docs/evidence/retro.md` entry and its stamp belong to the release that tags this.
 - **PR.** https://github.com/ssheleg/task-pipeline/pull/200 (branch `feat/cycle-guard`), not merged.
-- **Next task.** WP-8 on this branch's successor: `audit --observed` over `test/fixtures/cycle_guard/unjournaled/` and
-  `observed.json` (exit 4 with one finding) and W-11 (`test_w11_token_step_needs_both_pulses`,
-  `test_w11_control_lease_handback`), after WP-1 merges.
+- **Next task.** (1) Lane L2b (spec revision 7, D-60: the committed exception registry, `--exception` required) works
+  in this same worktree since 2026-11-29 20:38 CET; its commit lands on this branch. 3bfabd6 carried one paragraph of
+  its CHANGELOG text (D-60) ahead of its code, picked up with the shared file; its commit makes it true. (2) After L2b
+  lands, run blind verification rounds on that head until two consecutive rounds find nothing blocking (rounds 1 to 8
+  here each found and fixed blockers; round 8's fix is in 3bfabd6). (3) WP-8: `audit --observed` over
+  `test/fixtures/cycle_guard/unjournaled/` and `observed.json` (exit 4, one finding) and W-11
+  (`test_w11_token_step_needs_both_pulses`, `test_w11_control_lease_handback`), after WP-1 merges.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 
