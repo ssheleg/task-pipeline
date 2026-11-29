@@ -4,16 +4,16 @@ set -eu
 rm -rf /tmp/lifecycle-copy && cp -R . /tmp/lifecycle-copy
 # Disarm the check that keeps a run which reached acceptance out of the
 # abandoned report. Anchored on the structural branch, not on prose: since
-# v1.104.2 it is the early exit shared by all three events, not a `closed`
-# flag inside the SessionEnd branch.
-python3 - <<'EOF'
+# cycle v2 (lane L1) the hook's body is `scripts/ledger.py hook`, and the
+# closure exit is the first test it makes, shared by all three events.
+python3 - <<'PY'
 import pathlib
-p = pathlib.Path('/tmp/lifecycle-copy/plugins/task-pipeline/hooks/run-lifecycle.sh')
+p = pathlib.Path('/tmp/lifecycle-copy/plugins/task-pipeline/skills/task-pipeline/scripts/ledger.py')
 s = p.read_text()
-needle = 'if any(re.search(r"verdict\\s+pass", l) and re.search(r"accept", l, re.I) for l in stages):'
-assert s.count(needle) == 1, "PLANT NO-OP: the acceptance branch moved — re-anchor this plant"
-p.write_text(s.replace(needle, 'if False:', 1))
-EOF
+needle = '        if is_closed(lines):\n            return 0\n'
+assert s.count(needle) == 1, "PLANT NO-OP: the acceptance branch moved, re-anchor this plant"
+p.write_text(s.replace(needle, '        if False:\n            return 0\n', 1))
+PY
 if python3 /tmp/lifecycle-copy/test/release_gate_test.py; then
   echo "ERROR: the fixtures passed while every finished run was filed as abandoned"; exit 1
 fi
