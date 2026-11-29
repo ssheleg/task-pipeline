@@ -410,7 +410,8 @@ _REGISTRY_CACHE = {}
 
 def _git(root, *args):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", LC_ALL="C",
-               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5")
+               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5",
+               GIT_NO_REPLACE_OBJECTS="1")  # a local `git replace` must not stand in for origin's commit
     return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=GIT_TIMEOUT,
                           env=env, stdin=subprocess.DEVNULL)
 

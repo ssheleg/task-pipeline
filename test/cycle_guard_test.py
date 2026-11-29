@@ -1160,6 +1160,19 @@ class Registry(Base):
         self.refused(res, "W-3")
         self.assertIn("differs from origin's main", res[1])
 
+    def test_registry_local_replace_grants_nothing(self):
+        # A local `git replace` of origin's tip by a commit that rebinds E-1 must not stand in for origin (blind
+        # round 2, finding 1).
+        c = Cycle(self, "e1-rebound", freeze=False, checkout=True)
+        path = os.path.join(c.repo, "tools", "cycle", "exceptions.json")
+        tip = git(c.repo, "rev-parse", "HEAD").strip()
+        self.edit_registry(path, iteration="cv2-i1")
+        git(c.repo, "commit", "--quiet", "-am", "rebind E-1")
+        git(c.repo, "replace", tip, git(c.repo, "rev-parse", "HEAD").strip())
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("differs from origin's main", res[1])
+
     def test_registry_origin_unreachable_refused(self):
         c, _ = self.setup_e1()
         git(c.repo, "remote", "set-url", "origin", os.path.join(c.tmp, "gone.git"))

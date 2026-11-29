@@ -454,11 +454,13 @@ def cycle_guard_cases():
     code, out, err = claim(d, "N-002", "studio:w2", *STEP, plan=False)
     ok(code == 2 and "routePlan is not a path" in err, f"an unreadable routePlan runs nothing ({code}: {err})")
 
-    # No route plan: exactly graph.py claim, with a note when guard flags were given.
+    # No route plan: exactly graph.py claim; guard flags with no route plan found are refused, never run unguarded.
     d = guarded_tree()
     code, out, err = claim(d, "N-001", "w1", *STEP, plan=False)
+    ok(code == 2 and "nothing runs unguarded" in err and not (d / "auth.sqlite").exists(),
+       f"no route plan but guard flags: refused, no claim ({code}: {err})")
+    code, out, err = claim(d, "N-001", "w1", plan=False)
     ok(code == 0 and json.loads(out).get("node") == "N-001", "no route plan: graph.py's claim, unchanged")
-    ok("no cycle guard" in err, "no route plan: the unused guard flags are named")
     ok(journal(d) == [line for line in journal(d) if line["event"] == "plan-frozen"], "no route plan: nothing journaled")
     code, out, err = wrun(d, "close", "--graph", "graph.json", "--verdict", "verdict.json")
     ok(code == 0 and graph_status(d, "N-001") == "done" and journal(d, "call") == [],

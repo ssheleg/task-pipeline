@@ -18,8 +18,8 @@ exception the owner granted for `cv2-i0` only. Built on the guard branch `feat/c
   (`cycle-exceptions/1`, under the Git root of the cycle directory's checkout, no override) holds an identical entry
   (`rule`, `role`, `requests`, `iteration`, `owner_word`), and the registry counts only when tracked, clean against
   HEAD and equal to origin's default branch after a 10 s fetch. The branch and its tip are origin's own answer
-  (`git ls-remote --symref origin HEAD`), read back by SHA, so a local `git remote set-head` opens nothing (blind
-  round 1); a rewritten origin URL is the open edge, B-312. `plan check`, `plan freeze`, `plan amend` and
+  (`git ls-remote --symref origin HEAD`), read back by SHA with replace objects off, so neither a local `git remote
+  set-head` (blind round 1) nor a local `git replace` (round 2) opens anything; a rewritten origin URL is the open edge, B-312. `plan check`, `plan freeze`, `plan amend` and
   `authorize --exception` all compare; an unreachable origin, a local edit or an unmerged commit grants nothing.
 - **D-41 at the guard's door.** An exception is used only when the request names it with `--exception` (the token
   caller forwards it); unnamed, a request past the iteration's cap is refused as before. Checked in order: in the
@@ -28,7 +28,9 @@ exception the owner granted for `cv2-i0` only. Built on the guard branch `feat/c
 - **Blind round 1** (a fresh Claude subagent, unit and seam): one blocking finding (the `set-head` bypass above),
   fixed with a test; three non-blocking fixed in `waves.py` (a refused `enqueue-failed` record is named and exits
   with the guard's code, a hung child is exit 124 rather than a traceback) and the guard (ssh in batch mode).
-- **Tests.** `test/cycle_guard_test.py` (+17: the WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and
+- **Blind round 2:** one blocking (the `git replace` bypass above), fixed with a test; guard flags given with no
+  route plan found are now refused (exit 2) instead of running unguarded.
+- **Tests.** `test/cycle_guard_test.py` (+18: the WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and
   `e1-rebound/` through `authorize --dry-run` in a scratch checkout with a local bare origin holding
   `test/fixtures/cycle_guard/registry/exceptions.json`, and every registry refusal); `test/waves_test.py` (the happy
   path through the stage's gate, W-1, W-2 and W-6 stopping a claim, the lost claim, the close that did not take, usage,

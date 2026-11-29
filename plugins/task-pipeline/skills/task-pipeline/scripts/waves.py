@@ -62,7 +62,8 @@ reviewed; a table and a re-run can. This script is that re-run:
         line and exiting with the guard's code (3). A grant then runs `graph.py claim`; a claim
         that loses (5), finds the node not runnable (4) or meets no authority (1) is journaled as
         `record --outcome enqueue-failed`, which frees the reservation, and exits with graph.py's
-        code. No route plan: exactly `graph.py claim` (`references/cycle-guard.md`).
+        code. No route plan: exactly `graph.py claim`; guard flags with no route plan found are refused
+        (exit 2), never run unguarded (`references/cycle-guard.md`).
     waves.py close --graph FILE --verdict FILE [--route-plan DIR | --pipeline FILE]
                    [--step S --actor A --seconds N [--cost-usd X --outcome O --session --account
                     --ref --finish --release-evidence KIND:REF]]
@@ -861,11 +862,14 @@ def _guarded_needs(a, names) -> None:
                        f"{', '.join(missing)}"])
 
 
-def _unguarded_note(a, names) -> None:
+def _unguarded_refusal(a, names) -> None:
+    """Guard flags with no route plan found: the caller meant a guarded step (perhaps from another directory than
+    the config's), so the step is refused rather than run unguarded."""
     given = [f"--{n}" for n in names if _flag(a, n) not in (None, "")]
     if given:
-        print(f"waves: no route plan named (run.cycle.routePlan, --route-plan): {', '.join(given)} unused, no "
-              "cycle guard", file=sys.stderr)
+        raise Fail(2, [f"{', '.join(given)} given, but no route plan was found (--route-plan, --pipeline, "
+                       "./pipeline.json or ./.task-pipeline/pipeline.json with run.cycle.routePlan): nothing runs "
+                       "unguarded"])
 
 
 def cmd_claim(a) -> int:
@@ -873,7 +877,7 @@ def cmd_claim(a) -> int:
     claim = [sys.executable, str(GRAPH_PY), "claim", "--graph", a.graph, "--authority", a.authority,
              "--owner", a.owner, "--node", a.node, "--ttl", str(a.ttl)]
     if d is None:
-        _unguarded_note(a, GUARD_ROUTE + GUARD_LINKS)
+        _unguarded_refusal(a, GUARD_ROUTE + GUARD_LINKS)
         p = _run(claim)
         _relay(p)
         return p.returncode
@@ -919,7 +923,7 @@ def cmd_close(a) -> int:
     d = route_plan_dir(a)
     close = [sys.executable, str(GRAPH_PY), "close", "--graph", a.graph, "--verdict", a.verdict]
     if d is None:
-        _unguarded_note(a, ("step", "actor", "seconds", "release-evidence") + RECORD_EXTRA)
+        _unguarded_refusal(a, ("step", "actor", "seconds", "release-evidence") + RECORD_EXTRA)
         p = _run(close)
         _relay(p)
         return p.returncode
