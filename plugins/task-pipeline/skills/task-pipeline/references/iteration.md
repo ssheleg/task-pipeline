@@ -183,15 +183,13 @@ unless the class is R3 or the surface is flagship:
 
 A flagship surface owes four tiers and two rounds, one adversarial, whatever its class.
 
-- Each round's fix cycle stays inside [`loop-guard.md`](loop-guard.md)'s caps, and the
-  certification ceiling stops the node: it is parked with its evidence and a board row.
-- `graph.py close` refuses a node until its owed rounds have passed, and an R3 or
-  flagship node until one of them was recorded adversarial
-  ([`certification.md`](certification.md) → *Rounds owed by risk class*).
-- A round after a fix re-runs every tier the class owes; a round on an unchanged tree is
-  refused unless it is the other kind. Only passing rounds count.
-- Readers stay blind ([`certification.md`](certification.md) → *Blind*). Each reads the
-  diff, the packet and the contract, never the builder's reasoning.
+`close` enforces the count, the adversarial round, the refusal of a round on an unchanged
+tree and the loop-guard ceiling ([`certification.md`](certification.md) → *Rounds owed by
+risk class*, [`loop-guard.md`](loop-guard.md)). Readers stay blind: the diff, the packet
+and the contract, never the builder's reasoning.
+
+Under verify-behind ([`certification.md`](certification.md) → *Verify-behind*) the
+*Rounds* column gives way to the pass counter; free executors take fix-behind lanes.
 
 **Seam checks wait only for their seam group.** Nodes that share a seam are checked
 together once the last of them lands. Nodes on other seams do not wait.

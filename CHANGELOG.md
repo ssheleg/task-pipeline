@@ -1,3 +1,31 @@
+## v1.122.0: verify-behind (R57), at least three passes, done after two clean in a row, stuck at five
+
+Guards: 539 → **539**.
+
+The owner's standing rule of 2026-11-29 ~19:45 UTC, relayed by the Fabric CEO for the agents base (R57, pattern
+`verify-behind` 1.0.0, decision D-121; board request a26e9f77): every result gets at least three verification passes,
+three to five in practice, and is done only after two consecutive error-free passes; after five passes without two clean
+in a row it is stuck, never done; every finding is fixed at once or recorded ahead as a row with evidence; when forward
+work cannot widen, free executors take fix-behind lanes; consecutive passes alternate model families.
+
+- **`graph.py` counts passes under `verification.policy: "verify-behind"`** (new optional top-level graph field, in
+  `graph.schema.json`). `certify` records per pass the model family (`--family`, required under the policy), whether
+  the pass was clean (every tier passes and no finding of any severity) and the tree it read. `close` refuses until at
+  least 3 passes ran and the last 2 were clean on the same tree (a fix restarts the streak); R3 and flagship nodes still
+  owe a passing adversarial round. The same family twice in a row is refused. A fifth pass that leaves the node short
+  parks it `stuck` (exit 7) and a sixth is refused. Each finding of a pass is printed with "fix it before the next
+  pass, or record it ahead as a row". Under the policy the failing-round `--ceiling` gives way to the five-pass limit,
+  and the same-tree refusal gives way to family alternation (the second clean pass is meant to read the same tree).
+- **Why opt-in by field, and every new graph sets it.** A graph without the field keeps the count by risk class, so a
+  run in flight is not re-judged mid-way and older graphs validate and close as before; the doctrine has every graph
+  written from this version set the policy (`references/work-graph.md`, `references/certification.md`).
+- **Doctrine:** `references/certification.md` → *Verify-behind* (the rule, the commands, the cost said out loud, two
+  new rationalizations); fix-behind lanes in `references/waves.md` (one executor per file or module, yielding when
+  forward work widens) and `references/iteration.md`; family alternation in `references/model-tiering.md`.
+- **Tests:** six new `graph_test.py` cases (family required and alternating; three passes with two clean on one tree;
+  a risk finding and a moved tree break the streak; stuck at five, parked, no sixth pass; the ceiling does not park
+  early; `validate` refuses an unknown policy).
+
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
 Guards: 539 → **539**.

@@ -1,5 +1,11 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.122.0 (candidate 2026-11-29 on branch `feat/verify-behind-r57`: verify-behind, R57; not merged, not tagged, not on npm; merges in this repository wait for the GitHub billing unblock, so tag, run and npm version are added once shipped)
+
+- `graph.py` pass counter under `verification.policy: "verify-behind"`, six new cases in `test/graph_test.py`; doctrine in
+  `references/certification.md` → *Verify-behind*, `waves.md`, `iteration.md`, `work-graph.md`, `model-tiering.md`.
+  Local checks on the branch are listed in its PR (hosted CI does not run while billing is blocked).
+
 ## Shipped state — v1.114.0 (shipped 2026-11-23: tag v1.114.0 on 14a6cf0, release run 45276162070 release and publish success, npm task-pipeline-skill 1.114.0)
 
 - PR #188 squash-merged as `14a6cf0` (tree equal to the checked branch head); its PR checks were green, and `test:all` ran

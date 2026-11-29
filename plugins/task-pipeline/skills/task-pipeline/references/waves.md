@@ -200,6 +200,10 @@ before choosing the next action. Neither code is proof of completion or authorit
 Research, the audit and the blind readings run in parallel agents; builds stay sequential
 wherever two of them share a seam ([`planning.md`](planning.md) → file ownership).
 
+Fix-behind lanes: under verify-behind, an executor with no forward node takes one landed
+file or module, one executor per lane, and runs passes on it until two in a row are
+clean, fixing or recording each finding; it yields when forward work widens.
+
 **Verification does not wait for the wave.** A node is certified as soon as it lands, in
 the number of rounds its risk class sets, and a seam is checked once the last node on it
 lands ([`iteration.md`](iteration.md) → *Verification starts when a node lands*). The

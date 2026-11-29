@@ -12,6 +12,17 @@
     "edges"
   ],
   "properties": {
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "enum": ["risk-class", "verify-behind"],
+          "description": "How many certification passes a node owes before `close`. `risk-class` (the default when the field is absent) is the count by risk class. `verify-behind` is R57 of the agents base (the owner's standing rule of 2026-11-29): at least 3 passes, done only after 2 consecutive clean passes on the same tree, each pass read by a different model family than the one before (`certify --family`), and stuck, never done, after 5 passes without that streak. `references/certification.md` → *Verify-behind*."
+        }
+      },
+      "description": "OPTIONAL. The graph's verification policy. New graphs set `{\"policy\": \"verify-behind\"}`; a graph written before the field existed keeps the risk-class count."
+    },
     "goal": {
       "type": "string",
       "minLength": 1,
@@ -282,6 +293,25 @@
             "at": {
               "type": "string",
               "minLength": 1
+            },
+            "families": {
+              "type": "array",
+              "description": "Verify-behind only: the model family that read each pass, one entry per round, never the same twice in a row (`certify --family`).",
+              "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"}
+            },
+            "clean": {
+              "type": "array",
+              "description": "Verify-behind only: per round, true when every tier passed and no tier reported a finding of any severity.",
+              "items": {"type": "boolean"}
+            },
+            "trees": {
+              "type": "array",
+              "description": "Verify-behind only: the tree each round read. The clean streak counts only clean rounds on the last round's tree.",
+              "items": {"type": "string", "minLength": 1}
+            },
+            "stuck": {
+              "type": "boolean",
+              "description": "Verify-behind only: 5 passes ran without 2 clean in a row. The node is parked and never done; another pass is refused."
             },
             "kinds": {
               "type": "array",

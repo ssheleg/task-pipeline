@@ -305,12 +305,12 @@
    "words": 6411
   },
   "plugins/task-pipeline/skills/task-pipeline/references/certification.md": {
-   "bold": 50,
+   "bold": 48,
    "caps": 2,
-   "em_dash": 43,
+   "em_dash": 35,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 3272
+   "words": 3226
   },
   "plugins/task-pipeline/skills/task-pipeline/references/companion-skills.md": {
    "bold": 102,
@@ -446,7 +446,7 @@
    "em_dash": 43,
    "unwanted_stop": 1,
    "version_history": 0,
-   "words": 5682
+   "words": 5636
   },
   "plugins/task-pipeline/skills/task-pipeline/references/knowledge-graph.md": {
    "bold": 34,
@@ -486,7 +486,7 @@
    "em_dash": 8,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 931
+   "words": 948
   },
   "plugins/task-pipeline/skills/task-pipeline/references/planning.md": {
    "bold": 44,
@@ -702,7 +702,7 @@
    "em_dash": 30,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2805
+   "words": 2848
   },
   "plugins/task-pipeline/skills/task-pipeline/references/work-graph.md": {
    "bold": 31,
@@ -710,7 +710,7 @@
    "em_dash": 33,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2680
+   "words": 2698
   },
   "plugins/task-pipeline/skills/task-pipeline/templates/README.md": {
    "bold": 14,
@@ -858,11 +858,11 @@
   }
  },
  "total": {
-  "bold": 3273,
+  "bold": 3271,
   "caps": 256,
-  "em_dash": 2274,
+  "em_dash": 2266,
   "unwanted_stop": 14,
   "version_history": 11,
-  "words": 195100
+  "words": 195086
  }
 }

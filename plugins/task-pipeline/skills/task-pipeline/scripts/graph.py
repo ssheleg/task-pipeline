@@ -216,6 +216,13 @@ def violations(graph):
                    "above the frontier, and a queue that cannot say what it serves is a "
                    "queue nothing can be parked against")
 
+    vpol = graph.get("verification")
+    if vpol is not None and (not isinstance(vpol, dict)
+                             or (vpol.get("policy") or "risk-class") not in VERIFY_POLICIES):
+        out.append("`verification` is %r: it must be an object whose `policy` is one of %s "
+                   "(references/certification.md → *Verify-behind*)"
+                   % (vpol, ", ".join(VERIFY_POLICIES)))
+
     for n in nodes:
         nid = n.get("id")
         if not isinstance(nid, str) or not ID_SHAPE.match(nid):
@@ -732,6 +739,76 @@ def owed_shortfall(node):
                 % (len(passed), owed,
                    "a FAILED adversarial round does not count; " if failed_adv else ""))
     return None
+
+
+# Verify-behind (R57 of the agents base, the owner's standing rule of 2026-11-29,
+# `references/certification.md` → *Verify-behind*). A graph that sets
+# `verification.policy: "verify-behind"` replaces the risk-class count above with a pass
+# counter: at least MIN_PASSES rounds, done only after CLEAN_STREAK consecutive clean
+# rounds on the same tree, and STUCK (never done) when MAX_PASSES rounds pass without
+# that streak. A clean round is one where every tier passes AND no tier reports a finding
+# of any severity: a pass that carries a `risk` is a pass with an error in it. Consecutive
+# rounds are read by different model families, so a second clean pass is a second
+# opinion and not the first one repeated.
+VERIFY_BEHIND = "verify-behind"
+VERIFY_POLICIES = ("risk-class", VERIFY_BEHIND)
+MIN_PASSES, CLEAN_STREAK, MAX_PASSES = 3, 2, 5
+FAMILY = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def verify_policy(graph):
+    """The graph's verification policy: `verify-behind`, or `risk-class` when unset."""
+    v = (graph or {}).get("verification") or {}
+    return v.get("policy") or "risk-class"
+
+
+def clean_streak(cert):
+    """Trailing clean rounds read on the tree the LAST round read.
+
+    A clean round on an older tree read different code, so it does not vouch for this one;
+    the streak restarts whenever the tree moved."""
+    cert = cert or {}
+    clean = list(cert.get("clean") or [])
+    trees = list(cert.get("trees") or [])
+    if not clean:
+        return 0
+    last_tree = trees[-1] if len(trees) == len(clean) else None
+    n = 0
+    for i in range(len(clean) - 1, -1, -1):
+        if not clean[i]:
+            break
+        if last_tree is not None and trees[i] != last_tree:
+            break
+        n += 1
+    return n
+
+
+def behind_shortfall(node):
+    """None when a verify-behind node may close, else what it still owes."""
+    cert = node.get("certification") or {}
+    rounds = int(cert.get("round") or 0)
+    if cert.get("stuck"):
+        return ("STUCK: %d passes without %d clean in a row (verify-behind, "
+                "references/certification.md); never done: fix the cause and re-plan the "
+                "node, or record the operator's decision with `waive`" % (rounds, CLEAN_STREAK))
+    missing = []
+    if rounds < MIN_PASSES:
+        missing.append("%d of at least %d verification passes" % (rounds, MIN_PASSES))
+    streak = clean_streak(cert)
+    if streak < CLEAN_STREAK:
+        missing.append("%d of %d consecutive clean passes on the current tree"
+                       % (streak, CLEAN_STREAK))
+    _owed, adversarial = owed_rounds(node)
+    if adversarial and "adversarial" not in passing_rounds(cert):
+        missing.append("no passing adversarial round yet (`--kind adversarial`)")
+    return "; ".join(missing) or None
+
+
+def node_shortfall(graph, node):
+    """What `close` and `certify` read: the policy the graph chose decides the count."""
+    if verify_policy(graph) == VERIFY_BEHIND:
+        return behind_shortfall(node)
+    return owed_shortfall(node)
 
 
 def _is_wave(w):
@@ -1806,7 +1883,28 @@ def cmd_certify(graph, args):
     except OSError:
         tree = ""
     prior_kinds = list(prior.get("kinds") or [])
-    if (tree and prior.get("tree") == tree
+    behind = verify_policy(graph) == VERIFY_BEHIND
+    family = (args.family or "").strip().lower()
+    prior_families = list(prior.get("families") or [])
+    if behind:
+        if prior.get("stuck"):
+            die("%s is STUCK (verify-behind): %d passes without %d clean in a row. Another "
+                "pass does not unstick it: re-plan the node or record the operator's decision "
+                "with `waive`. Nothing was written." % (nid, int(prior.get("round") or 0),
+                                                         CLEAN_STREAK))
+        if not FAMILY.match(family):
+            die("this graph runs verify-behind: name the model family that read this pass "
+                "with `--family` (a slug such as `anthropic`, `google`, `moonshot`), because "
+                "consecutive passes alternate families. Nothing was written.")
+        if prior_families and prior_families[-1] == family:
+            die("%s: pass %d was read by the `%s` family too: consecutive passes alternate "
+                "model families, so a second pass is a second opinion and not the first "
+                "repeated (references/certification.md → *Verify-behind*). Nothing was written."
+                % (nid, int(prior.get("round") or 0), family))
+    # Under verify-behind a pass by another family on the same tree is a new reading, and
+    # the second of the two clean passes is exactly that; the refusal below keeps its
+    # meaning for a pass the SAME family would repeat.
+    if (tree and prior.get("tree") == tree and not behind
             and (prior_kinds[-1] if prior_kinds else "blind") == args.kind):
         die("%s: round %d already read tree %s as a %s round: re-running a tier on "
             "unchanged input repeats its answer. Change the code, run the other kind of round, "
@@ -1827,13 +1925,43 @@ def cmd_certify(graph, args):
         node["certification"]["tree"] = tree
 
     failed = [x for x in tiers if tiers_now[x] == "fail"]
+    if behind:
+        findings_now = [f for x in tiers for f in reports[x]["findings"]]
+        cert = node["certification"]
+        cert["families"] = prior_families + [family]
+        cert["clean"] = list(prior.get("clean") or []) + [not failed and not findings_now]
+        cert["trees"] = list(prior.get("trees") or []) + [tree or "unavailable"]
+        streak = clean_streak(cert)
+        print("%s: pass %d of at least %d (family %s): %s; clean streak %d of %d on this tree"
+              % (nid, round_no, MIN_PASSES, family,
+                 "clean" if cert["clean"][-1] else
+                 "%d finding(s)" % len(findings_now) if findings_now else "failed",
+                 streak, CLEAN_STREAK), file=sys.stderr)
+        for x in tiers:
+            for f in reports[x]["findings"]:
+                print("  finding [%s] %s: %s: fix it before the next pass, or record it "
+                      "ahead as a row with this evidence (`graph.py add`, the backlog)"
+                      % (x, f.get("where"), f.get("what")), file=sys.stderr)
+        if behind_shortfall(node) and round_no >= MAX_PASSES:
+            cert["stuck"] = True
+            reason = ("stuck (verify-behind): %d passes without %d clean in a row; families %s; "
+                      "never done. Blocker row owed on the board"
+                      % (round_no, CLEAN_STREAK, ", ".join(cert["families"])))
+            node["status"] = "parked"
+            node["parked_reason"] = reason
+            revise(graph, "park", nid, reason)
+            save(args.graph, graph)
+            print("\n%s is STUCK: %d passes without %d clean in a row. Parked, never done; "
+                  "record a blocker row with the findings and move on (exit 7)."
+                  % (nid, round_no, CLEAN_STREAK), file=sys.stderr)
+            return 7
 
     # Churn, measured. A tier that has failed in every round so far is the one the
     # operator needs named; counting it here is what makes the loop visible.
     churning = [x for x in tiers
                 if len(history) >= 2 and all(h.get(x) == "fail" for h in history)]
     failed_rounds = sum(1 for h in history if any(v == "fail" for v in h.values()))
-    stop = bool(failed) and failed_rounds >= args.ceiling
+    stop = bool(failed) and failed_rounds >= args.ceiling and not behind
     if stop:
         first = next((f for x in failed for f in reports[x]["findings"]
                       if f.get("severity") == "breaks"), {})
@@ -1932,7 +2060,18 @@ def cmd_certify(graph, args):
     os.replace(tmp, out)
     print("%s: certified at %s in round %d" % (nid, ", ".join(tiers), round_no))
     owed, _adv = owed_rounds(node)
-    short = owed_shortfall(node)
+    short = node_shortfall(graph, node)
+    if behind:
+        if short:
+            print("pass %d: %s; not closable yet. The next pass is read by another model "
+                  "family (references/certification.md → *Verify-behind*)." % (round_no, short))
+            print("verdict written to %s" % out)
+            return 0
+        print("%d passes, %d clean in a row on this tree: closable (verify-behind)."
+              % (round_no, clean_streak(node["certification"])))
+        print("verdict written to %s: close it with:" % out)
+        print("  graph.py close --verdict %s" % out)
+        return 0
     if short:
         print("round %d: %s; not closable yet. The next round reads the node's whole diff at "
               "the new HEAD (references/certification.md → *Rounds owed by risk class*)."
@@ -2048,11 +2187,12 @@ def cmd_close(graph, args):
     # Rounds owed by risk class (`references/certification.md`). Enforced here, in the
     # mutation, for the reason the failing-tier gate below is: a hand-shaped verdict must
     # not step around it. An authorized exception (`waive`) stays the only way past.
-    short = owed_shortfall(node)
+    short = node_shortfall(graph, node)
     if short and not exc:
         die("%s is %s: %s; not closable yet. Run the next round with `graph.py certify`, "
             "or record an authorized exception with `waive`. Nothing was written."
-            % (nid, node.get("risk") or "a %s surface" % node.get("surface_class"), short))
+            % (nid, "under verify-behind" if verify_policy(graph) == VERIFY_BEHIND
+               else node.get("risk") or "a %s surface" % node.get("surface_class"), short))
     if cert:
         tiers = cert.get("tiers") or {}
         failing = sorted(k for k, val in tiers.items() if val != "pass")
@@ -2215,6 +2355,10 @@ def main(argv=None):
     p_cert.add_argument("--kind", choices=ROUND_KINDS, default="blind",
                         help="the round's kind; R3 owes one `adversarial` round "
                              "(references/certification.md → *Rounds owed by risk class*)")
+    p_cert.add_argument("--family", default=None,
+                        help="the model family that read this pass (a slug: anthropic, "
+                             "google, moonshot...); required under verify-behind, where "
+                             "consecutive passes alternate families")
     p_cert.add_argument("--ceiling", type=int, default=3,
                         help="failing rounds after which certify STOPS: the node is parked "
                              "with the evidence and the run records a blocker row and moves "
