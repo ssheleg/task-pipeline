@@ -242,9 +242,36 @@ def marker_for_this_run(ledger: pathlib.Path, state: dict) -> dict | None:
     return gone
 
 
+def _run_pointer(ledger: pathlib.Path) -> pathlib.Path | None:
+    """The one link this script follows: `.task-pipeline/run.md` -> `runs/<name>.md`, a
+    regular file in that folder's own `runs/` (`ledger.py start`, cycle v2 TP-3). Its
+    state stays beside the link, as for a ledger that is a file, so there is one place
+    for it; a `runs/memory.json` beside the target would be a second, and is refused.
+    The link path (its folder resolved) is returned; None for any other link."""
+    if ledger.name != "run.md" or ledger.parent.name != ".task-pipeline":
+        return None
+    try:
+        rel = pathlib.PurePosixPath(os.readlink(ledger))
+    except OSError:
+        return None
+    if rel.is_absolute() or len(rel.parts) != 2 or rel.parts[0] != "runs" or rel.suffix != ".md":
+        return None
+    target = ledger.parent / rel
+    try:
+        if not stat.S_ISREG(target.lstat().st_mode):
+            return None
+    except OSError:
+        return None
+    if (target.parent / STATE_NAME).exists() or (target.parent / STATE_NAME).is_symlink():
+        raise SystemExit("stage_checkpoint: memory state beside the run's own file as well as beside run.md; "
+                         "reconcile it before continuing")
+    return ledger.parent.resolve() / ledger.name
+
+
 def _canonical_ledger(ledger: pathlib.Path) -> pathlib.Path:
     # A file alias can put a prior record beside the link while emit read its target.
-    # Refuse it rather than choosing one of two potentially live workflow receipts.
+    # Refuse it rather than choosing one of two potentially live workflow receipts. The
+    # run pointer `ledger.py` makes is the one exception, with one place for its state.
     try:
         mode = ledger.lstat().st_mode
     except FileNotFoundError:
@@ -252,6 +279,9 @@ def _canonical_ledger(ledger: pathlib.Path) -> pathlib.Path:
     except OSError:
         raise SystemExit("stage_checkpoint: ledger cannot be read")
     if stat.S_ISLNK(mode):
+        pointer = _run_pointer(ledger)
+        if pointer is not None:
+            return pointer
         raise SystemExit("stage_checkpoint: ledger file alias is unsupported; reconcile and use the real ledger path")
     if not stat.S_ISREG(mode):
         raise SystemExit("stage_checkpoint: ledger is not a regular file")

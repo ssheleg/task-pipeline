@@ -589,6 +589,45 @@ def tp3_both_separators_parse():
 
 
 
+def tp3_the_checkpoint_follows_the_run_pointer():
+    """`stage_checkpoint.py` refuses a ledger that is a link (two places for one run's
+    state); the pointer `start` makes is the one it follows, with the state beside
+    `run.md` as before, so the next `start` files it beside its own run (the r3 review)."""
+    ck = SCRIPT.parent / "stage_checkpoint.py"
+
+    def checkpoint(d, *args):
+        return subprocess.run([sys.executable, str(ck), *args], cwd=str(d), env=env_for(d),
+                              capture_output=True, text=True, timeout=60)
+    d = project()
+    ok(tool(d, "start", "--topic", "ckpt", session=ME).returncode == 0, "start")
+    with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as fh:
+        fh.write("stage: 0 Intake - gate manual - verdict pass - 2026-11-29T10:00:00Z\n")
+    for args in (("state",), ("emit", "--project", "project:x"), ("record", "--unavailable", "no tools here")):
+        r = checkpoint(d, *args)
+        ok(r.returncode == 0, f"stage_checkpoint.py {args[0]} on the run pointer: {r.returncode} {r.stderr.strip()!r}")
+    own = d / ".task-pipeline" / "runs" / ("%s-ckpt.md" % today())
+    ok(re.search(r"^event: memory .*unavailable", own.read_text(encoding="utf-8"), re.M),
+       "the memory line did not reach the run's own file")
+    ok((d / ".task-pipeline" / "memory.json").exists() and not (own.parent / "memory.json").exists(),
+       "the run's state is not beside run.md, its one place")
+    with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as fh:
+        fh.write("- stage: 10 acceptance \u2713\n")
+    ok(tool(d, "start", "--topic", "after", session=ME).returncode == 0, "start after a checkpointed run")
+    ok((own.parent / ("%s-ckpt.memory.json" % today())).exists(), "the state was not filed beside its run")
+    # Any other link is still refused, and so is a second state beside the target.
+    other = project()
+    (other / ".task-pipeline").mkdir()
+    (other / "elsewhere.md").write_text(OWNED + OPEN, encoding="utf-8")
+    os.symlink("../elsewhere.md", other / ".task-pipeline" / "run.md")
+    r = checkpoint(other, "state")
+    ok(r.returncode != 0 and "alias" in r.stderr, f"a link outside runs/ was followed: {r.returncode} {r.stderr!r}")
+    two = project()
+    ok(tool(two, "start", "--topic", "two", session=ME).returncode == 0, "start")
+    (two / ".task-pipeline" / "runs" / "memory.json").write_text("{}", encoding="utf-8")
+    r = checkpoint(two, "state")
+    ok(r.returncode != 0 and "reconcile" in r.stderr, f"two places for one run's state: {r.returncode} {r.stderr!r}")
+
+
 def main():
     for case in (d1_owner_writes_with_its_session_id, d1_another_session_writes_nothing,
                  d1_an_unowned_ledger_is_written_as_before_attributed, d1_the_template_s_example_owns_nothing,
@@ -608,7 +647,8 @@ def main():
                  d3_this_repository_ignores_the_archive,
                  tp3_two_runs_two_ledgers, tp3_a_same_day_topic_gets_its_own_file,
                  tp3_an_open_linked_run_is_refused_then_filed_in_place, tp3_a_pointer_to_a_missing_run,
-                 tp3_the_template_carries_no_em_dash, tp3_both_separators_parse):
+                 tp3_the_template_carries_no_em_dash, tp3_both_separators_parse,
+                 tp3_the_checkpoint_follows_the_run_pointer):
         case()
     print(f"PASS: ledger.py and run-lifecycle.sh - {CASES} cases")
 

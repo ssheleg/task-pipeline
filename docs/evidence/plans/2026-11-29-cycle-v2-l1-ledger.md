@@ -158,9 +158,14 @@ branch met TP-2 and missed three things of TP-3 and WP-2:
 **Why a link is the pointer.** Every reader and writer of the ledger opens
 `.task-pipeline/run.md` by name: five hooks, `stage_checkpoint.py`, `graph.py`,
 `waves.py`, `lessons.py`. A pointer they would have to resolve is a change in each of
-them and a miss in any; a link is resolved by the file system, so all of them read and
-append the current run unchanged. `graph.py` already writes through links by
-`realpath`; nothing else replaces the file. A host where `os.symlink` fails gets
+them and a miss in any; a link is resolved by the file system, so they read and append
+the current run unchanged. `graph.py` already writes through links by `realpath`;
+nothing else replaces the file. The one reader that changed is `stage_checkpoint.py`,
+which refuses any ledger that is a link (two places for one run's state): the r3 blind
+review found every checkpoint refused after `start`. It now follows this one link only
+(`run.md` to a regular file in its own `runs/`), keeps the state beside `run.md` and
+refuses a second state beside the target; `test/ledger_test.py` runs it through the
+pointer, and that case fails on the script before the fix. A host where `os.symlink` fails gets
 `run.md` as the ledger itself, printed as `degraded:`, and the next `start` files it.
 
 **Why readers take both separators.** Every ledger written before this release uses
@@ -170,7 +175,7 @@ append the current run unchanged. `graph.py` already writes through links by
 both, spaced, so a hyphen inside a name (`Post-deploy`) never splits it. The writers
 that still print ` — ` (`gate-observer.sh`, `stage_checkpoint.py`'s memory events,
 `lessons.py`, `waves.py finish`) stay readable; moving them is a backlog row, not this
-package.
+package (B-259; the review's two narrower readings are B-260).
 
 **Route-plan exceptions (spec D-41, E-1).** They are checked by `cycle_guard.py plan
 check`, which is package WP-13's file (PR #200); the spec keeps the two packages' files
@@ -190,6 +195,7 @@ own iteration, an `owner_word` board message id, never carried to another iterat
 | 5 | `c8d7018` | 1 | a list row with `verdict pass` closed on any name (`5 build`): the added forms need the acceptance name; `verdict passed` is no counter-verdict |
 | 6 | `0f76b88` | 0 | doc wording fixed; verdict words inside evidence prose filed as B-214 |
 | 7 | `e82f3ed` | 0 | documentation-only delta verified true against the code; this table added |
+| r3-1 | `c3a934b` | 1 | the spec alignment: `stage_checkpoint.py` refused the `run.md` link (every checkpoint dead after `start`); it follows that one link now, with a test seen failing first; B-259, B-260 filed |
 
 The prompt-lint word ratchet (`test/prompt_lint.py`, never above the committed baseline)
 held the doctrine to one statement: `templates/run.md` *Lines* carries the rules, the

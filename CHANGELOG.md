@@ -38,10 +38,13 @@ plan, with the shapes each defect can take and which are covered, are
   `cycle-v2/spec-20261129`, `docs/plans/2026-11-29-cycle-v2/spec.md` section 6 row TP-3).
   `start --topic` seeds the run's own file, `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md`
   (`-2`, `-3` on a same-day repeat), and makes `.task-pipeline/run.md` a relative link to
-  it. A link is the pointer every existing reader already follows: the hooks,
-  `stage_checkpoint.py`, `graph.py` and `waves.py` open `run.md` and read or append the
-  current run with no change of their own, and `graph.py` already writes through links
-  by `realpath`. The next `start` leaves the finished run where it is and only moves the
+  it. A link is the pointer every existing reader already follows: the hooks, `graph.py`
+  and `waves.py` open `run.md` and read or append the current run with no change of
+  their own, and `graph.py` already writes through links by `realpath`.
+  `stage_checkpoint.py` refuses a ledger that is a link (two places for one run's
+  state), so it follows this one link only, `run.md` to a regular file in its own
+  `runs/`, keeps the state beside `run.md` as before and refuses a second state beside
+  the target; any other link is still refused (found by the r3 blind review). The next `start` leaves the finished run where it is and only moves the
   pointer; `check` prints it and fails on a pointer to a missing run. A host where no link
   can be made gets `run.md` as the ledger itself, said so on the output, and the next
   `start` files it. **`scripts/ledger.py`** (new, stdlib only) is the one parser
@@ -64,7 +67,7 @@ plan, with the shapes each defect can take and which are covered, are
   (a resuming session claims the run), `references/stage-00-intake.md` (stage 0 seeds with `ledger.py start`), the
   command's resume line. The prompt-lint word ratchet holds: the doctrine says it once, in `templates/run.md`'s
   *Lines*, and the other files point there.
-- **Tests.** `test/ledger_test.py` (new, in `npm test`): 447 cases over the owner rules,
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 458 cases over the owner rules,
   sixty-three spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
   on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
   fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
@@ -78,7 +81,9 @@ plan, with the shapes each defect can take and which are covered, are
   lines, the build and release gates' stage-name reading and the release gate's
   observed exit, and the validator's FL-G4 reading of the `finding:` shape. Writers that
   still print the em dash (`gate-observer.sh`, `stage_checkpoint.py`'s memory events,
-  `lessons.py`, `waves.py finish`) stay readable; moving them is a backlog row.
+  `lessons.py`, `waves.py finish`) stay readable; moving them is B-259, and the two
+  narrower readings the review found (a spaced hyphen inside an old stage name, a
+  dangling link) are B-260.
 - **The acceptance command runs.** `python3 -m unittest test/ledger_test.py` (the spec's
   WP-2 check) resolved `test` to the standard library's own package; `test/__init__.py`
   makes it this folder, and the file carries a `unittest` suite beside its script entry:
