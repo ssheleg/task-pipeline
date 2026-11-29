@@ -209,3 +209,10 @@ The template's line shapes also stand in `references/progress.md`'s examples (`h
 The prompt-lint word ratchet (`test/prompt_lint.py`, never above the committed baseline)
 held the doctrine to one statement: `templates/run.md` *Lines* carries the rules, the
 other references point there, and `SKILL.md` is unchanged.
+
+<!-- docgate:known-dead 2f3eaa9 dbab07a f2cd655 2a44a41 5851c41 769fc4d c8d7018 0f76b88 e82f3ed c3a934b a9ecd07 571f5c7 555ed95 e4332a1 eec99e3 -->
+**Branch commits cited above (29.11.2026).** PR #199 and PR #200 were squash-merged while hosted CI was locked
+(#199 as `2707a47`, #200 as `22afc11`), so the branch commits this record names are not in `main`'s history. They
+are kept, unchanged, at `refs/archive/2026-11-29/fix/ledger-per-run-cycle-v2` (PR #199's head) and
+`refs/archive/2026-11-29/feat/cycle-guard` (PR #200's head); `git fetch origin 'refs/archive/2026-11-29/*'` brings them
+back. The marker above lists exactly those SHAs for the documentation gate.
