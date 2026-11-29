@@ -2,10 +2,9 @@
 
 Guards: 539 → **539**.
 
-The owner's order of 2026-11-28 (~20:48 to 21:05 UTC, the Fabric CEO window; host instructions, *Model and token
-budget by role*, "Sharpened 2026-11-28"): every session runs on Opus; Fable writes specs and analyses and checks final
-specs (and adjudicates judges, and runs an audit the owner ordered). «когда я говорю сделать что-то фейблом ... после
-этого сессия переключится на опус. Это должно быть у нас прошито, проверено в наших пайплайнах». Until now the
+The owner's order of 2026-11-28, relayed by the Fabric CEO: every session runs on Opus; Fable writes specs, analyses
+and checks final specs, adjudicates judges and runs an audit the owner ordered. A step the owner asks to do with Fable
+uses Fable for that step alone, the session returns to Opus, and the pipelines must enforce and check it. Until now the
 pipeline recorded one model at preflight and nothing about which model a step really ran on, so a session left on the
 expensive tier for the whole run passed every gate.
 

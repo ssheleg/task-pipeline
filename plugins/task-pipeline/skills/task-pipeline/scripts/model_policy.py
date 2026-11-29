@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Which model each step really ran on, and the check that the spec-only tier stayed in its lane.
 
-The owner, 2026-11-28 (~20:48-21:05 UTC, the Fabric CEO window): every session runs on the
-main tier; the spec-only tier (Fable at the time of writing) writes a spec's meanings, reviews a
-final spec, adjudicates a judges' disagreement and runs an audit the owner ordered, and nothing
-else. A step done "with Fable" runs as a subagent with that model or one API call; the main
-session keeps its model and never switches itself with `/model`. Doctrine:
+The owner's order of 2026-11-28: every session runs on the main tier; the spec-only tier
+(Fable at the time of writing) writes a spec's meanings, reviews a final spec, adjudicates a
+judges' disagreement and runs an audit the owner ordered, and nothing else. Such a step runs in
+a subagent on that tier or as one API call, while the session itself keeps its own model and
+never switches with `/model`. Doctrine:
 `references/model-tiering.md`, *One step on the spec-only tier*.
 
     model_policy.py record --step NAME --role ROLE

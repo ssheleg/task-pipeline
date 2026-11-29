@@ -1,8 +1,8 @@
 ## v1.117.0: the spec-only tier for one step, the session on the main tier (2026-11-28)
 
 - **Objective.** The owner's order of 2026-11-28 (~21:05 UTC, the Fabric CEO window): a step done "with Fable" runs
-  as a subagent or one API call, the session stays on Opus; each step books the model it ran on; a check fails a
-  non-spec step or a session on Fable; a warning at the build stage.
+  as a subagent or one API call, the session stays on Opus; each step books the model it ran on; a check refuses
+  Fable on any step but a spec step, and on the session; a warning at the build stage.
 - **Done.** `scripts/model_policy.py` (record, stage-entry, check); `graph.py certify` refuses an off-policy ledger
   before writing; `plan_audit.py --models` refuses a stage map on the spec-only tier; `meanings.py write` books the
   served model; doctrine in `model-tiering.md`, `SKILL.md`, stages 2 to 5, `spec-protocol.md`, `consilium.md`. PR #197.
