@@ -301,15 +301,16 @@ The owner's standing rule of 2026-11-29 (agents base R57, decision D-121), for a
 - A pass is one `certify` round over the tiers the node owes. A clean pass has every tier
   passing and no finding of any severity: a `risk` finding breaks the streak.
 - Done: at least 3 passes, the last 2 clean on one committed tree (`HEAD^{tree}`):
-  commit a fix before the next pass; any commit, another lane's too, restarts the streak.
+  commit a fix before the next pass; any commit, another lane's too, restarts it.
   No checkout, no pair. R3 and flagships still owe an adversarial pass.
 - Stuck: no clean pair in the last five passes parks the node (`certification.stuck`,
-  exit 7, replaces `--ceiling`); the next pass is refused: re-plan it or `waive`.
+  exit 7, replaces `--ceiling`); the next pass is refused: re-plan it as a new node
+  (`waive` only records a decision).
 - Families alternate: each pass names its reader (`--family anthropic`), never one
-  family twice in a row (`claude` folds to `anthropic`, `gemini` to `google`).
+  twice in a row (`claude-<model>` folds to `anthropic`).
 - Each finding is fixed before the next pass or recorded ahead as a row with evidence.
 - Fix-behind lanes: when forward work cannot widen, free executors each take one landed
-  file or module and run passes on it ([`waves.md`](waves.md) → *The wave loop*).
+  file or module ([`waves.md`](waves.md) → *The wave loop*).
 
 ```bash
 graph.py certify --node N-007 --tier unit.json --tier seam.json --tier product.json --family anthropic

@@ -183,8 +183,8 @@ unless the class is R3 or the surface is flagship:
 
 A flagship surface owes four tiers and two rounds, one adversarial, whatever its class.
 
-`close` enforces the count, the adversarial round, the refusal of a round on an unchanged
-tree and the loop-guard ceiling ([`certification.md`](certification.md) → *Rounds owed by
+`close` enforces the count and the adversarial round; `certify`, the refusal of a round on
+an unchanged tree and the loop-guard ceiling ([`certification.md`](certification.md) → *Rounds owed by
 risk class*, [`loop-guard.md`](loop-guard.md)). Readers stay blind: the diff, the packet
 and the contract, never the builder's reasoning.
 

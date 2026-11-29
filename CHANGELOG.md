@@ -35,6 +35,12 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   the committed one: commit a fix before the next pass, and another lane's commit restarts a streak too. Three new
   cases. Recorded ahead as rows with evidence: B-313 (tree scoped to the node's files), B-314 (a host with one model
   family cannot finish a verify-behind node), B-315 (untested branches).
+- **Third blind pass (another model, 2026-11-29), fixed before release:** a model-style name (`claude-<model>` after
+  `anthropic`) passed the alternation and closed a node on one family's opinion; names now fold by their first word as
+  well. The STUCK messages and the doctrine named `waive` as a way out, but `close` refuses a parked node; they now say
+  the way out is a re-plan as a new node, and a `waive` only records the decision on the parked node (R57: stuck, never
+  done). A sixth pass on a stuck node now gets the STUCK message, not the generic one. `references/iteration.md` no
+  longer credits `close` with the unchanged-tree refusal and the ceiling, which `certify` enforces.
 
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 

@@ -764,12 +764,26 @@ FAMILY_ALIASES = {
 # What a pass records when it ran outside a git checkout: no tree identity, so it never
 # matches another pass, and a streak cannot be built from passes nobody can tell apart.
 UNKNOWN_TREE = "unavailable"
+STUCK_WAY = ("re-plan it as a new node (`graph.py add`); an operator's `waive` records the "
+             "decision on the parked node, which stays parked, never done")
 
 
 def family_slug(name):
-    """The family a reader's name stands for, lowercase, aliases folded."""
+    """The family a reader's name stands for, lowercase, aliases folded.
+
+    A model-style name folds by its first word too: a model name that starts with an
+    alias and a dash is that alias's family."""
     f = (name or "").strip().lower()
-    return FAMILY_ALIASES.get(f, f)
+    if f in FAMILY_ALIASES:
+        return FAMILY_ALIASES[f]
+    if f in FAMILY_ALIASES.values():
+        return f
+    head = re.split(r"[-_.]", f, maxsplit=1)[0]
+    if head in FAMILY_ALIASES:
+        return FAMILY_ALIASES[head]
+    if head in FAMILY_ALIASES.values():
+        return head
+    return f
 
 
 def same_tree(a, b):
@@ -821,8 +835,7 @@ def behind_shortfall(node):
     rounds = len(cert.get("clean") or [])
     if cert.get("stuck"):
         return ("STUCK: %d passes without %d clean in a row (verify-behind, "
-                "references/certification.md); never done: fix the cause and re-plan the "
-                "node, or record the operator's decision with `waive`" % (rounds, CLEAN_STREAK))
+                "references/certification.md); never done: %s" % (rounds, CLEAN_STREAK, STUCK_WAY))
     missing = []
     if rounds < MIN_PASSES:
         missing.append("%d of at least %d verification passes" % (rounds, MIN_PASSES))
@@ -1830,6 +1843,9 @@ def cmd_certify(graph, args):
     if node.get("status") == "waiting":
         die("node is waiting: resolve its recorded wait before certification/close; nothing was written")
     if node.get("status") in TERMINAL:
+        if (node.get("certification") or {}).get("stuck"):
+            die("%s is STUCK (verify-behind) and parked: another pass does not unstick it: "
+                "%s. Nothing was written." % (nid, STUCK_WAY))
         die("%s is already %s: certifying it again would overwrite the record of the "
             "close that already happened" % (nid, node.get("status")))
     open_blockers = [b for b in node.get("blocked_by") or []
@@ -1921,9 +1937,8 @@ def cmd_certify(graph, args):
     if behind:
         if prior.get("stuck"):
             die("%s is STUCK (verify-behind): %d passes without %d clean in a row. Another "
-                "pass does not unstick it: re-plan the node or record the operator's decision "
-                "with `waive`. Nothing was written." % (nid, int(prior.get("round") or 0),
-                                                         CLEAN_STREAK))
+                "pass does not unstick it: %s. Nothing was written."
+                % (nid, len(prior.get("clean") or []), CLEAN_STREAK, STUCK_WAY))
         if not FAMILY.match(family):
             die("this graph runs verify-behind: name the model family that read this pass "
                 "with `--family` (a slug such as `anthropic`, `google`, `moonshot`), because "

@@ -2519,6 +2519,8 @@ def _():
     assert _cert(d)["certification"]["families"] == ["anthropic"], _cert(d)
     code, out, _ = certify(None, three(), "--family", "claude", workdir=d, same_tree=True)
     assert code != 0 and "alternate" in out, "`claude` after `anthropic` was accepted: " + out
+    code, out, _ = certify(None, three(), "--family", "claude-" + "x", workdir=d, same_tree=True)
+    assert code != 0 and "alternate" in out, "a `claude-` model name after `anthropic` was accepted: " + out
     code, out, _ = certify(None, three(), "--family", "Gemini", workdir=d, same_tree=True)
     assert code == 0, out
     assert _cert(d)["certification"]["families"] == ["anthropic", "google"], _cert(d)
