@@ -685,6 +685,17 @@ class W13(Base):
         self.assertEqual((g["exit"], g["expect_exit"]), (0, 0))
         self.assertEqual(len(g["output_sha256"]), 64)
 
+    def test_w13_mechanical_command_may_call_the_guard(self):
+        # D1's gate is `cycle_guard.py plan freeze --check-only` on the same directory: the gate must not hold
+        # the journal lock while it runs.
+        def m(p):
+            p["gates"]["K3"] = [{"type": "mechanical", "repo": "TP", "timeout_s": 30,
+                                 "command": [sys.executable, GUARD, "plan", "freeze", "--dir", "cycle",
+                                             "--check-only"], "expect_exit": 0}]
+        c = Cycle(self, "gates", mutate=m)
+        res = c.g("gate", "--stage", "K3", "--repo", f"TP={c.tmp}")
+        self.ok(res)
+
     def test_w13_mechanical_command_not_in_plan_refused(self):
         c = Cycle(self, "gates")
         p = c.plan()

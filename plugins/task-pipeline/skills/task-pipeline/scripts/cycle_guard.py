@@ -1338,18 +1338,24 @@ def cmd_gate(a):
             raise Usage("--repo takes NAME=PATH")
         repos[name] = path
     step_key = f"gate.{a.stage}"
+
+    def preconditions(evs):
+        if cy.sealed(evs):
+            raise Refused("W-8", "the journal is sealed (seal-final)")
+        und = cy.undelivered()
+        if und:
+            raise Refused("W-9", f"undelivered alarm {', '.join(und)}: the gate stays shut until it is delivered")
+        try:
+            check_plan_intact(cy, evs)
+        except Refused as e:
+            raise Refused("W-13", "gate commands come from the frozen plan only: " + e.reason)
+
+    # Phase 1, under the lock: the journal's own checks and the judge and final-verdict gates.
     with cy.lock():
         evs = cy.events()
         try:
-            if cy.sealed(evs):
-                raise Refused("W-8", "the journal is sealed (seal-final)")
-            und = cy.undelivered()
-            if und:
-                raise Refused("W-9", f"undelivered alarm {', '.join(und)}: the gate stays shut until it is delivered")
-            try:
-                check_plan_intact(cy, evs)
-            except Refused as e:
-                raise Refused("W-13", "gate commands come from the frozen plan only: " + e.reason)
+            preconditions(evs)
+            frozen = cy.frozen_hash(evs)
             gl = cy.plan["gates"].get(a.stage)
             if not gl:
                 raise Refused("W-13", f"stage {a.stage} declares no gate in the frozen plan")
@@ -1362,14 +1368,29 @@ def cmd_gate(a):
                 if n_call == 0 or n_call < n_auth:
                     raise Refused("W-8", f"step {s['id']} has {n_auth} authorize and {n_call} call events: every "
                                          "call is journaled before its stage closes")
-            results = []
-            for g in gl:
-                if g["type"] == "judge":
-                    results.append(judge_gate(cy, evs, g))
-                elif g["type"] == "mechanical":
-                    results.append(mechanical_gate(cy, g, repos))
-                else:
-                    results.append(final_gate(cy, evs, g))
+            results = [judge_gate(cy, evs, g) if g["type"] == "judge" else final_gate(cy, evs, g)
+                       if g["type"] == "final-verdict" else None for g in gl]
+        except Refused as e:
+            return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
+    # Phase 2, without the lock: a mechanical command may itself call the guard (D1's `plan freeze --check-only`)
+    # and may run for minutes (K1's suites); the adapters' authorize and record must not wait on it.
+    failure = None
+    for i, g in enumerate(gl):
+        if g["type"] == "mechanical":
+            try:
+                results[i] = mechanical_gate(cy, g, repos)
+            except Refused as e:
+                failure = e
+                break
+    # Phase 3, under the lock again: the plan still the one whose commands ran, then the gate event.
+    with cy.lock():
+        evs = cy.events()
+        try:
+            if failure:
+                raise failure
+            preconditions(evs)
+            if cy.frozen_hash(evs) != frozen:
+                raise Refused("W-13", "the plan was amended while the gate's commands ran; run the gate again")
         except Refused as e:
             return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
         final = all(r.get("final", True) for r in results)
