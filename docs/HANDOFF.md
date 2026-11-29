@@ -1,3 +1,48 @@
+## Lane L2c on PR #200: the five blocking findings of the Codex judge, round 1 at d84c270 (2026-11-29, #cycle-v2)
+
+- **Objective.** Fix the five blocking findings of "Cross-family judge (Codex on its subscription), round 1 at
+  d84c270: FAIL 6/10" on PR #200, each with a regression test red before the fix; fix the tests that expected the
+  wrong global STOP. Spec: fabric-workspace main `docs/plans/2026-11-29-cycle-v2/spec.md` D-42, D-60, section 3 rows
+  W-6, W-7, W-8, W-12 and the Reservations paragraph.
+- **Done** (`scripts/cycle_guard.py`, `templates/route-plan.schema.json`, `references/cycle-guard.md`, CHANGELOG
+  v1.120.0 entry):
+  1. D-60: the registry is `tools/cycle/exceptions.json` under the cycle directory's checkout only. `--registry` is
+     gone from every command (exit 2) and a plan's `hooks.registry` is a W-3 `plan check` refusal (the schema forbids
+     it). After the HEAD-blob checks of L2b, `origin_mismatch` requires a configured `origin`, reads its default
+     branch with `git ls-remote --symref origin HEAD`, fetches that branch only when its commit is missing, and
+     compares the registry blob id there with HEAD's; 10 s for all network calls together (own process group, killed
+     on time out, `GIT_TERMINAL_PROMPT=0`). Unreachable, no default branch, no file there, or a different blob: no
+     grant. No test-only override flag was added: the tests give every fixture checkout a bare origin instead.
+  2. W-6: `step_usd` counts the step's calls, its open reservations and a release's unrecorded USD, so two
+     reservations never pass one step's budget.
+  3. W-7 (D-42): `stop_reasons` is per dimension; a USD STOP refuses only a step with a USD worst case above 0, a
+     session-minute STOP only a step holding a slot. `judge` is allowed in `reserve.roles` and exempts only judges
+     of the closing stages L4a (new stage id), L5 to L8. `reserve.closing` (`judge_calls`, `session_minutes`) is
+     kept from steps outside those stages, less what the closing stages drew; `plan amend` refuses lowering it.
+  4. W-8: `paired_calls` pairs each `authorize` with its terminal call by reservation id and actor; the gate needs
+     every authorize of every step of the stage paired. The judge gate and the L5 final-verdict gate read only paired
+     calls, so a ghost record (a call with no authorize) satisfies no gate (the L5 case was found beside finding 4).
+  5. W-12: the verdict file must name this iteration and this judge step; the judge's actor, family and provider are
+     the journal's paired call's, and a file naming another value is refused.
+- **Checks run (Studio, light lane).** `python3 test/cycle_guard_test.py`: 138 tests OK (121 before; 21 new or
+  renamed, 3 removed with `--registry` and `hooks.registry`). Red first: on the d84c270 guard the new and rewritten
+  tests gave 20 failures (every finding covered), and `test_w13_ghost_receipt_never_closes_l5` failed on the guard
+  before its fix; `test_w7_token_cap_refuses_only_token_requests`, the rewritten `test_w7_usd_stop` and
+  `test_w12_same_family_judge_refused` (now a real claude-code judge) pass on both as regression guards. Tests that
+  expected the global STOP fixed: `test_w7_usd_stop`, `test_w7_exempt_roles_run_after_stop`. `python3
+  test/validate.py`: PASS. `python3 test/prompt_lint.py`: PASS (words 194900, baseline 194901). Not run (light
+  lane): `npm test`, `npm run test:negatives`.
+- **Decisions.** (a) No test-only registry override: a flag any caller can set is an override, and a bare origin
+  in the fixtures proves the real path. (b) The origin check runs inside `authorize`'s journal lock (up to 10 s,
+  once per iteration with E-1); moving it out would let the registry change between check and grant.
+  (c) Imported watcher `call` events pair when they carry the authorize's reservation and actor.
+- **Open.** `test_w7_closing_sequence_after_token_requests_spent` and the `closing/` fixture of WP-1 are not
+  built (the closing reserve is proven by the three `test_w7_closing_*` tests); W-16 and `status --json` listing
+  every rule stay with their packages. FW `judge_sub.py` writes `iteration` only when given `--dir`; without it
+  the guard now refuses the verdict (bound to `None`).
+- **Next task.** The coordinator re-runs the Codex judge (round 2) on the new head of `feat/cycle-guard`; lane L7b
+  may then merge this branch into #203.
+
 ## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
 
 - **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies
