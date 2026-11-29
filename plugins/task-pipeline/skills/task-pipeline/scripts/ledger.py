@@ -44,8 +44,9 @@ import sys
 # could carry a forged line into the ledger, so it owns nothing and is never written.
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 OWNER_RE = re.compile(r"^owner:\s*session\s+(\S+)")
-# The run header, read as the release and build gates read it (`strip().startswith`).
-RUN_HEADER_RE = re.compile(r"^\s*Run:")
+# The run header in column 0, outside fenced examples, as `stage_checkpoint.py` reads it
+# (`^Run:`): a quoted or indented `Run:` example never starts a run.
+RUN_HEADER_RE = re.compile(r"^Run:")
 # The two row forms this parser ADDS to the rule the hook always had (`_old_rule`). Both
 # may be indented, since a list nests; a bare indented `stage:` is wrapped prose and only
 # the old rule reads it.
@@ -56,10 +57,12 @@ BOX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]\s*(?:(?i:stage)\b\s*:?)?\
 MARK_AFTER_NAME_RE = re.compile(r"(?i)^\s*\S+\s+(?:\S+\s+)?accept\w*\s*[—:-]?\s*$")
 # A ticked box: the id, then one word starting `accept`, then the end or a separator.
 BOX_NAME_RE = re.compile(r"(?i)^\d+\w*[.:]?\s+accept\w*(?::|\.?\s*$|\.?\s+[—–|(-])")
-# What an added form may not say anywhere on the line and still close the run.
-NOT_PASSED_RE = re.compile(r"(?i)✗|\b(?:fail\w*|pending|blocked|todo|waiting|not\s+yet|"
-                           r"reject\w*|declin\w*|not\s+accepted|revert\w*|rework\w*|"
-                           r"verdict\s+(?!pass)\w+)")
+# The mark is the verdict; prose after it is evidence and is not parsed (a word list
+# over prose never ends, and the fourth review showed it opening runs on "rework none").
+# Only an explicit counter-verdict on the same line wins over the mark: a cross, a
+# `verdict` other than pass, or the pipeline's own verdict words.
+COUNTER_VERDICT_RE = re.compile(r"(?i)✗|\bverdict\s+(?!pass\b)\w+|\b(?:fail|failed|skip|skipped|"
+                                r"rejected|declined|not\s+accepted|not\s+passed|unaccepted)\b")
 # `stage_checkpoint.py` keeps the run's workflow state beside the ledger under this name.
 STATE_NAME = "memory.json"
 EVENTS = {"PreCompact": "compact", "SessionEnd": "session-end", "SubagentStop": "subagent"}
@@ -99,25 +102,34 @@ def unfenced(lines):
     """The lines outside closed fenced code blocks. A fence holds examples (the
     template's own `## Log` example names a session), never the run's own lines. A fence
     that never closes hides nothing: an odd fence is a typo, not an example."""
-    fences = [i for i, line in enumerate(lines) if line.lstrip().startswith("```")]
+    hidden = _fenced(lines)
+    return [line for i, line in enumerate(lines) if i not in hidden]
+
+
+def _fenced(lines):
+    """Indexes inside closed fences (``` or ~~~), the fence lines included."""
+    fences = [i for i, line in enumerate(lines) if line.lstrip().startswith(("```", "~~~"))]
     hidden = set()
     for k in range(0, len(fences) - 1, 2):
         hidden.update(range(fences[k], fences[k + 1] + 1))
-    return [line for i, line in enumerate(lines) if i not in hidden]
+    return hidden
+
+
+def _headers(lines):
+    """Indexes of the run headers: column 0, outside closed fences."""
+    hidden = _fenced(lines)
+    return [i for i, line in enumerate(lines) if i not in hidden and RUN_HEADER_RE.match(line)]
 
 
 def current_run(lines):
     """The lines of the run the file ends with: from its last `Run:` header on (the
     whole file when there is none), every line, fenced or not."""
-    start = 0
-    for i, line in enumerate(lines):
-        if RUN_HEADER_RE.match(line):
-            start = i
-    return lines[start:]
+    heads = _headers(lines)
+    return lines[heads[-1]:] if heads else lines
 
 
 def run_count(lines):
-    return sum(1 for line in lines if RUN_HEADER_RE.match(line))
+    return len(_headers(lines))
 
 
 def owner(lines):
@@ -149,11 +161,12 @@ def _added_rule(line):
 
     A check closes only right after the stage id and a name ending in a word starting
     `accept`; a box only when its id is followed by one such word and then the end or a
-    separator. Neither closes when the line says anything else happened (`✗`, fail,
-    pending, blocked, rejected, declined, reverted, rework, a verdict other than pass).
+    separator. The mark is the verdict and the prose after it is evidence, not parsed;
+    only an explicit counter-verdict on the line wins (`✗`, a `verdict` other than pass,
+    fail, skip, rejected, declined, not accepted, not passed).
     """
     line = line.replace("**", "").replace("__", "").rstrip()
-    if NOT_PASSED_RE.search(line):
+    if COUNTER_VERDICT_RE.search(line):
         return False
     m = BOX_RE.match(line)
     if m:
@@ -260,9 +273,11 @@ def cmd_start(args):
         # The archived workflow state carries a workflow and lease id; it is ignored by
         # name here, since `stage_checkpoint.py`'s own entry names only `memory.json`.
         ignore = os.path.join(runs, ".gitignore")
-        if not os.path.exists(ignore):
-            with open(ignore, "w", encoding="utf-8") as fh:
-                fh.write("*.%s\n" % STATE_NAME)
+        entry = "*.%s" % STATE_NAME
+        have = open(ignore, encoding="utf-8").read() if os.path.exists(ignore) else ""
+        if entry not in have.splitlines():
+            with open(ignore, "a", encoding="utf-8") as fh:
+                fh.write(("" if not have or have.endswith("\n") else "\n") + entry + "\n")
         with open(target, "x", encoding="utf-8") as fh:
             fh.write(text)
         # The run's workflow state (`stage_checkpoint.py`, `memory.json` beside the ledger)

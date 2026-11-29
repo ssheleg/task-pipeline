@@ -12,7 +12,9 @@
 - **Decisions.** An unowned ledger takes no hook line (the defect was writing for sessions that do not own the run;
   claim an old ledger with `ledger.py own`). The word `pass` in prose is not a verdict. `start` refuses a tracked
   ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
-  gates keep the canonical grammar (B-213). Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
+  gates keep the canonical grammar (B-213). The closure test reads the v1.114.0 rule first and never narrows it (a
+  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: four blind
+  review rounds showed every word list over prose both closing and opening runs it should not. Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
   (`git ls-remote --tags origin` showed v1.114.0 last; the train holds the four below).
 - **Checks run.** See the PR body for the exact commands and exits on the final commit.
 - **Open.** Merge and release belong to the release train session (tp-train-115-118): when the train lands on `main`,
@@ -22,7 +24,9 @@
   `.task-pipeline/run.md`; the migration note is in `references/artifacts.md` (a finding for that project).
   Known limit, from the second blind review: a session that resumes an owned run under a new session id and does not
   run `ledger.py own` records nothing, its `session-end` included; the stage-0 and resume instructions name the claim,
-  and whether a host's resume keeps the session id was not measured here.
+  and whether a host's resume keeps the session id was not measured here; nor whether `CLAUDE_CODE_SESSION_ID` in a
+  subagent's shell equals the parent's hook `session_id` (a subagent that seeds the ledger would then own it under
+  an id the hooks never send). Seed the ledger from the main session.
 - **Next task.** Rebase on the train once `release/train-115-118` merges, then hand the PR to the train for v1.119.0.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)

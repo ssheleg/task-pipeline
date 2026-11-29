@@ -25,11 +25,13 @@ plan, with the shapes each defect can take and which are covered, are
   never closed and every later session end filed the run as abandoned. It now reads the
   old rule first and unchanged (a `stage:` row with `verdict pass` and `accept`), then
   two added spellings outside fenced examples, markdown emphasis ignored: a list row with
-  a check right after the stage name, and a ticked `- [x] 10 acceptance`; neither closes
-  when the line says `✗`, fail, pending, blocked, rejected, declined, reverted, rework or
-  another verdict. Within a run's own lines, nothing that closed a run on v1.114.0 opens
+  a check right after the stage name, and a ticked `- [x] 10 acceptance`. The mark is
+  the verdict and the prose after it is evidence, never parsed: a word list over prose
+  never ends, and one opened runs on "rework none". Only an explicit counter-verdict on
+  the line wins (`✗`, a `verdict` other than pass, fail, skip, rejected, declined, not
+  accepted, not passed). Within a run's own lines, nothing that closed a run on v1.114.0 opens
   one now, and `test/ledger_test.py` checks that as a property over its corpus; what
-  changed is that only the file's last run is read. Three blind review rounds (Claude
+  changed is that only the file's last run is read. Four blind review rounds (Claude
   subagents on the subscription) found false closes, lost spellings and a template line
   read as a row; each is a case now.
 - **One ledger per run.** **`scripts/ledger.py`** (new, stdlib only) is the one parser
@@ -49,8 +51,8 @@ plan, with the shapes each defect can take and which are covered, are
   `references/artifacts.md` (one file per run, the migration note),
   `references/exposure.md` (checkup reads the archive too), `references/continuity.md`
   (a resuming session claims the run), `SKILL.md` (stage 0 seeds with `ledger.py start`).
-- **Tests.** `test/ledger_test.py` (new, in `npm test`): 338 cases over the owner rules,
-  fifty spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 370 cases over the owner rules,
+  fifty-six spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
   on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
   fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
   `562` (another session's events written into the run) and `563` (a run closed in the

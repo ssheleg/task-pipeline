@@ -120,9 +120,10 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   a row that starts with the `stage:` word (once stripped) holding `verdict pass` and
   `accept` closes the run. Added, outside fenced examples and with markdown emphasis
   ignored: a list row `- stage: 10 acceptance ✓` with the check right after the name,
-  and a ticked box `- [x] 10 acceptance`; neither closes when the line also says `✗`,
-  fail, pending, blocked, rejected, declined, reverted, rework or another verdict. The
-  word `pass` in prose is not a verdict. Everything is read from the **current run**
+  and a ticked box `- [x] 10 acceptance`. The mark is the verdict and the prose after
+  it is evidence, never parsed; only an explicit counter-verdict on the line wins (`✗`,
+  a `verdict` other than pass, fail, skip, rejected, declined, not accepted, not
+  passed). The word `pass` in prose is not a verdict. Everything is read from the **current run**
   (the file's last `Run:` header on). The parser is `scripts/ledger.py`, which the
   hook calls.
 - **`owner:`**: which session owns the run. Written by `scripts/ledger.py start` when

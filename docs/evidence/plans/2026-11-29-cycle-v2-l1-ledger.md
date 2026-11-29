@@ -82,9 +82,12 @@ stripped, with `verdict pass` and `accept` anywhere) on any line of the current 
 one of two added forms outside closed fences, emphasis ignored: a list row (or a column-0
 `stage:` row) with a `✓`/`✔` right after an id and a name ending in a word starting
 `accept`, or a ticked box whose id is followed by one word starting `accept`, then a
-colon, the end or a separator. An added form never closes when the line says `✗`,
-fail, pending, blocked, rejected, declined, reverted, rework or a verdict other than
-pass. Two stricter cuts reopened spellings that closed runs on v1.114.0 (the second and
+colon, the end or a separator. The mark is the verdict and prose after it is evidence,
+never parsed (the fourth review showed a word list over prose both closing and opening
+runs it should not); only an explicit counter-verdict on the line wins: `✗`, a
+`verdict` other than pass, or fail, skip, rejected, declined, not accepted, not passed.
+A `Run:` header counts in column 0 outside closed fences only, as `stage_checkpoint.py`
+reads it. Two stricter cuts reopened spellings that closed runs on v1.114.0 (the second and
 third blind reviews); the old rule is now read first and never narrowed, and the test
 suite checks that as a property.
 

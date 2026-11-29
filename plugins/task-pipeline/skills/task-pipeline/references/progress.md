@@ -422,8 +422,9 @@ kinds: the run is closed, and a subagent or a compaction later in the same sessi
 belongs to other work, not to a ledger already committed as final. Passed is the
 rule the hook always had (a `stage:` row with `verdict pass` and `accept`), plus two
 spellings hosts write: a check right after the name in a list row (`- stage: 10
-acceptance ✓`) and a ticked box (`- [x] 10 acceptance`), neither when the line says it
-failed, was rejected or is pending. A test that read only the first filed every later
+acceptance ✓`) and a ticked box (`- [x] 10 acceptance`). The mark is the verdict, the
+prose after it evidence; only an explicit counter-verdict on the line (`✗`, fail, skip,
+rejected, a `verdict` other than pass) wins. A test that read only the first filed every later
 session end of those hosts as abandoned (cycle v2, 2026-11-29). The added spellings are
 not read inside fenced examples.
 
