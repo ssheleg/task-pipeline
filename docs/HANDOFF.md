@@ -23,22 +23,22 @@
   into `stage_checkpoint.py`'s and `waves.py`'s docstrings. (7) Architect consult (`audit.py consult`): no template
   fits a task-pipeline script; nearest research/report-orchestrator (attempt ledger), nothing taken.
 - **Checks run (Mac Studio).** `python3 test/streams_test.py` OK (48); `python3 -m unittest test/cycle_guard_test.py`
-  OK (147, 121 before); `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); every
+  OK (148, 121 before); `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); every
   fix probed against the commit before it (its new test fails there); IP gate on the added lines: pass (attempt 1).
-  Blind rounds 1 to 3 (attempt 1) and 4 to 9 (attempt 2, 2026-11-30, a fresh unit and a fresh seam reader each, on
-  the subscription): round 6 clean on both tiers and round 9's unit tier clean; rounds 4, 5, 7, 8 and 9 (seam) found blocking items, all fixed with tests
+  Blind rounds 1 to 3 (attempt 1) and 4 to 10 (attempt 2, 2026-11-30, a fresh unit and a fresh seam reader each, on
+  the subscription): round 6 clean on both tiers and round 9's unit tier clean; rounds 4, 5, 7, 8, 9 (seam) and 10 (unit) found blocking items, all fixed with tests
   (`docs/evidence/verification.md`, v1.123.0 section). `npm test` on the final head through `studio slot build`: the
   exit line is in a comment on PR #208 (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
   order is the train's, and hosted CI is blocked by the GitHub billing lock.
 - **Attempt 2 (2026-11-30).** Resumed after the Studio kernel panic of 22:27 UTC. Found PR #208 at fc87278 with no
-  `npm test` run. Commits 81ed51f, d3bb594, faa8831, b47e09c, bd82a7e, 4db53af, 439e115, 083e3d1 and the round-9 commit.
+  `npm test` run. Commits 81ed51f, d3bb594, faa8831, b47e09c, bd82a7e, 4db53af, 439e115, 083e3d1, 299f8a3 and the round-10 commit.
   Decision: the operator's finish line (two clean rounds in a row) overrides the skill's three-round cap.
 - **Open.** B-317 (S-2 default-on and `--heavy-token` once FW's adapters pass them; `watch.py` restarts of a heavy
   step), B-318 (load breaker without `--load1`; the gate's token hold; the hold per file; a non-slot token that never
   expires), B-319 (the non-blocking risks of rounds 4 to 6), B-320 (a retry back to an earlier failed head; abandoned
   attempts outside the cap), B-321 (round 9's risks). FW's estate adapter reading the stream table (strategy 3.6) is the cycle v2
   coordinator's.
-- **Next task.** If the round-10 readers or `npm test` (both on the final head) report a blocking item: fix it with a
+- **Next task.** If the round-11 readers or `npm test` (both on the final head) report a blocking item: fix it with a
   test and run one more round. Otherwise, after this PR merges: B-317 together with FW
   `dispatch.py`/`judge_sub.py` passing `--changed` and `--heavy-token`, or what the cycle lead dispatches next.
 

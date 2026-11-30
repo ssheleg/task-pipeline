@@ -1450,6 +1450,34 @@ class S1(Base):
             self.ok(c.g("plan", "amend", "--reason", "repair", "--by", "lead"))
             self.ok(c.build(1, "b1"))
 
+    def test_s1_a_repair_amend_never_strips_a_validly_frozen_heavy_step(self):
+        # Unit round 10: one broken setting (retries []) skipped every S- amend check, so the repair could also make
+        # a validly frozen heavy step light, and it then authorized with no token.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cycle_guard_mod", GUARD)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
+        bad = c.plan()
+        bad["retries"] = {"backoff_minutes": []}
+        c.write_plan(bad)
+        h = mod.plan_hash(bad)
+        with open(os.path.join(c.dir, "frozen", h + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(bad, fh)
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": "2026-11-29T00:00:00Z", "iteration": bad["iteration"], "event": "plan-amend",
+                                 "plan_sha256": h, "by": "legacy"}) + "\n")
+        fix = json.loads(json.dumps(bad))
+        fix["retries"] = {"backoff_minutes": [2, 8, 30]}
+        next(x for x in fix["steps"] if x["id"] == "C2.B2.WP-1")["class"] = "light"
+        c.write_plan(fix)
+        self.refused(c.g("plan", "amend", "--reason", "repair and strip", "--by", "lead"), "S-1")
+        next(x for x in fix["steps"] if x["id"] == "C2.B2.WP-1")["class"] = "heavy"
+        c.write_plan(fix)
+        self.ok(c.g("plan", "amend", "--reason", "repair", "--by", "lead"))
+        self.refused(c.build(1, "b1"), "S-1")
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+
     def test_s1_amend_never_renames_a_heavy_step_light(self):
         # Unit round 8: the light check matched steps by id, so renaming a heavy step to a new id with class light
         # was amended and the step then authorized with no token.
