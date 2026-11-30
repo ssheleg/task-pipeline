@@ -55,6 +55,34 @@ Ledger lines it appends, all of the existing `event:` shape:
 
 Exit codes: 0 done (including "unavailable", which is a state, not a failure); 2 the ledger
 or the answer cannot be read.
+
+A retried handoff offer (moved verbatim from references/continuity.md, Part 3, in v1.123.0):
+A retried offer keeps its idempotency key until a memory event (a checkpoint, a refusal, a
+recorded offer — never `unavailable`) is appended, so a `gate:` or `stage:` line between retries
+does not turn it into a new offer that replaces the unaccepted one.
+
+Profile authority, the ledger root and recovery (moved verbatim from references/continuity.md, Part 3,
+in v1.123.0, to hold the prompt-lint word ratchet; the doctrine points here):
+
+- Profile authority. `pipeline.json` at the project root owns stage order; only genuinely absent
+  config selects the bundled default. Unreadable/malformed config, ambiguous numeric ledger ids,
+  unsupported mandatory capabilities or a ledger stage outside the selected profile refuse before
+  producing tool arguments. Optional ids use array ordinals, optional names use stable state labels;
+  explicit ids retain declared array order. This reader does not execute gates or replace full
+  preflight/schema validation. A final skipped stage stays open for confirmation, never inventing a
+  successor or closing by inference.
+- Root and recovery. The usual ledger stays `.task-pipeline/run.md`; `paths.artifacts` relocates
+  project documents, not this run state. For a relocated ledger use `emit --ledger <path> --project-
+  root <project>` (an enclosing Git root can also establish the project). The first emit saves the
+  selected profile's source/digest and run identity beside the ledger; record retains them. Same-run
+  profile changes, a missing formerly selected config, or a different run reusing that state refuse.
+  Restore the selected source and retry, or reconcile the old workflow and start a distinct
+  ledger/state for the new run; never delete a lease to make the check green. A pre-existing custom
+  workflow with no profile binding also needs reconciliation. Ledger file symlinks and state-file
+  links refuse without migration or overwrite; accepted directory aliases resolve consistently for
+  emit, record, state and handoff. Profile, ledger and existing state inputs must be regular files,
+  so a FIFO is refused before reading. No live checkpoint or read-attestation is proved by a locally
+  emitted payload.
 """
 from __future__ import annotations
 

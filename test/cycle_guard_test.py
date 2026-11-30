@@ -1384,5 +1384,386 @@ class Cli(Base):
         self.assertEqual(c.build(1, "b1")[0], 2)
 
 
+# ---- S-1 heavy token and S-2 unchanged retry (strategy-5h section 3.2) --------------------------------------------
+
+def at(minutes):
+    """$CYCLE_GUARD_NOW, minutes after a fixed start."""
+    import datetime
+    t = datetime.datetime(2026, 11, 30, 9, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
+    return {"CYCLE_GUARD_NOW": t.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def heavy(*ids, tokens=None):
+    def m(p):
+        for s in p["steps"]:
+            if s["id"] in ids:
+                s["class"] = "heavy"
+        if tokens is not None:
+            p["heavy_tokens"] = tokens
+    return m
+
+
+class S1(Base):
+    def test_s1_a_frozen_plan_breaking_an_s_rule_is_filed_w1_and_alarms(self):
+        # Seam round 8: a plan frozen by a guard that ignored `class` was refused S-1 at every authorize, no alarm.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cycle_guard_mod", GUARD)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        c = Cycle(self, "slots")
+        p = c.plan()
+        p["steps"][0]["class"] = "build"  # an unknown class, which a v1.120 guard froze without reading
+        c.write_plan(p)
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": "2026-11-29T00:00:00Z", "iteration": p["iteration"], "event": "plan-amend",
+                                 "plan_sha256": mod.plan_hash(p), "by": "legacy"}) + "\n")
+        res = c.build(1, "b1")
+        self.refused(res, "W-1")
+        self.assertIn("S-1", res[1])
+        with open(os.path.join(c.dir, "hook.log"), encoding="utf-8") as fh:
+            self.assertIn("W-1:", fh.read())
+
+    def test_s1_s2_a_legacy_frozen_plan_with_a_broken_s_setting_can_be_repaired_by_amend(self):
+        # Seam round 9: such a plan is refused W-1 at authorize, and amend compared the repair against the invalid
+        # frozen value, so every repair was refused and the cycle locked.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cycle_guard_mod", GUARD)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        shapes = [lambda p: p["gates"]["B4"][0].__setitem__("class", "heavy"),
+                  lambda p: p.__setitem__("heavy_tokens", []),
+                  lambda p: p.__setitem__("retries", {"backoff_minutes": []})]
+        for shape in shapes:
+            c = Cycle(self, "slots")
+            good = c.plan()
+            bad = json.loads(json.dumps(good))
+            shape(bad)
+            c.write_plan(bad)
+            h = mod.plan_hash(bad)
+            with open(os.path.join(c.dir, "frozen", h + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(bad, fh)  # what the older guard's freeze kept
+            with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"at": "2026-11-29T00:00:00Z", "iteration": bad["iteration"],
+                                     "event": "plan-amend", "plan_sha256": h, "by": "legacy"}) + "\n")
+            self.refused(c.build(1, "b1"), "W-1")
+            c.write_plan(good)
+            self.ok(c.g("plan", "amend", "--reason", "repair", "--by", "lead"))
+            self.ok(c.build(1, "b1"))
+
+    def test_s1_a_repair_amend_never_strips_a_validly_frozen_heavy_step(self):
+        # Unit round 10: one broken setting (retries []) skipped every S- amend check, so the repair could also make
+        # a validly frozen heavy step light, and it then authorized with no token.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cycle_guard_mod", GUARD)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
+        bad = c.plan()
+        bad["retries"] = {"backoff_minutes": []}
+        c.write_plan(bad)
+        h = mod.plan_hash(bad)
+        with open(os.path.join(c.dir, "frozen", h + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(bad, fh)
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": "2026-11-29T00:00:00Z", "iteration": bad["iteration"], "event": "plan-amend",
+                                 "plan_sha256": h, "by": "legacy"}) + "\n")
+        fix = json.loads(json.dumps(bad))
+        fix["retries"] = {"backoff_minutes": [2, 8, 30]}
+        next(x for x in fix["steps"] if x["id"] == "C2.B2.WP-1")["class"] = "light"
+        c.write_plan(fix)
+        self.refused(c.g("plan", "amend", "--reason", "repair and strip", "--by", "lead"), "S-1")
+        next(x for x in fix["steps"] if x["id"] == "C2.B2.WP-1")["class"] = "heavy"
+        c.write_plan(fix)
+        self.ok(c.g("plan", "amend", "--reason", "repair", "--by", "lead"))
+        self.refused(c.build(1, "b1"), "S-1")
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+
+    def test_s1_amend_never_renames_a_heavy_step_light(self):
+        # Unit round 8: the light check matched steps by id, so renaming a heavy step to a new id with class light
+        # was amended and the step then authorized with no token.
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
+        raw = json.dumps(c.plan()).replace("C2.B2.WP-1", "C2.B2.WP-1x")
+        p = json.loads(raw)
+        next(x for x in p["steps"] if x["id"] == "C2.B2.WP-1x")["class"] = "light"
+        c.write_plan(p)
+        res = c.g("plan", "amend", "--reason", "rename", "--by", "lead")
+        self.refused(res, "S-1")
+        self.assertIn("fewer heavy steps", res[1])
+        next(x for x in p["steps"] if x["id"] == "C2.B2.WP-1x")["class"] = "heavy"
+        c.write_plan(p)
+        self.ok(c.g("plan", "amend", "--reason", "rename, still heavy", "--by", "lead"))
+
+    def test_s1_heavy_step_without_token_refused(self):
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
+        res = c.build(1, "b1")
+        self.refused(res, "S-1")
+        self.assertIn("heavy token", res[1])
+        self.assertEqual(c.journal("authorize"), [])
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+        self.assertEqual(c.journal("authorize")[-1]["heavy_token"], "studio-1")
+
+    def test_s1_token_has_one_holder_until_the_call_is_recorded(self):
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1", "C2.B2.WP-2"))
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+        res = c.build(2, "b2", "--heavy-token", "studio-1")
+        self.refused(res, "S-1")
+        self.assertIn("held by C2.B2.WP-1", res[1])
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        self.ok(c.build(2, "b2", "--heavy-token", "studio-1"))
+
+    def test_s1_token_outside_the_plan_list_refused(self):
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1", tokens=["studio-1"]))
+        self.refused(c.build(1, "b1", "--heavy-token", "cloud-1"), "S-1")
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+
+    def test_s1_light_step_takes_no_token(self):
+        c = Cycle(self, "slots")
+        self.assertEqual(c.build(1, "b1", "--heavy-token", "studio-1")[0], 2)
+        self.ok(c.build(1, "b1"))
+
+    def test_s1_plan_check_refuses_an_unknown_class(self):
+        def m(p):
+            p["steps"][0]["class"] = "medium"
+            p["gates"]["B4"][0]["class"] = "heavy"
+            p["heavy_tokens"] = []
+        c = Cycle(self, "slots", mutate=m, freeze=False)
+        code, out, _ = c.g("plan", "check")
+        self.assertEqual(code, 3, out)
+        self.assertEqual(sum(1 for ln in out.splitlines() if ln.startswith("refused: S-1 ")), 3, out)
+
+    def test_s1_heavy_mechanical_gate_needs_the_token(self):
+        def m(p):
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0], **{"class": "heavy"})]  # a stage with no step: gates only
+        c = Cycle(self, "slots", mutate=m)
+        self.refused(c.g("gate", "--stage", "R1"), "S-1")
+        self.assertEqual(c.journal("gate"), [])
+        self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
+        self.assertEqual(c.journal("gate")[-1]["heavy_token"], "studio-1")
+
+
+def retries(attempts=None):
+    def m(p):
+        p["retries"] = {"backoff_minutes": [2, 8, 30]}
+        if attempts:
+            for s in p["steps"]:
+                s["budget"]["attempts"] = attempts
+    return m
+
+
+class S2(Base):
+    def failed_first(self, c, *extra):
+        self.ok(c.build(1, "b1", *extra, env=at(0)))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 0, env=at(1)))
+
+    def test_s2_unchanged_retry_refused(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c, "--head", "aaa")
+        res = c.build(1, "b2", env=at(5))
+        self.refused(res, "S-2")
+        self.assertIn("names no change", res[1])
+        self.refused(c.build(1, "b2", "--changed", "head", "--head", "aaa", env=at(5)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(5)))
+        ev = c.journal("authorize")[-1]
+        self.assertEqual((ev["changed"], ev["head"], ev["attempt"]), ("head", "bbb", 2))
+
+    def test_s2_a_failed_call_with_no_head_or_load_recorded_still_gets_its_retry(self):
+        # Round 4: an authorize without --head or --load1 that failed refused every head and load change as
+        # "(none recorded)". The retry names its own value and is recorded as unverified.
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c)
+        self.refused(c.build(1, "b2", "--changed", "head", env=at(4)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(4)))
+        ev = c.journal("authorize")[-1]
+        self.assertEqual((ev["changed"], ev["head"], ev.get("changed_unverified")), ("head", "bbb", True))
+        c2 = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c2)
+        self.ok(c2.build(1, "b2", "--changed", "load", "--load1", "9", env=at(4)))
+        self.assertTrue(c2.journal("authorize")[-1].get("changed_unverified"))
+
+    def test_s1_and_s2_refusals_are_journaled_never_escalated(self):
+        # Seam round 4: the estate's hook takes W- rules only, so an escalated S- refusal stayed undelivered and
+        # W-9 shut every gate of the iteration. The stub now refuses non-W rules as alarm.py does.
+        def m(p):
+            retries()(p)
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0], **{"class": "heavy"})]
+        c = Cycle(self, "slots", mutate=m)
+        self.refused(c.g("gate", "--stage", "R1"), "S-1")
+        self.failed_first(c, "--head", "aaa")
+        self.refused(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(2)), "S-2")
+        self.assertEqual([e["rule"] for e in c.journal("refuse")], ["S-1", "S-2"])
+        self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
+        self.assertNotIn("W-9", c.g("gate", "--stage", "L7")[1])  # L7 answers on its own merits, not a shut gate
+        log = os.path.join(c.dir, "hook.log")
+        if os.path.exists(log):
+            with open(log, encoding="utf-8") as fh:
+                self.assertFalse(any(ln.startswith("S-") for ln in fh))
+
+    def test_an_s_problem_never_hides_a_w_problems_alarm_on_amend(self):
+        # Seam round 5: amend with an unknown class and a cycle USD overrun filed S-1 first, so no W-7 alarm.
+        c = Cycle(self, "slots")
+        p = c.plan()
+        p["steps"][0]["class"] = "medium"
+        p["steps"][0]["budget"]["usd"] = 11
+        c.write_plan(p)
+        code, out, _ = c.g("plan", "amend", "--reason", "probe", "--by", "ceo")
+        self.assertEqual(code, 3, out)
+        self.assertIn("refused: S-1 ", out)
+        self.assertTrue(out.startswith("refused: W-7 "), out)  # the first line names the filed rule
+        self.assertEqual(c.journal("refuse")[-1]["rule"], "W-7")
+        with open(os.path.join(c.dir, "hook.log"), encoding="utf-8") as fh:
+            self.assertIn("W-7:plan", fh.read())
+
+    def test_s1_amend_may_change_a_heavy_gates_command_never_its_class_or_count(self):
+        # Unit and seam round 7: heavy gates were matched by (repo, command), so fixing a heavy gate's command was
+        # refused "makes a heavy gate light", although amend is the only way to change a command (W-13).
+        def m(p):
+            p["gates"]["B2"][0]["class"] = "heavy"
+        c = Cycle(self, "slots", mutate=m)
+        p = c.plan()
+        p["gates"]["B2"][0]["command"] = ["python3", "-c", "raise SystemExit(0)", "--extra"]
+        c.write_plan(p)
+        self.ok(c.g("plan", "amend", "--reason", "fix the command", "--by", "lead"))
+        light = c.plan()
+        light["gates"]["B2"][0]["class"] = "light"
+        c.write_plan(light)
+        res = c.g("plan", "amend", "--reason", "probe", "--by", "lead")
+        self.refused(res, "S-1")
+        self.assertIn("heavy gate of B2 light", res[1])
+        gone = c.plan()
+        gone["gates"]["B2"][0].pop("class")
+        gone["gates"]["B2"][0]["command"] = ["python3", "-c", "pass"]
+        c.write_plan(gone)
+        res = c.g("plan", "amend", "--reason", "probe", "--by", "lead")
+        self.refused(res, "S-1")
+        self.assertIn("fewer heavy gates", res[1])
+
+    def test_s2_one_retry_at_a_time(self):
+        # Unit round 12: the cap counted failed calls, so six concurrent retries after one failure all passed as
+        # retry 1 after a single 2-minute wait.
+        c = Cycle(self, "slots", mutate=retries(attempts=10))
+        self.failed_first(c, "--head", "h0")
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "h2", env=at(3)))
+        res = c.build(1, "b3", "--changed", "head", "--head", "h3", env=at(3))
+        self.refused(res, "S-2")
+        self.assertIn("one retry at a time", res[1])
+        self.ok(c.rec("C2.B2.WP-1", "b2", "failed", 60, 0, env=at(4)))
+        self.refused(c.build(1, "b3", "--changed", "head", "--head", "h3", env=at(5)), "S-2")  # waits 8 now
+        self.ok(c.build(1, "b3", "--changed", "head", "--head", "h3", env=at(13)))
+
+    def test_s2_retry_waits_its_turn(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c, "--head", "aaa")
+        res = c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(2))
+        self.refused(res, "S-2")
+        self.assertIn("waits 2 min", res[1])
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(3)))
+
+    def test_s2_lower_load_is_checked(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c, "--load1", "40")
+        self.refused(c.build(1, "b2", "--changed", "load", "--load1", "50", env=at(4)), "S-2")
+        self.refused(c.build(1, "b2", "--changed", "load", env=at(4)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "load", "--load1", "20", env=at(4)))
+
+    def test_s2_another_ground_is_checked(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.failed_first(c)
+        self.refused(c.build(1, "b2", "--changed", "ground", env=at(4)), "S-2")
+        self.ok(c.build(1, "b2", "--changed", "ground", "--fallback-from", "C2.B2.WP-1", env=at(4)))
+
+    def test_s2_no_retry_after_the_third(self):
+        c = Cycle(self, "slots", mutate=retries(attempts=6))
+        self.failed_first(c, "--head", "h0")
+        t = 1
+        for n, wait in enumerate((2, 8, 30), 1):
+            t += wait
+            self.ok(c.build(1, f"b{n + 1}", "--changed", "head", "--head", f"h{n}", env=at(t)))
+            self.ok(c.rec("C2.B2.WP-1", f"b{n + 1}", "failed", 60, 0, env=at(t)))
+            self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", f"b{n + 1}", "--evidence",
+                        f"studio-absent:l-{n}", env=at(t)))
+        res = c.build(1, "b5", "--changed", "head", "--head", "h9", env=at(t + 120))
+        self.refused(res, "S-2")
+        self.assertIn("stream's judge", res[1])
+
+    def test_s2_a_done_call_is_not_a_retry(self):
+        c = Cycle(self, "slots", mutate=retries())
+        self.ok(c.judge(1, "j1", env=at(0)))
+        self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, env=at(1)))
+        self.ok(c.judge(1, "j2", env=at(1)))
+
+    def test_s2_off_without_plan_retries(self):
+        c = Cycle(self, "slots")
+        self.failed_first(c, "--head", "aaa")
+        self.ok(c.build(1, "b2", env=at(1)))
+
+    def test_s2_plan_check_refuses_falling_waits(self):
+        def m(p):
+            p["retries"] = {"backoff_minutes": [8, 2]}
+        c = Cycle(self, "slots", mutate=m, freeze=False)
+        code, out, _ = c.g("plan", "check")
+        self.assertEqual(code, 3, out)
+        self.assertIn("refused: S-2 retries.backoff_minutes", out)
+
+
+class S1S2Review1(Base):
+    def test_s1_gate_refuses_a_held_token(self):
+        def m(p):
+            heavy("C2.B2.WP-1")(p)
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0], **{"class": "heavy"})]
+        c = Cycle(self, "slots", mutate=m)
+        self.ok(c.build(1, "b1", "--heavy-token", "studio-1"))
+        res = c.g("gate", "--stage", "R1", "--heavy-token", "studio-1")
+        self.refused(res, "S-1")
+        self.assertIn("held by C2.B2.WP-1", res[1])
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        self.ok(c.g("gate", "--stage", "R1", "--heavy-token", "studio-1"))
+
+    def test_s2_a_released_retry_never_launders_the_failure(self):
+        c = Cycle(self, "slots", mutate=retries(attempts=6))
+        self.ok(c.build(1, "b1", "--head", "aaa", env=at(0)))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 0, env=at(1)))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1", env=at(1)))
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "bbb", env=at(4)))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b2", "--evidence", "studio-absent:l-2", env=at(4)))
+        self.refused(c.build(1, "b3", "--head", "aaa", env=at(4)), "S-2")
+        self.refused(c.build(1, "b3", "--changed", "head", "--head", "aaa", env=at(4)), "S-2")
+
+    def test_s1_s2_an_amend_never_loosens_them(self):
+        def m(p):
+            retries()(p)
+            heavy("C2.B2.WP-1", tokens=["studio-1"])(p)
+        c = Cycle(self, "slots", mutate=m)
+        for change, rule in (("class", "S-1"), ("retries", "S-2"), ("tokens", "S-1")):
+            p = c.plan()
+            if change == "class":
+                p["steps"][0]["class"] = "light"
+            elif change == "retries":
+                del p["retries"]
+            else:
+                p["heavy_tokens"] = ["studio-1", "cloud-1"]
+            c.write_plan(p)
+            self.refused(c.g("plan", "amend", "--reason", "unblock", "--by", "x"), rule)
+
+
+class S1S2Review2(Base):
+    def test_gate_without_heavy_gates_reads_no_reservations(self):
+        def m(p):
+            p["gates"]["R1"] = [dict(p["gates"]["L7"][0])]
+        c = Cycle(self, "slots", mutate=m)
+        with open(os.path.join(c.dir, "reservations.json"), "w") as fh:
+            fh.write("{not json")
+        self.ok(c.g("gate", "--stage", "R1"))
+
+    def test_s1_amend_may_add_a_gate_before_a_heavy_one(self):
+        def m(p):
+            p["gates"]["L7"][0]["class"] = "heavy"
+        c = Cycle(self, "slots", mutate=m)
+        p = c.plan()
+        p["gates"]["L7"].insert(0, {"type": "mechanical", "repo": "TP", "command": ["python3", "-c", "pass"],
+                                    "expect_exit": 0})
+        c.write_plan(p)
+        self.ok(c.g("plan", "amend", "--reason", "one more check", "--by", "x"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

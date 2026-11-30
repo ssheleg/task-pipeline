@@ -14,28 +14,38 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
     plan freeze [--check-only]     check, need lessons-read.json, journal `plan-frozen` with the hash
     plan amend --reason R --by A   re-check, refuse a lowered reserve or raised token limits, journal it
     authorize --step --actor --route --provider --model --machine [--fallback-from S] [--request
-              --thread --tags a,b] [--usd X] [--exception E [--registry F]] [--pulse-dir D] [--dry-run]
-                                   W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
+              --thread --tags a,b] [--usd X] [--exception E [--registry F]] [--pulse-dir D] [--heavy-token T]
+              [--changed head|load|ground --head SHA --load1 X] [--dry-run]
+                                   W-1 to W-7, W-10, S-1 and S-2 before a step runs; reserves its budget atomically
     record --step --actor --outcome done|cut|failed|unfinished|queued|enqueue-failed --seconds N --cost-usd X [--session
            --account --pool --ref --finish --tokens-in --tokens-out]
                                    the call after the step; settles its USD, token and judge reservation
     record --event E --step S --actor A [--outcome --session --ref]   a watcher event (no plan step needed)
     record --import FILE           a watcher journal (journal.watcher.jsonl), each line once
     release --step --actor --evidence <kind>:<ref>   frees a slot and its minutes, verified termination only
-    gate --stage S [--repo NAME=PATH]   every gate the frozen plan declares for S, by type (W-8, W-9, W-12, W-13)
+    gate --stage S [--repo NAME=PATH] [--heavy-token T]
+                                   every gate the frozen plan declares for S, by type (W-8, W-9, W-12, W-13, S-1)
     audit [--stage S]              the journal against the plan after the fact (W-2, W-8); exit 4 per finding
     status [--json]                budgets, reservations, token requests, alarms, gates, STOP reasons
 
-Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: W-<n> <reason>`), 4 deviation found.
+Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: <W-n|S-n> <reason>`), 4 deviation found.
 Every refusal outside --dry-run and `plan check` journals a `refuse` event and raises one alarm per key
 `W-<n>:<step>` through the plan's `hooks.escalate` (or $CYCLE_GUARD_ESCALATE), called with --dir --rule
---step --reason --actor. A hook that fails leaves an undelivered record in alarms.jsonl, and `gate` stays
-shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
+--step --reason --actor (S-1 and S-2 are journaled only). A hook that fails leaves an undelivered record in
+alarms.jsonl, and `gate` stays shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
 An exception (W-3 only, D-41) applies only when named with --exception, and only when the committed registry
 (cycle-exceptions/1: --registry, else the plan's hooks.registry, else tools/cycle/exceptions.json, always inside
 the cycle directory's checkout) holds an identical entry, read from HEAD's blob, a regular file whose bytes on disk
 equal it (D-60); `plan check`
 and `plan freeze` refuse a plan exception the registry does not hold.
+Stream rules (strategy-5h section 3.2; `references/streams.md`): S-1, a step or mechanical gate of `class: heavy`
+(gate, build, sign, full test suite) runs only with --heavy-token, one of the plan's `heavy_tokens` when it lists
+them, and a token is held by one open reservation until its call is recorded. S-2, only when the frozen plan carries
+`retries` ({"backoff_minutes": [2, 8, 30]}): a retry after a failed, cut, unfinished or enqueue-failed call names
+what changed (--changed head with another --head, load with a lower --load1, ground with another machine, route or
+listed fallback), waits its turn, runs one at a time (refused beside another open reservation of the step: record
+its result, or release it with evidence if it ended), and after the last wait is refused so the step goes to its judge. Without
+`retries` the guard keeps its earlier retry behaviour, since the estate's adapters do not pass --changed yet.
 Not in this build (WP-8): `audit --observed` (exit 2, never a silent pass) and W-11 pulses (--pulse-dir is
 accepted and journaled, not checked).
 """
@@ -79,6 +89,9 @@ OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill
                    "control-handback", "seal-boundary", "seal", "seal-final", "judge")
 IMPORT_EVENTS = OBSERVED_EVENTS + ("call",)
 EXPIRY_GRACE_MIN = 15
+CLASSES = ("heavy", "light")  # S-1: a heavy step (gate, build, sign, full test suite) runs only with a heavy token
+CHANGES = ("head", "load", "ground")  # S-2: what a retry must name as changed
+FAILING = ("failed", "cut", "unfinished", "enqueue-failed")
 GATE_TIMEOUT = 900
 REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max_tokens
 
@@ -537,6 +550,27 @@ def rule_problems(p):
         if k != "roles" and k not in by_id:
             bad("W-7", f"reserve names {k}, not a planned step")
 
+    # S-1 and S-2 (strategy-5h section 3.2): step and gate classes, the heavy tokens, the retry waits.
+    for s in steps:
+        if "class" in s and s.get("class") not in CLASSES:
+            bad("S-1", f"step {s['id']} class {s.get('class')!r} is neither heavy nor light")
+    for stage, gl in (gates.items() if isinstance(gates, dict) else []):
+        for g in gl if isinstance(gl, list) else []:
+            if isinstance(g, dict) and "class" in g and (g.get("type") != "mechanical" or g["class"] not in CLASSES):
+                bad("S-1", f"a {g.get('type')} gate of {stage} has class {g.get('class')!r}: only a mechanical gate "
+                           "is classed, heavy or light")
+    if "heavy_tokens" in p:
+        ht = p["heavy_tokens"]
+        if not isinstance(ht, list) or not ht or not all(isinstance(t, str) and t for t in ht) \
+                or len(set(ht)) != len(ht):
+            bad("S-1", "heavy_tokens is not a list of distinct token ids")
+    if "retries" in p:
+        rt = p["retries"]
+        waits = rt.get("backoff_minutes") if isinstance(rt, dict) else None
+        if not isinstance(waits, list) or not 1 <= len(waits) <= 3 or not all(num(w) and w > 0 for w in waits) \
+                or waits != sorted(waits):
+            bad("S-2", "retries.backoff_minutes is not 1 to 3 rising positive minutes (strategy-5h: 2, 8, 30)")
+
     # Envelope (D-27).
     if p.get("kind") == "envelope":
         for s in steps:
@@ -594,6 +628,49 @@ def amend_problems(old, new):
             b = (n or {}).get(dim) if isinstance(n, dict) else None
             if num(a) and (not num(b) or b < a):
                 out.append(("W-7", f"amend lowers reserve {k}.{dim} from {a} to {b}"))
+    # S-1 and S-2 once frozen, each holding only where its frozen setting was itself valid: a plan frozen by an older
+    # guard that ignored `class`, `retries` or `heavy_tokens` is refused under W-1, and its amend is the repair of that
+    # setting alone (an invalid class is no heavy one; a malformed token list or wait list binds nothing).
+    def valid_tokens(ht):
+        return isinstance(ht, list) and bool(ht) and all(isinstance(t, str) and t for t in ht) and len(set(ht)) == len(ht)
+    def valid_waits(w):
+        return isinstance(w, list) and 1 <= len(w) <= 3 and all(num(x) and x > 0 for x in w) and w == sorted(w)
+    # An amend never makes a heavy step light, drops or shortens the retry waits, or widens the heavy tokens.
+    for s in new.get("steps") or []:
+        o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
+        if o and o.get("class") == "heavy" and s.get("class") != "heavy":
+            out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
+    # A renamed or removed heavy step is caught by count: a stage never holds fewer heavy steps than when frozen.
+    def heavy_steps(plan):
+        n = {}
+        for s in plan.get("steps") or []:
+            if isinstance(s, dict) and s.get("class") == "heavy":
+                n[s.get("stage")] = n.get(s.get("stage"), 0) + 1
+        return n
+    now_heavy = heavy_steps(new)
+    for st, n in sorted(heavy_steps(old).items(), key=lambda kv: str(kv[0])):
+        if now_heavy.get(st, 0) < n and not any(p[0] == "S-1" and "heavy step" in p[1] for p in out):
+            out.append(("S-1", f"amend leaves stage {st} fewer heavy steps than {n}"))
+    # A heavy gate keeps its class (matched by repo and command) and a stage never holds fewer heavy gates; its
+    # command may change, since amend is the only way to fix one (W-13).
+    def gates_of(gl):
+        return [g for g in (gl if isinstance(gl, list) else []) if isinstance(g, dict)]
+    for g_stage, gl in (old.get("gates") or {}).items():
+        was = [g for g in gates_of(gl) if g.get("class") == "heavy" and g.get("type") == "mechanical"]
+        now = gates_of((new.get("gates") or {}).get(g_stage))
+        ids = {json.dumps([g.get("repo"), g.get("command")]) for g in was}
+        if any(g.get("class") != "heavy" and json.dumps([g.get("repo"), g.get("command")]) in ids for g in now):
+            out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
+        elif sum(1 for g in now if g.get("class") == "heavy") < len(was):
+            out.append(("S-1", f"amend leaves {g_stage} fewer heavy gates than {len(was)}"))
+    ot, nt = old.get("heavy_tokens"), new.get("heavy_tokens")
+    if valid_tokens(ot) and (not isinstance(nt, list) or set(map(str, nt)) - set(ot)):
+        out.append(("S-1", "amend widens heavy_tokens"))
+    ow = (old.get("retries") or {}).get("backoff_minutes") if isinstance(old.get("retries"), dict) else None
+    nw = (new.get("retries") or {}).get("backoff_minutes") if isinstance(new.get("retries"), dict) else None
+    if valid_waits(ow) and (not isinstance(nw, list) or len(nw) > len(ow)
+                                 or any(num(x) and num(y) and y < x for x, y in zip(ow, nw))):
+        out.append(("S-2", "amend drops, shortens or adds retry waits"))
     oe = {e.get("id"): e for e in old.get("exceptions") or [] if isinstance(e, dict)}
     for e in new.get("exceptions") or []:
         if not isinstance(e, dict):
@@ -927,6 +1004,18 @@ def flush_alarms():
             pass  # it delivers on its own, or its record stays undelivered and the gate stays shut
 
 
+def lead_first(probs):
+    """The problems with the one a refusal is filed under first, so a reader of the first line reads the filed rule."""
+    top = lead(probs) if probs else None
+    return ([top] + [p for p in probs if p is not top]) if top else []
+
+
+def lead(probs):
+    """The problem a refusal is filed under: the first W- one when there is one, since S- rules raise no alarm and
+    an S- problem first would hide a W- problem's alarm until the next attempt."""
+    return next((p for p in probs if not p[0].startswith("S-")), probs[0])
+
+
 def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
     """Print the refusal; outside a dry run journal it and alarm once per key. Returns exit 3."""
     print(f"refused: {rule} {reason}")
@@ -945,7 +1034,10 @@ def refuse(cy, rule, reason, step, actor, dry=False, extra=None):
     ev = {"event": "refuse", "step": step, "actor": actor, "rule": rule, "reason": reason[:500]}
     ev.update(extra or {})
     cy.append(ev)
-    raise_alarm(cy, rule, step or "cycle", reason, actor)
+    if not rule.startswith("S-"):
+        # S-1 and S-2 are flow control (a held token, a retry's wait), not a deviation: journaled, never escalated.
+        # The estate's hook takes W- rules only, so an S- alarm would stay undelivered and W-9 would shut every gate.
+        raise_alarm(cy, rule, step or "cycle", reason, actor)
     return 3
 
 
@@ -959,7 +1051,7 @@ def cmd_plan(a):
         # D-60: an exception holds only when the committed registry holds an identical entry.
         probs += registry_problems(cy, plan, a.registry)
     if a.plan_cmd == "check":
-        for rule, reason in probs:
+        for rule, reason in lead_first(probs):
             print(f"refused: {rule} {reason}")
         if probs:
             return 3
@@ -971,10 +1063,11 @@ def cmd_plan(a):
             print("refused: W-8 the journal is sealed (seal-final)")
             return 3
         if probs:
-            for rule, reason in probs:
+            for rule, reason in lead_first(probs):
                 print(f"refused: {rule} {reason}")
             if a.plan_cmd == "amend" or not a.check_only:
-                return refuse(cy, probs[0][0], f"plan {a.plan_cmd}: {probs[0][1]}", "plan", getattr(a, "by", None))
+                rule, reason = lead(probs)
+                return refuse(cy, rule, f"plan {a.plan_cmd}: {reason}", "plan", getattr(a, "by", None))
             return 3
         h = plan_hash(plan)
         current = cy.frozen_hash(evs)
@@ -1023,9 +1116,10 @@ def cmd_plan(a):
                           "plan", a.by)
         ap = amend_problems(old, plan)
         if ap:
-            for rule, reason in ap:
+            for rule, reason in lead_first(ap):
                 print(f"refused: {rule} {reason}")
-            return refuse(cy, ap[0][0], f"plan amend: {ap[0][1]}", "plan", a.by)
+            rule, reason = lead(ap)
+            return refuse(cy, rule, f"plan amend: {reason}", "plan", a.by)
         save_frozen(cy, plan, h)
         cy.append({"event": "plan-amend", "plan_sha256": h, "previous_sha256": current, "kind": plan["kind"],
                    "reason": a.reason, "by": a.by})
@@ -1058,7 +1152,12 @@ def check_plan_intact(cy, evs):
         raise Refused("W-1", "route-plan.json differs from the frozen plan and no plan-amend records it")
     probs = rule_problems(cy.plan)
     if probs:
-        raise Refused(probs[0][0], "the frozen plan breaks a rule: " + probs[0][1])
+        # An S- break (a plan frozen by a guard that ignored `class`, `retries` or `heavy_tokens`) is filed under
+        # W-1 so it alarms; otherwise it would refuse every authorize with nobody told. W- breaks keep their rule.
+        rule, reason = lead(probs)
+        if rule.startswith("S-"):
+            rule, reason = "W-1", f"{rule} {reason}"
+        raise Refused(rule, "the frozen plan breaks a rule: " + reason)
 
 
 def route_of(step, entry):
@@ -1076,8 +1175,82 @@ def matches(want, a):
             and (want["model"] is None or want["model"] == a.model))
 
 
+def heavy_checks(cy, a, step, res):
+    """S-1: a heavy step runs only with a heavy token, held by one open reservation at a time. Returns the token."""
+    if step.get("class") != "heavy":
+        if a.heavy_token:
+            raise Usage(f"--heavy-token is for a heavy step; {a.step} is {step.get('class') or 'light'}")
+        return None
+    if not a.heavy_token:
+        raise Refused("S-1", f"step {a.step} is heavy (gate, build, sign, full test suite): it runs only with the "
+                             "heavy token (--heavy-token)")
+    listed = cy.plan.get("heavy_tokens")
+    if listed is not None and a.heavy_token not in listed:
+        raise Refused("S-1", f"heavy token {a.heavy_token} is not one of the plan's {', '.join(listed)}")
+    held = next((r for r in res.values() if r.get("heavy_token") == a.heavy_token and not r.get("recorded")), None)
+    if held:
+        raise Refused("S-1", f"heavy token {a.heavy_token} is held by {held['step']} ({held['actor']}) until its call "
+                             "is recorded")
+    return a.heavy_token
+
+
+def retry_checks(cy, a, step, evs, mine, fb_index, res=None):
+    """S-2, when the frozen plan carries `retries`: a retry after a failed attempt names what changed, the change is
+    checked against that attempt, and it waits its turn; after the last wait the step goes to its judge."""
+    if a.changed and a.changed not in CHANGES:
+        raise Usage("--changed must be head, load or ground")
+    rt = cy.plan.get("retries")
+    if not isinstance(rt, dict) or not mine:
+        return a.changed if mine else None
+    # The step's last settled call decides, not its last authorize: an attempt released without a call never
+    # launders the failure before it.
+    settled = [e for e in evs if e.get("event") == "call" and e.get("step") == a.step
+               and e.get("outcome") not in OPEN_OUTCOMES]
+    if not settled or settled[-1].get("outcome") not in FAILING:
+        return a.changed
+    calls = settled
+    # One retry at a time: the cap and the waits count failures, so a retry beside another open attempt of the step
+    # (an unrecorded or queued reservation) would pass as the same retry again.
+    busy = next((rid for rid, r in (res or {}).items() if r.get("step") == a.step and not r.get("recorded")), None)
+    if busy:
+        raise Refused("S-2", f"retry of {a.step} while its attempt {busy} is open: one retry at a time; record its "
+                             "result, or `release --evidence` it if it ended without one")
+    last = next((e for e in reversed(mine) if e.get("reservation") == settled[-1].get("reservation")), mine[-1])
+    waits = rt.get("backoff_minutes") or [2, 8, 30]
+    failed_rids = {e.get("reservation") for e in evs if e.get("event") == "call" and e.get("step") == a.step
+                   and e.get("outcome") in FAILING}
+    retries = len(failed_rids)
+    if retries > len(waits):
+        raise Refused("S-2", f"step {a.step} failed {retries} times: no retry after the last of {len(waits)}; it "
+                             "goes to the stream's judge as a finding")
+    ended = parse_iso(calls[-1].get("at"))
+    waited = (now_dt() - ended).total_seconds() / 60.0 if ended else float("inf")
+    if waited < waits[retries - 1]:
+        raise Refused("S-2", f"retry {retries} of {a.step} waits {waits[retries - 1]} min after the failed call; "
+                             f"{round(waited, 1)} passed")
+    if not a.changed:
+        raise Refused("S-2", f"retry of {a.step} after a {calls[-1]['outcome']} call names no change: --changed "
+                             "head|load|ground; an unchanged retry is refused")
+    # A failed attempt that recorded no --head or --load1 cannot hold its retry: the retry names its own value and
+    # the reservation records the change as unverified, rather than leaving the step with no retry.
+    if a.changed == "head" and (not a.head or (last.get("head") and a.head == last["head"])):
+        raise Refused("S-2", f"--changed head needs a --head other than the failed attempt's "
+                             f"{last.get('head') or '(none recorded)'}")
+    if a.changed == "load" and (a.load1 is None or (last.get("load1") is not None
+                                                    and not a.load1 < last["load1"])):
+        raise Refused("S-2", f"--changed load needs a --load1 below the failed attempt's "
+                             f"{last.get('load1') if last.get('load1') is not None else '(none recorded)'}")
+    if (a.changed == "head" and not last.get("head")) or (a.changed == "load" and last.get("load1") is None):
+        a.changed_unverified = True
+    if a.changed == "ground" and (a.machine, a.route, a.provider, fb_index) == (
+            last.get("machine"), last.get("route"), last.get("provider"), last.get("fallback_index")):
+        raise Refused("S-2", f"--changed ground needs another machine, route or listed fallback than the failed "
+                             f"attempt's {last.get('route')}/{last.get('provider')}@{last.get('machine')}")
+    return a.changed
+
+
 def authorize_checks(cy, a, evs, res):
-    """Every refusal of W-1 to W-7 and W-10 for this request. Returns the reservation to write."""
+    """Every refusal of W-1 to W-7, W-10, S-1 and S-2 for this request. Returns the reservation to write."""
     plan = cy.plan
     if cy.sealed(evs):
         raise Refused("W-8", "the journal is sealed (seal-final): nothing more runs in this iteration")
@@ -1203,6 +1376,8 @@ def authorize_checks(cy, a, evs, res):
             attempts = (fbs[fb_index].get("budget") or {}).get("attempts", 1)
     if len(tried) >= attempts:
         raise Refused("W-6", f"step {a.step} used {len(tried)} of {attempts} attempts")
+    heavy_token = heavy_checks(cy, a, step, res)
+    changed = retry_checks(cy, a, step, evs, mine, fb_index, res)
     spent_step = sum(e.get("cost_usd", 0) for e in evs if e.get("event") == "call" and e.get("step") == a.step
                      and num(e.get("cost_usd")))
     if fb_index is not None and chosen["route"] == "subscription" and not isinstance(chosen.get("budget"), dict):
@@ -1259,6 +1434,8 @@ def authorize_checks(cy, a, evs, res):
             "model": a.model, "machine": a.machine, "usd_open": worst, "slot": slot, "minutes": minutes,
             "minutes_used": 0, "at": iso(now_dt()), "exempt": exempt,
             "attempt": len(mine) + 1, "fallback_index": fb_index, "exception": exception,
+            "heavy_token": heavy_token, "changed": changed,
+            "changed_unverified": bool(getattr(a, "changed_unverified", False)) or None,
             "registry": granted_by if exception else None,
             "links": {"request": a.request, "thread": a.thread, "tags": tags}}
 
@@ -1272,6 +1449,8 @@ def cmd_authorize(a):
         raise Usage("--route must be subscription or tokens")
     if a.usd is not None and not num(a.usd):
         raise Usage("--usd must be a finite, non-negative number")
+    if a.load1 is not None and not num(a.load1):
+        raise Usage("--load1 must be a finite, non-negative number")
     # A dry run reads only: no lock file, no journal line, no reservation, no alarm.
     with (contextlib.nullcontext() if a.dry_run else cy.lock()):
         evs = cy.events()
@@ -1309,6 +1488,12 @@ def cmd_authorize(a):
             ev["tags"] = r["links"]["tags"]
         if a.pulse_dir:
             ev["pulse_dir"] = a.pulse_dir
+        for k in ("heavy_token", "changed", "changed_unverified"):
+            if r.get(k):
+                ev[k] = r[k]
+        for k in ("head", "load1"):
+            if getattr(a, k) is not None:
+                ev[k] = getattr(a, k)
         cy.append(ev)
         if r["exception"]:
             # The W-3 row's record of a used exception (D-41, D-60): which request it lifted, under which owner
@@ -1643,6 +1828,18 @@ def cmd_gate(a):
         try:
             frozen = cy.frozen_hash(evs)
             gl, results = journal_gates(evs)
+            heavy = [g for g in gl if g["type"] == "mechanical" and g.get("class") == "heavy"]
+            if heavy and not a.heavy_token:
+                raise Refused("S-1", f"{len(heavy)} mechanical gate(s) of {a.stage} are heavy: they run only with the "
+                                     "heavy token (--heavy-token)")
+            listed = cy.plan.get("heavy_tokens")
+            if heavy and listed is not None and a.heavy_token not in listed:
+                raise Refused("S-1", f"heavy token {a.heavy_token} is not one of the plan's {', '.join(listed)}")
+            held = heavy and next((r for r in cy.reservations().values() if r.get("heavy_token") == a.heavy_token
+                                   and not r.get("recorded")), None)
+            if held:
+                raise Refused("S-1", f"heavy token {a.heavy_token} is held by {held['step']} ({held['actor']}) until "
+                                     "its call is recorded")
         except Refused as e:
             return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
     # Phase 2, without the lock: a mechanical command may itself call the guard (D1's `plan freeze --check-only`)
@@ -1671,8 +1868,10 @@ def cmd_gate(a):
         except Refused as e:
             return refuse(cy, e.rule, f"stage {a.stage}: {e.reason}", step_key, a.actor, extra=e.extra)
         final = all(r.get("final", True) for r in results)
-        cy.append({"event": "gate", "stage": a.stage, "actor": a.actor, "passed": True, "final": final,
-                   "gates": results})
+        ev = {"event": "gate", "stage": a.stage, "actor": a.actor, "passed": True, "final": final, "gates": results}
+        if a.heavy_token and any(g["type"] == "mechanical" and g.get("class") == "heavy" for g in gl):
+            ev["heavy_token"] = a.heavy_token
+        cy.append(ev)
     print(f"gate: {a.stage} passed ({len(results)} gate(s))" + ("" if final else
                                                                "; verdict not final: cycle acceptance stays blocked"))
     return 0
@@ -1797,8 +1996,10 @@ def parser():
     common(au)
     for k in ("step", "actor", "route", "provider", "model", "machine"):
         au.add_argument("--" + k, required=True)
-    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception", "registry"):
+    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception", "registry", "heavy-token",
+              "changed", "head"):
         au.add_argument("--" + k)
+    au.add_argument("--load1", type=float, help="the machine's one-minute load when asked (S-2 --changed load)")
     au.add_argument("--usd", type=float, help="the request's worst case in USD (default: the step budget)")
     au.add_argument("--dry-run", action="store_true", help="check only, write nothing")
     rc = sub.add_parser("record", allow_abbrev=False)
@@ -1819,6 +2020,7 @@ def parser():
     common(gt)
     gt.add_argument("--stage", required=True)
     gt.add_argument("--actor")
+    gt.add_argument("--heavy-token", help="the heavy token a heavy mechanical gate runs under (S-1)")
     gt.add_argument("--repo", action="append", help="NAME=PATH: the checkout a mechanical gate runs in")
     ad = sub.add_parser("audit", allow_abbrev=False)
     common(ad)

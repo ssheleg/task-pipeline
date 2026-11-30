@@ -653,7 +653,7 @@ must say so.
 ### Held to Anthropic's own Skill authoring guidance
 
 Audited against the four Agent Skills pages. Most of it already held — `name`
-13/64 chars, `description` 292/1024 chars, `SKILL.md` 215/500 lines, all 61 references
+13/64 chars, `description` 292/1024 chars, `SKILL.md` 215/500 lines, all 62 references
 reachable from `SKILL.md` through explicit reference routes, and the bundle far under the 30 MB ceiling. What
 did not, now does:
 
@@ -1042,7 +1042,8 @@ recommendation, so you arm the whole run in one exchange. Detail:
 | [`references/retrospective.md`](plugins/task-pipeline/skills/task-pipeline/references/retrospective.md) | the project retro: the three grades of fix, the mandatory prune, the cap of ten |
 | [`references/model-tiering.md`](plugins/task-pipeline/skills/task-pipeline/references/model-tiering.md) | model policy, the `/model` reminder, overrides |
 | [`references/consilium.md`](plugins/task-pipeline/skills/task-pipeline/references/consilium.md) | the council of models that judges every evaluation and decision by default; the strongest model rules last (`scripts/consilium.py`) |
-| [`references/cycle-guard.md`](plugins/task-pipeline/skills/task-pipeline/references/cycle-guard.md) | the cycle watcher's hard rules W-1 to W-13 (W-11 and the observed audit later): a frozen route plan per iteration, every step refused in code unless planned, one request per token role, budgets reserved under a lock, typed stage gates, the call journal and the alarm (`scripts/cycle_guard.py`, `templates/route-plan.schema.json`) |
+| [`references/cycle-guard.md`](plugins/task-pipeline/skills/task-pipeline/references/cycle-guard.md) | the cycle watcher's hard rules W-1 to W-13 (W-11 and the observed audit later) and the stream rules S-1 (heavy token) and S-2 (unchanged retry): a frozen route plan per iteration, every step refused in code unless planned, one request per token role, budgets reserved under a lock, typed stage gates, the call journal and the alarm (`scripts/cycle_guard.py`, `templates/route-plan.schema.json`) |
+| [`references/streams.md`](plugins/task-pipeline/skills/task-pipeline/references/streams.md) | one stream's ledger for waves (`streams/1`): a fenced lease, a heartbeat every 2 minutes, an intent `<stream>-<step>-<attempt>` before every dispatch, retries that name what changed, the heavy token, a breaker, a resume that reads the facts before the ledger, and four measures per hour (`scripts/streams.py`, `waves.py stream`) |
 | [`templates/`](plugins/task-pipeline/skills/task-pipeline/templates/README.md) | brief, carry-over ledger, `CONTEXT.md` and ADR skeletons, the doc map, both registers, the retro and its archive, the seeded `docgate.sh` and `hygiene.sh`, a worked hook |
 | [`references/adoption.md`](plugins/task-pipeline/skills/task-pipeline/references/adoption.md) | the first run in a project: greenfield seeding, and the brownfield walkthrough |
 | [`references/waves.md`](plugins/task-pipeline/skills/task-pipeline/references/waves.md) | wave mode: the whole board as one inventory, one canvas of the target state, one question batch, then waves that each close in one pass |

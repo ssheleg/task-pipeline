@@ -1,3 +1,56 @@
+## v1.123.0: a stream's ledger for waves, and the guard's heavy token and unchanged-retry refusals (#cycle-v2, lane L8)
+
+Guards: 541 → **541** (this version adds none).
+
+The cycle v2 strategy for parallel work (fabric-workspace `docs/plans/2026-11-29-cycle-v2/strategy-5h.md`, sections
+3.2, 3.4, 3.6 row `tp-streams` and 5) names what broke on 2026-11-29: parallel gates drove the Studio to load 110 on
+16 cores, a green batch lay unseen for 55 minutes, and a stream orchestrator's state lived only in its session, so a
+lost session lost the stream. This release gives a stream a file another session resumes from, and gives the guard
+the two refusals the strategy assigns to this repository.
+
+- **`scripts/streams.py`** (new, standard library only; also `waves.py stream ...`): the `streams/1` ledger, one file
+  per stream under a lock, replaced atomically. A fenced lease (holder, generation, 10-minute expiry renewed by a
+  heartbeat every 2 minutes; `status` reads alive, stale at 6, restart at 10, signal at 20), steps with a class and
+  the fact kind that proves them, an intent `<stream>-<step>-<attempt>` written before every dispatch, results as
+  facts read again, a breaker, and `resume`, which reads the ledger, then the facts (a facts file or each step's own
+  `check` command), adopts or verifies what a fact proves, reopens a recorded result no fact backs, abandons an open
+  intent only when a source read its fact as absent (a check that cannot read, or a facts entry of another kind or
+  not `KIND:VALUE`, keeps it open), and prints the first
+  step without a result. Rules S-1 to S-6 (heavy token and the
+  load breaker at load1 above 32; a retry names a change the ledger can check, waits 2, 8 and 30 minutes, and the
+  fourth goes to the stream's judge as one finding; only the live holder writes; one run per intent; two reds of one
+  cause open the breaker; nothing dispatches after a takeover before `resume`). The four hourly measures (units
+  closed, minutes green to merged with the median, reruns, returns after a gate) are recomputed into the file at
+  every write. `references/streams.md` (new).
+- **`scripts/cycle_guard.py`**: S-1, a step or mechanical gate of `class: heavy` runs only with `--heavy-token` (one
+  of the plan's `heavy_tokens` when it lists them), and a token is held by one open reservation until its call is
+  recorded. S-2, when the frozen plan carries `retries` (`backoff_minutes`, rising, at most three): a retry after a
+  failed, cut, unfinished or enqueue-failed call names `--changed head|load|ground` and the guard checks it against
+  the failed attempt (another `--head`, a lower `--load1`, another machine, route or listed fallback), waits its
+  turn, runs one at a time (a retry beside another open attempt of the step is refused), and is refused after the
+  last wait. A failed attempt that recorded no head or load never holds its retry:
+  the retry names its own value and is journaled `changed_unverified` (the ledger does the same). S-1 and S-2
+  refusals are journaled but never escalated: the estate's hook takes W- rules only, so an S- alarm would stay
+  undelivered and W-9 would shut every gate; the test hook now refuses non-W rules as the estate's does. A plan refusal with several problems is filed,
+  and printed first, under the first W- one among the problems of that pass. When a pass finds only S- problems, the
+  later W- checks of `freeze` and `amend` (W-1 refreeze, W-3 and W-7) wait for the next attempt: the plan is still
+  refused, and their alarm comes once the S- problem is fixed (B-321). An amend may change a heavy
+  gate's command, never its class or the stage's count of heavy gates, and never leaves a stage fewer heavy steps
+  (a heavy step renamed light is refused unless another step of its stage becomes heavy, B-321). A frozen plan that breaks an S- rule is refused under W-1 at `authorize` (W-13 at `gate`), so it alarms, and its amend
+  is the repair: each S- amend check holds only where its own frozen setting was valid. `plan check` refuses an unknown class, a class on a non-mechanical gate,
+  a malformed `heavy_tokens` and falling or too many waits. `route-plan/1` gains `class`, `heavy_tokens` and
+  `retries`.
+- **Why S-2 is off in the guard without `retries`:** frozen plans of running iterations and fabric-workspace
+  `dispatch.py` and `judge_sub.py` retry without naming a change; a default-on rule would refuse working cycles
+  mid-iteration. The ledger applies S-2 always. Turning it on by default is B-317.
+- **Rule ids `S-1` and `S-2`, not W-17 and W-18:** the W- series is the spec's, and these rules come from the
+  strategy; `guard_client.py` reads any id after `refused:`.
+- Tests: `test/streams_test.py` (48 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 149 (`test_s1_*`,
+  `test_s2_*`, and the blind rounds' findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
+  scripts' docstrings (`stage_checkpoint.py`: profile authority, ledger root and recovery, the retried offer's key;
+  `waves.py`: the `validate`, `assign` and `sync-graph` refusals), and `cycle-guard.md`'s commands table becomes a
+  pointer to the guard's docstring.
+
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
 Guards: 541 → **541** (1.119.0 brought 541; this version adds none).

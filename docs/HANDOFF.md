@@ -1,3 +1,54 @@
+## v1.123.0 candidate: a stream's ledger for waves, and the guard's S-1 and S-2 (2026-11-29, #cycle-v2, lane L8)
+
+- **Objective.** Studio item cv2-l8-tp-streams (fabric-workspace main
+  `docs/plans/2026-11-29-cycle-v2/lanes/L8-tp-streams.md`; strategy-5h sections 3.2, 3.4, 3.6 row `tp-streams`, 5):
+  a `streams/1` ledger for waves with a resume from facts, two guard refusals (heavy token, unchanged retry) and four
+  hourly measures per stream. Attempt 1 of 3 after the first session ended on a 429 before any commit.
+- **Base.** `origin/main` 2396a2d: PR #200 (the guard) is merged; lane L7's walking skeleton (PR #203) is not, so this
+  branch is not stacked on it and merges in either order (`waves.py stream` is a separate door from L7's
+  `claim`/`close`).
+- **Done.** `scripts/streams.py` (new; `waves.py stream ...`): lease fenced by generation, heartbeat every 2 minutes
+  (ladder stale 6, restart 10, signal 20), intents `<stream>-<step>-<attempt>` before dispatch, results as facts,
+  rules S-1 to S-6, `resume` (ledger, then a facts file or each step's `check`), measures per hour.
+  `scripts/cycle_guard.py`: S-1 (`class: heavy` step or mechanical gate needs a free, listed `--heavy-token`), S-2 on
+  plans with `retries` (`--changed head|load|ground` checked against the failed call, waits 2, 8, 30, then the
+  judge); `plan check` and `plan amend` guard both. `route-plan/1` gains `class`, `heavy_tokens`, `retries`.
+  `references/streams.md` (new), `cycle-guard.md`, `waves.md`, README, CHANGELOG, backlog B-317 and B-318.
+- **Decisions.** (1) Rule ids S-1 and S-2, not W-17/W-18: the W- series is the FW spec's. (2) S-2 in the guard is
+  opt-in by `retries`, because running iterations and FW `dispatch.py`/`judge_sub.py` retry without `--changed`
+  (B-317 flips it). (3) "At most 3 attempts after 2, 8 and 30 minutes" read as three retries with those waits; the
+  fourth failure goes to the stream's judge as one finding. (4) Results and notes are unfenced facts (the tick pulls
+  them); a late result for an abandoned intent whose step moved on settles nothing. (5) Resume without a facts file
+  keeps open intents open. (6) To hold the prompt-lint word ratchet, three script-mechanics passages moved verbatim
+  into `stage_checkpoint.py`'s and `waves.py`'s docstrings. (7) Architect consult (`audit.py consult`): no template
+  fits a task-pipeline script; nearest research/report-orchestrator (attempt ledger), nothing taken.
+- **Checks run (Mac Studio).** `python3 test/streams_test.py` OK (48); `python3 -m unittest test/cycle_guard_test.py`
+  OK (149, 121 before); `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); every
+  fix probed against the commit before it (its new test fails there); IP gate on the added lines: pass (attempt 1).
+  Blind rounds 1 to 3 (attempt 1) and 4 to 14 (attempt 2, 2026-11-30, a fresh unit and a fresh seam reader each, on
+  the subscription): round 6 clean on both tiers and round 9's unit tier clean; seam clean in rounds 10 to 12, unit clean in rounds 13 and 14 (the finish line); rounds 4, 5, 7, 8, 9 (seam), 10 and 12 (unit) found blocking items, all fixed with tests
+  (`docs/evidence/verification.md`, v1.123.0 section). Full `npm test`: green (`all green`, `EXIT 0`) on
+  083e3d1 through `studio slot build`; on 9908bca the slot was not granted in two hours (the Fabric release train
+  held the heavy token), so the affected suites ran there instead, all PASS, in a clone without tags (PR #208
+  comment 7268006452) (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
+  order is the train's, and hosted CI is blocked by the GitHub billing lock.
+- **Attempt 2 (2026-11-30).** Resumed after the Studio kernel panic of 22:27 UTC. Found PR #208 at fc87278 with no
+  `npm test` run. Commits 81ed51f, d3bb594, faa8831, b47e09c, bd82a7e, 4db53af, 439e115, 083e3d1, 299f8a3, 9442a43, 4a1b670, 62f0160, 1306e2d, 0b4b3ac, 400f1aa, 2ba7601 and the round-14 docs commit.
+  Decision: the operator's finish line (two clean rounds in a row) overrides the skill's three-round cap.
+  A duplicate session (q1-w1, restarted by the big-plan watcher while this one held the lease) ran its own round 8
+  on 4db53af without touching the branch; its findings are fixed (the rename count, 439e115) or filed (B-318 (2),
+  B-321 (1), (18), (19)). Its verdict, "not clean, past five passes", predates rounds 9 to 14.
+- **Open.** B-317 (S-2 default-on and `--heavy-token` once FW's adapters pass them; `watch.py` restarts of a heavy
+  step), B-318 (load breaker without `--load1`; the gate's token hold; the hold per file; a non-slot token that never
+  expires), B-319 (the non-blocking risks of rounds 4 to 6), B-320 (a retry back to an earlier failed head; abandoned
+  attempts outside the cap), B-321 (round 9's risks). FW's estate adapter reading the stream table (strategy 3.6) is the cycle v2
+  coordinator's.
+- **Next task.** First, the full `npm test` on this branch's head through `studio slot build` when the slot frees,
+  its exit line on PR #208. After this PR merges (the train's order; the GitHub billing lock holds hosted CI, and `test/validate.py`
+  fails on main and here only because v1.120.0 was tagged without its `retro.md` declaration, the release lead's
+  item): B-317 together with FW `dispatch.py`/`judge_sub.py` passing `--changed` and `--heavy-token`, then B-321 (15),
+  or what the cycle lead dispatches next.
+
 ## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
 
 - **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies

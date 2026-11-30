@@ -1,5 +1,40 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.123.0 (candidate 2026-11-29: a stream's ledger for waves and the guard's S-1 and S-2, #cycle-v2 lane L8; not tagged, not on npm; v1.121.0 and v1.122.0 are claimed by open PRs #203 and #205, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`scripts/streams.py` (`streams/1`, also `waves.py stream`) and S-1, S-2 in `scripts/cycle_guard.py`.
+`python3 test/streams_test.py` prints `OK` (48 tests); `python3 -m unittest test/cycle_guard_test.py` prints `OK`
+(149 tests, 121 before). Probed both ways: 12 of the 14 first S-1 and S-2 guard tests fail on the v1.120.0 guard (the
+other two pin unchanged behaviour). Blind unit round 1 (a fresh Claude subagent on the subscription) found five
+blocking items (the gate ignored a held token; S-2 laundered through an abandoned or a released retry, in the ledger
+and the guard; a re-adopted step counted twice; a fenced-out holder's late result set the step) and seven risks; all
+five and six of the risks are fixed with a test each (`Review1` in `streams_test.py`, `S1S2Review1` in
+`cycle_guard_test.py`); the seventh (a heavy dispatch without `--load1` is not load-checked) is B-318. Round 2 (another fresh subagent) found one
+blocking item (a step `check` printing non-UTF-8 crashed `resume`) and six risks; the item and five risks are fixed
+with tests (`Review2`, `S1S2Review2`): a result nothing can read is held, neither trusted nor rerun; one heavy token
+per open intent in a ledger; empty ids refused; `gate` reads reservations only for a heavy gate; `amend` matches heavy
+gates by command. Holder ids are one per session (documented, not enforced by generation).
+Round 3 found one blocking item (a step `check` that could not run read as "absent", so `resume` reopened a merged
+step and `dispatch` reran it): a check that will not start, times out, exits non-zero or prints non-text is now
+unreadable and holds the result. Three risks fixed with it (a fact kind with a colon, a token on a light step, a merge
+found by resume timed as a merge). On the operator's finish line (two clean rounds in a row), rounds 4 to 14 ran on
+2026-11-30 as acceptance verification, each a fresh unit and a fresh seam reader on the subscription; every fix
+carries a test that fails on the commit before it. Round 4: a failed attempt with nothing recorded had no retry and
+no judge; resume abandoned an open attempt under an unreadable check; S- refusals went to the estate's W-only alarm
+hook, so W-9 shut every gate (S- refusals are now journaled only, and the fixture hook refuses non-W rules as the
+estate's does). Round 5: a facts entry of another kind read as absent. Round 6: clean on both tiers. Round 7: an
+amend could not change a heavy gate's command; the schema and the doctrine said every refusal escalates. Round 8: a
+heavy step renamed light by amend ran without the token; a doctrine row promised S-2 on gate re-runs; a plan frozen
+by an older guard with an S- break refused every authorize with no alarm (now filed under W-1). Round 9: unit
+clean; seam found that such a plan could not be repaired by amend, which compared the fix with the invalid frozen
+value. Round 10: unit found that one broken setting skipped every S- amend check, so a repair could strip a validly
+frozen heavy step (each check now holds only where its own frozen setting was valid). Round 11: seam clean; unit
+found a pass with only S- problems defers freeze's and amend's later W- checks (the plan is still refused; recorded
+in B-321 and the CHANGELOG says so). Round 12 (unit): concurrent retries of one step all passed as retry 1 in the
+guard (now one retry at a time). Round 13 (unit) and round 12 (seam): clean; the S-2 refusal now names `release --evidence` as the way out.
+Round 14 (unit): clean. So the unit tier was clean in rounds 13 and 14 and the seam tier in rounds 10 to 12: two
+clean rounds in a row on each. Every other finding is a row: B-317 to B-321.
+
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,

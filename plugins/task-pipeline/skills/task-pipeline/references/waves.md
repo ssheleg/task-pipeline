@@ -105,17 +105,11 @@ survey finds.
 **Assign nodes and waves with a committed script, not by hand.** `scripts/waves.py assign
 --modules <modules.json> --plan <plan.json> --write` reads two short tables — module → item
 ids, and the plan's nodes with their `wave` and the items each `closes` — writes `module`,
-`node`, `wave` and `release` onto every item, and prints the counts. `waves.py validate`
-exits 1 when an item lands on no module or an open item on no node: either the canvas has a
-gap or the item is closed with its receipt or carried (`status: carried`, `release:
-program`). An incomplete `assign --write` prints the gaps but preserves the prior file;
-preview and repair the tables before retrying. Plan ids and effective `graph_id` targets
-must be unique. `waves.py sync-graph` writes the plan's waves and risk classes onto the
-work graph with graph.py's lock and revision log — one `wave` or `risk` revision per
-change, a lowered risk only with `--lower-why` — and judges the re-cut as
-a whole with graph.py's order rule, so moving a chain up a wave is never refused halfway.
-A missing graph target refuses before any write; `--only-present` explicitly opts into a
-plan spanning several graphs. A re-cut is then a diff to a table
+`node`, `wave` and `release` onto every item, and prints the counts. An item on no module
+or an open item on no node is either a canvas gap or an item closed with its receipt or
+carried (`status: carried`, `release: program`). `waves.py sync-graph` writes the plan's
+waves and risk classes onto the work graph; the exit codes and refusals of `validate`,
+`assign` and `sync-graph` are in the script's docstring. A re-cut is then a diff to a table
 and a re-run, which a reviewer can read; seven hundred hand-edited rows are not. The canvas,
 the question queue and each dossier start from [`templates/canvas.md`](../templates/canvas.md),
 [`templates/questions.md`](../templates/questions.md) and
@@ -202,6 +196,9 @@ before choosing the next action. Neither code is proof of completion or authorit
 
 Research, the audit and the blind readings run in parallel agents; builds stay sequential
 wherever two of them share a seam ([`planning.md`](planning.md) → file ownership).
+
+A stream that outlives its session keeps a ledger (`waves.py stream`,
+[`streams.md`](streams.md)).
 
 **Verification does not wait for the wave.** A node is certified as soon as it lands, in
 the number of rounds its risk class sets, and a seam is checked once the last node on it

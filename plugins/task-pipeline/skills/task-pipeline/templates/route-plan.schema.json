@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "route-plan/1",
   "title": "route-plan/1: a cycle's frozen route plan (cycle v2 spec section 3; scripts/cycle_guard.py)",
-  "description": "docs/cycles/<iteration>/route-plan.json. The shape only: `cycle_guard.py plan check` enforces the rules (W-1 to W-13) this schema cannot express. Model names in a shipped plan are tiers.",
+  "description": "docs/cycles/<iteration>/route-plan.json. The shape only: `cycle_guard.py plan check` enforces the rules (W-1 to W-13, S-1, S-2) this schema cannot express. Model names in a shipped plan are tiers.",
   "type": "object",
   "required": ["schema", "iteration", "kind", "budget", "steps", "gates"],
   "properties": {
@@ -43,7 +43,7 @@
     "hooks": {
       "type": "object",
       "properties": {
-        "escalate": {"type": ["string", "array"], "description": "run with --dir --rule --step --reason --actor on every refusal, once per key"},
+        "escalate": {"type": ["string", "array"], "description": "run with --dir --rule --step --reason --actor on every W- refusal, once per key W-<n>:<step>; S- refusals are journaled only"},
         "plan_item": {"type": ["string", "array"]},
         "registry": {"type": "string", "description": "the committed cycle-exceptions/1 registry, relative to the git root of the cycle directory (default tools/cycle/exceptions.json); an exception counts only when its entry here is identical and the file is unchanged against HEAD (spec D-60)"}
       }
@@ -69,7 +69,9 @@
           "by": {"type": "string"}
         }
       }
-    }
+    },
+    "heavy_tokens": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "S-1: the heavy token ids a heavy step or gate may run under (strategy-5h: one on the Studio, two on the cloud gate machine); absent, any named token, still one holder at a time"},
+    "retries": {"type": "object", "required": ["backoff_minutes"], "properties": {"backoff_minutes": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "number", "exclusiveMinimum": 0}, "description": "rising waits before retry 1, 2 and 3 (strategy-5h: 2, 8, 30)"}}, "description": "S-2: present, a retry after a failed, cut, unfinished or enqueue-failed call names what changed (--changed head|load|ground), waits its turn and runs one at a time; absent, the rule is off for this plan"}
   },
   "$defs": {
     "route": {
@@ -99,6 +101,7 @@
         "pool": {"type": "string"},
         "slot": {"type": "boolean", "description": "default: a subscription step on a studio machine, judges excepted"},
         "single_use": {"type": "boolean"},
+        "class": {"enum": ["heavy", "light"], "description": "S-1: heavy is a gate, build, sign or full test suite and runs only with a heavy token; default light"},
         "fallback": {"type": "array", "items": {"$ref": "#/$defs/route"}, "description": "in order; a missing field is the step's"},
         "budget": {
           "type": "object",
@@ -120,7 +123,7 @@
     "gate": {
       "oneOf": [
         {"type": "object", "required": ["type", "judges"], "properties": {"type": {"const": "judge"}, "judges": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
-        {"type": "object", "required": ["type", "repo", "command", "expect_exit"], "properties": {"type": {"const": "mechanical"}, "repo": {"type": "string"}, "command": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "expect_exit": {"type": "integer"}, "timeout_s": {"type": "number"}}},
+        {"type": "object", "required": ["type", "repo", "command", "expect_exit"], "properties": {"type": {"const": "mechanical"}, "repo": {"type": "string"}, "command": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "expect_exit": {"type": "integer"}, "timeout_s": {"type": "number"}, "class": {"enum": ["heavy", "light"]}}},
         {"type": "object", "required": ["type", "step"], "properties": {"type": {"const": "final-verdict"}, "step": {"type": "string"}}}
       ]
     }
