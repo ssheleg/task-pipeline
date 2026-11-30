@@ -1,3 +1,36 @@
+## Release train #192 to #198 renumbered to 1.124.0 to 1.127.0, each PR up to date with main (2026-11-30)
+
+- **Objective.** Release lead message 707e5dbe (thread 622586f6, row G-19), Studio item tp-train-192-198, attempt 2
+  (attempt 1 died in the Studio kernel panic of 2026-11-29 22:27 UTC before pushing): in order #192 to #198, merge the
+  current `main` and the previous PR of the chain into each PR branch, run the repository checks through the Studio
+  build slot, push without force. No merge, tag or publish here: the lead merges.
+- **Decision: the versions.** `main` took #199 (1.119.0) and #200 (1.120.0) on 2026-11-29 and `v1.120.0` was tagged on
+  2026-11-30 00:06 UTC, while #192 to #198 still claimed 1.115.0 to 1.118.0; 1.121.0 to 1.123.0 are claimed by open
+  #203, #205 and #208. A version below a shipped tag cannot ship after it, so the train takes the next free numbers:
+  #192 1.124.0, #193 1.124.1, #194 1.125.0, #195 and #196 carry 1.125.0 (no version of their own), #197 1.126.0,
+  #198 1.127.0. Each CHANGELOG and verification heading says which number it had. Reason: CLAUDE.md, *Allocating a
+  version*: the remote tag list and the open claims decide, never the local checkout.
+- **Done.** Each PR branch is the previous PR's new head merged in (the first takes `origin/main` at fa142f1), conflicts
+  resolved: version surfaces, `npm test` and `test:all` lists (spec_judge, ledger, cycle_guard, model_policy,
+  placement_reread tests), CHANGELOG and verification newest first, this HANDOFF newest first, counts of the merged
+  tree (64 reference files, 543 negative self-tests, `MIN_EXPECTED` 543), `consilium.md` with main's judge and
+  cycle-guard lines, #193's one retry and #194's override, `model-tiering.md` with main's spend paragraph and #197's
+  spec-only tier, the ledger template with main's hyphen grammar plus #198's `order:` and `reread:` lines as its
+  script writes them, the prompt-lint baseline at the merged totals. git rerere holds the resolutions.
+- **Checks run.** On every head, before its push: `python3 test/validate.py` PASS and `python3 test/prompt_lint.py`
+  PASS; `npm test` through `studio slot build` per head (logs on the Studio, `~/DATA/_worktrees/tp-train-logs/a2/`;
+  the exits are in the board report and the PR comments). Not run here: `npm run test:all` (the nightly hosted suite
+  runs it, CI policy of 2026-09-25) and hosted CI (GitHub Actions is billing-locked, question f7680f80).
+- **Open.** (1) #198's `order:`, `reread:` and `event: placement` ledger lines keep the em dash while main moved every
+  other record to ` - `; `placement_reread.py` writes and parses only the em dash. A row for the backlog: accept both
+  separators and write ` - `, as `waves.py` and the hooks already read `[—-]`. (2) `B-024` appears twice in the
+  backlog on `main` (before this train). (3) The superseded `release/train-115-118` branch can be deleted once the
+  lead merges this train.
+- **Next task.** The lead: squash-merge #192 to #198 in order once the required checks can run, tag `v1.124.0`,
+  `v1.124.1`, `v1.125.0`, `v1.126.0`, `v1.127.0` on their merges per the release policy, then the family pin in
+  sshlg-skills and `npx --yes sshlg-skills@latest update`. If `main` moves again first, merge it into #192 and walk the
+  chain the same way (rerere replays the resolutions).
+
 ## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
 
 - **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies
