@@ -326,7 +326,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 414
+   "words": 432
   },
   "plugins/task-pipeline/skills/task-pipeline/references/continuity.md": {
    "bold": 72,
@@ -343,6 +343,14 @@
    "unwanted_stop": 0,
    "version_history": 0,
    "words": 1188
+  },
+  "plugins/task-pipeline/skills/task-pipeline/references/cycle-guard.md": {
+   "bold": 0,
+   "caps": 0,
+   "em_dash": 0,
+   "unwanted_stop": 0,
+   "version_history": 0,
+   "words": 889
   },
   "plugins/task-pipeline/skills/task-pipeline/references/decomposition.md": {
    "bold": 21,
@@ -382,7 +390,7 @@
    "em_dash": 11,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 807
+   "words": 821
   },
   "plugins/task-pipeline/skills/task-pipeline/references/documentation.md": {
    "bold": 107,
@@ -441,12 +449,12 @@
    "words": 1121
   },
   "plugins/task-pipeline/skills/task-pipeline/references/iteration.md": {
-   "bold": 55,
+   "bold": 51,
    "caps": 0,
-   "em_dash": 43,
+   "em_dash": 37,
    "unwanted_stop": 1,
    "version_history": 0,
-   "words": 5682
+   "words": 4510
   },
   "plugins/task-pipeline/skills/task-pipeline/references/knowledge-graph.md": {
    "bold": 34,
@@ -486,7 +494,7 @@
    "em_dash": 8,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 931
+   "words": 945
   },
   "plugins/task-pipeline/skills/task-pipeline/references/planning.md": {
    "bold": 44,
@@ -502,7 +510,7 @@
    "em_dash": 33,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 1949
+   "words": 1960
   },
   "plugins/task-pipeline/skills/task-pipeline/references/prioritisation.md": {
    "bold": 53,
@@ -574,7 +582,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 859
+   "words": 874
   },
   "plugins/task-pipeline/skills/task-pipeline/references/spec.md": {
    "bold": 71,
@@ -702,7 +710,7 @@
    "em_dash": 30,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2805
+   "words": 2817
   },
   "plugins/task-pipeline/skills/task-pipeline/references/work-graph.md": {
    "bold": 31,
@@ -858,11 +866,11 @@
   }
  },
  "total": {
-  "bold": 3273,
+  "bold": 3269,
   "caps": 256,
-  "em_dash": 2274,
+  "em_dash": 2268,
   "unwanted_stop": 14,
   "version_history": 11,
-  "words": 195100
+  "words": 194901
  }
 }
