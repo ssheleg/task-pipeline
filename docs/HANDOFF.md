@@ -27,8 +27,10 @@
   fix probed against the commit before it (its new test fails there); IP gate on the added lines: pass (attempt 1).
   Blind rounds 1 to 3 (attempt 1) and 4 to 14 (attempt 2, 2026-11-30, a fresh unit and a fresh seam reader each, on
   the subscription): round 6 clean on both tiers and round 9's unit tier clean; seam clean in rounds 10 to 12, unit clean in rounds 13 and 14 (the finish line); rounds 4, 5, 7, 8, 9 (seam), 10 and 12 (unit) found blocking items, all fixed with tests
-  (`docs/evidence/verification.md`, v1.123.0 section). `npm test` on the final head through `studio slot build`: its
-  exit line goes in a comment on PR #208 once the run ends (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
+  (`docs/evidence/verification.md`, v1.123.0 section). Full `npm test`: green (`all green`, `EXIT 0`) on
+  083e3d1 through `studio slot build`; on 9908bca the slot was not granted in two hours (the Fabric release train
+  held the heavy token), so the affected suites ran there instead, all PASS, in a clone without tags (PR #208
+  comment 7268006452) (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
   order is the train's, and hosted CI is blocked by the GitHub billing lock.
 - **Attempt 2 (2026-11-30).** Resumed after the Studio kernel panic of 22:27 UTC. Found PR #208 at fc87278 with no
   `npm test` run. Commits 81ed51f, d3bb594, faa8831, b47e09c, bd82a7e, 4db53af, 439e115, 083e3d1, 299f8a3, 9442a43, 4a1b670, 62f0160, 1306e2d, 0b4b3ac, 400f1aa, 2ba7601 and the round-14 docs commit.
@@ -41,7 +43,8 @@
   expires), B-319 (the non-blocking risks of rounds 4 to 6), B-320 (a retry back to an earlier failed head; abandoned
   attempts outside the cap), B-321 (round 9's risks). FW's estate adapter reading the stream table (strategy 3.6) is the cycle v2
   coordinator's.
-- **Next task.** After this PR merges (the train's order; the GitHub billing lock holds hosted CI, and `test/validate.py`
+- **Next task.** First, the full `npm test` on this branch's head through `studio slot build` when the slot frees,
+  its exit line on PR #208. After this PR merges (the train's order; the GitHub billing lock holds hosted CI, and `test/validate.py`
   fails on main and here only because v1.120.0 was tagged without its `retro.md` declaration, the release lead's
   item): B-317 together with FW `dispatch.py`/`judge_sub.py` passing `--changed` and `--heavy-token`, then B-321 (15),
   or what the cycle lead dispatches next.
