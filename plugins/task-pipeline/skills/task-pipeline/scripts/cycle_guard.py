@@ -14,7 +14,7 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
     plan freeze [--check-only]     check, need lessons-read.json, journal `plan-frozen` with the hash
     plan amend --reason R --by A   re-check, refuse a lowered reserve or raised token limits, journal it
     authorize --step --actor --route --provider --model --machine [--fallback-from S] [--request
-              --thread --tags a,b] [--usd X] [--exception E [--registry F]] [--pulse-dir D] [--dry-run]
+              --thread --tags a,b] [--usd X] [--exception E] [--pulse-dir D] [--dry-run]
                                    W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
     record --step --actor --outcome done|cut|failed|unfinished|queued|enqueue-failed --seconds N --cost-usd X [--session
            --account --pool --ref --finish --tokens-in --tokens-out]
@@ -32,9 +32,9 @@ Every refusal outside --dry-run and `plan check` journals a `refuse` event and r
 --step --reason --actor. A hook that fails leaves an undelivered record in alarms.jsonl, and `gate` stays
 shut until it is delivered (W-9). $CYCLE_GUARD_NOW (ISO, UTC) replaces the clock for fixtures.
 An exception (W-3 only, D-41) applies only when named with --exception, and only when the committed registry
-(cycle-exceptions/1: --registry, else the plan's hooks.registry, else tools/cycle/exceptions.json, always inside
-the cycle directory's checkout) holds an identical entry, read from HEAD's blob, a regular file whose bytes on disk
-equal it (D-60); `plan check`
+(cycle-exceptions/1 at tools/cycle/exceptions.json in the cycle directory's checkout, no override) holds an
+identical entry, read from HEAD's blob, a regular file whose bytes on disk equal it, and that blob equal to the
+one on origin's default branch after a bounded fetch (D-60; an unreachable origin refuses); `plan check`
 and `plan freeze` refuse a plan exception the registry does not hold.
 Not in this build (WP-8): `audit --observed` (exit 2, never a silent pass) and W-11 pulses (--pulse-dir is
 accepted and journaled, not checked).
@@ -47,8 +47,10 @@ import json
 import math
 import os
 import shlex
+import signal
 import subprocess
 import sys
+import time
 import uuid
 
 try:
@@ -62,22 +64,29 @@ ROUTES = ("subscription", "tokens")
 PROVIDERS = ("claude-code", "codex", "kimi-code", "openrouter")
 FAMILY = {"claude-code": "anthropic", "codex": "openai", "kimi-code": "moonshot"}
 TOKEN_ROLES = ("spec-author", "verdict")
-NEVER_EXEMPT = ("builder", "analyst", "judge", "spec-author")
+NEVER_EXEMPT = ("builder", "analyst", "spec-author")
 STAGES = tuple([f"I{n}" for n in range(1, 8)] + [f"D{n}" for n in range(1, 6)]
                + [f"B{n}" for n in range(1, 6)] + [f"K{n}" for n in range(1, 6)]
-               + [f"R{n}" for n in range(1, 4)] + [f"L{n}" for n in range(1, 9)])
+               + [f"R{n}" for n in range(1, 4)] + [f"L{n}" for n in range(1, 9)] + ["L4a"])
+# D-42: `judge` in reserve.roles exempts only judges of these stages, which draw on reserve.closing.
+CLOSING_STAGES = ("L4a", "L5", "L6", "L7", "L8")
+CLOSING_DIMS = ("judge_calls", "session_minutes")
 ENVELOPE_STAGES = tuple([f"I{n}" for n in range(1, 8)] + ["D1", "D2", "D3"])
 GATE_TYPES = ("judge", "mechanical", "final-verdict")
 OUTCOMES = ("done", "cut", "failed", "unfinished", "queued", "enqueue-failed")
 # `queued` (the dispatcher's record after `studio idle queue --add`) journals the call and keeps the reservation
 # open for the session's own close; `enqueue-failed` journals it and frees it, since no session started.
 OPEN_OUTCOMES = ("queued",)
+# A call settles its authorize only with one of these, named explicitly (W-8): a call with no outcome settles nothing.
+TERMINAL_OUTCOMES = tuple(o for o in OUTCOMES if o not in OPEN_OUTCOMES)
 EVIDENCE = ("studio-absent", "idle-stop", "dispatch-ended", "process-exit")
 # Events a caller may journal with `record --event` or `--import`: observations, never grants.
 OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill", "fallback", "degraded",
                    "owner-touch", "plan-item", "small-fix", "stop", "deviation", "control-takeover",
                    "control-handback", "seal-boundary", "seal", "seal-final", "judge")
 IMPORT_EVENTS = OBSERVED_EVENTS + ("call",)
+# A call's provenance: its authorize fixes all four, a call may repeat them, never change them (W-12).
+PROVENANCE = ("route", "provider", "model", "machine")
 EXPIRY_GRACE_MIN = 15
 GATE_TIMEOUT = 900
 REASONING_DEFAULT = 12000  # the token caller's default reasoning cap inside max_tokens
@@ -202,6 +211,7 @@ REGISTRY_SCHEMA = "cycle-exceptions/1"
 REGISTRY_DEFAULT = os.path.join("tools", "cycle", "exceptions.json")
 REGISTRY_FIELDS = ("rule", "role", "requests", "iteration", "owner_word")
 GIT_TIMEOUT = 20
+ORIGIN_TIMEOUT = 10  # D-60: the bounded fetch of origin's default branch, in seconds, for all its calls together
 
 
 def _git_env():
@@ -223,6 +233,67 @@ def _git(cwd, *args, binary=False):
     except (OSError, subprocess.SubprocessError):
         return None
     return p
+
+
+def _git_net(cwd, deadline, *args):
+    """A git call that may reach origin, bounded by deadline (time.monotonic()): no prompt, its own process group,
+    killed whole when time runs out. None when it cannot run or runs out of time."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    env = dict(_git_env(), GIT_TERMINAL_PROMPT="0")
+    try:
+        p = subprocess.Popen(["git", "--no-replace-objects", "-C", cwd] + list(args), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", env=env,
+                             start_new_session=True)
+    except OSError:
+        return None
+    try:
+        out, err = p.communicate(timeout=left)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        return None
+    return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+
+def origin_mismatch(root, rel, head_blob):
+    """None when HEAD's registry blob is the one on origin's default branch, read after a bounded fetch (D-60);
+    else why not. An unreachable origin, one that names no default branch, or a branch without the file refuses:
+    an unmerged registry edit grants nothing."""
+    deadline = time.monotonic() + ORIGIN_TIMEOUT
+    url = _git(root, "config", "--get", "remote.origin.url")
+    if url is None or url.returncode != 0 or not url.stdout.strip():
+        # Without a configured remote git would read a directory named origin as a repository path.
+        return "the checkout has no origin remote, so the registry cannot be shown merged"
+    ls = _git_net(root, deadline, "ls-remote", "--symref", "origin", "HEAD")
+    if ls is None or ls.returncode != 0:
+        return f"origin is unreachable within {ORIGIN_TIMEOUT} s, so the registry cannot be shown merged"
+    ref = sha = None
+    for ln in ls.stdout.splitlines():
+        head, _, name = ln.partition("\t")
+        if name.strip() != "HEAD":
+            continue
+        if head.startswith("ref: "):
+            ref = head[len("ref: "):].strip()
+        elif len(head.strip()) in (40, 64):
+            sha = head.strip()
+    if not ref or not ref.startswith("refs/heads/") or not sha:
+        return "origin names no default branch, so the registry cannot be shown merged"
+    have = _git(root, "cat-file", "-e", f"{sha}^{{commit}}")
+    if have is None or have.returncode != 0:
+        f = _git_net(root, deadline, "fetch", "--quiet", "--no-tags", "origin", ref)
+        have = _git(root, "cat-file", "-e", f"{sha}^{{commit}}")
+        if f is None or f.returncode != 0 or have is None or have.returncode != 0:
+            return (f"origin's default branch {ref} cannot be fetched within {ORIGIN_TIMEOUT} s, so the registry "
+                    "cannot be shown merged")
+    ob = _git(root, "rev-parse", "--verify", "--quiet", f"{sha}:{rel}")
+    blob = ob.stdout.strip() if ob is not None and ob.returncode == 0 else None
+    if blob != head_blob:
+        return (f"the registry in HEAD differs from origin's default branch {ref} at {sha[:12]}"
+                + ("" if blob else " (no registry there)") + ": an unmerged registry grants nothing")
+    return None
 
 
 def git_root(path):
@@ -250,10 +321,9 @@ def project_checkout(root):
     return True
 
 
-def registry_path(cy, plan, arg=None):
-    """(the registry this command reads, the checkout it must sit in): --registry (relative to the working
-    directory), else the plan's hooks.registry, else tools/cycle/exceptions.json, both relative to the git root of
-    the cycle directory. The registry is always the cycle checkout's own: no caller picks another repository."""
+def registry_path(cy):
+    """(the registry, the checkout it sits in): tools/cycle/exceptions.json under the git root of the cycle
+    directory, the only path D-60 reads. No flag, plan field or variable picks another file or repository."""
     root = git_root(cy.dir)
     if root:
         # The cycle directory must sit inside the project's checkout: a repository made in the cycle directory
@@ -261,51 +331,54 @@ def registry_path(cy, plan, arg=None):
         rr, cd = os.path.realpath(root), os.path.realpath(cy.dir)
         if rr == cd or rr.startswith(cd + os.sep) or not project_checkout(rr):
             root = None
-    if arg:
-        return os.path.abspath(arg), root
-    hook = ((plan.get("hooks") or {}) if isinstance(plan, dict) else {}).get("registry")
-    rel = hook if isinstance(hook, str) and hook.strip() else REGISTRY_DEFAULT
-    if os.path.isabs(rel):
-        return rel, root
-    return (os.path.join(root, rel) if root else None), root
+    return (os.path.join(root, REGISTRY_DEFAULT) if root else None), root
 
 
 def registry_blob(path, root):
-    """(the committed bytes, None) when path is a regular file tracked in HEAD of the cycle's checkout and its
-    bytes on disk equal that blob, else (None, why not). The bytes parsed are HEAD's, never the disk's, so an edit
-    git does not report (skip-worktree, assume-unchanged), a symlink or a staged change grants nothing
-    (fabric-workspace tools/cycle/fable_call.py registry_committed, made stricter)."""
+    """(the committed bytes, None, the blob id and the path git knows) when path is a regular file tracked in HEAD
+    of the cycle's checkout and its bytes on disk equal that blob, else (None, why not, None, None). The bytes
+    parsed are HEAD's, never the disk's, so an edit git does not report (skip-worktree, assume-unchanged), a
+    symlink or a staged change grants nothing (fabric-workspace tools/cycle/fable_call.py registry_committed, made
+    stricter). Whether origin holds the same blob is origin_mismatch's, asked after the parse."""
     if not root:
         return None, ("the cycle directory is in no git checkout of the project (none; its own repository; a "
                       "repository nested in another checkout; or a .git that points at another repository), so no "
-                      "committed registry can be read")
-    if not path or not os.path.lexists(path):
-        return None, f"no registry file at {path}"
+                      "committed registry can be read"), None, None
+    # The blob is read at the literal canonical Git path, never at where the disk resolves it: a symlinked
+    # ancestor (tools, tools/cycle) would point both the HEAD and the origin reads at another merged file (Codex
+    # round 2 on PR #207). So the path must be the canonical one under root, and no component of it a symlink.
+    if not path or os.path.normpath(path) != os.path.normpath(os.path.join(root, REGISTRY_DEFAULT)):
+        return None, f"the registry {path} is not {REGISTRY_DEFAULT} of the checkout {root}", None, None
+    parts = REGISTRY_DEFAULT.split(os.sep)
+    for i in range(1, len(parts)):
+        anc = os.path.join(root, *parts[:i])
+        if os.path.islink(anc):
+            return None, (f"the registry's ancestor {os.path.join(*parts[:i])} is a symlink: a redirected path "
+                          "grants nothing"), None, None
+    if not os.path.lexists(path):
+        return None, f"no registry file at {path}", None, None
     if os.path.islink(path) or not os.path.isfile(path):
-        return None, f"the registry {path} is not a regular file"
+        return None, f"the registry {path} is not a regular file (a symlink or another kind)", None, None
     real_root = os.path.realpath(root)
-    rel = os.path.relpath(os.path.realpath(path), real_root)
-    if rel == ".." or rel.startswith(".." + os.sep) or os.path.isabs(rel):
-        return None, f"the registry {path} is outside the cycle directory's checkout {root}"
-    rel = rel.replace(os.sep, "/")
+    rel = "/".join(parts)
     t = _git(real_root, "ls-tree", "HEAD", "--", rel)
     if t is None or t.returncode != 0 or not t.stdout.strip():
-        return None, f"the registry {path} is not tracked in HEAD"
-    mode = t.stdout.split()[0]
+        return None, f"the registry {path} is not tracked in HEAD", None, None
+    mode, _, blob_id = t.stdout.split()[:3]
     if mode not in ("100644", "100755"):
-        return None, f"the registry {path} is not a regular file in HEAD (mode {mode})"
+        return None, f"the registry {path} is not a regular file in HEAD (mode {mode})", None, None
     b = _git(real_root, "cat-file", "blob", f"HEAD:{rel}", binary=True)
     if b is None or b.returncode != 0:
-        return None, f"the registry {path} cannot be read from HEAD"
+        return None, f"the registry {path} cannot be read from HEAD", None, None
     try:
         with open(path, "rb") as fh:
             disk = fh.read()
     except OSError as e:
-        return None, f"the registry {path} cannot be read: {e.__class__.__name__}"
+        return None, f"the registry {path} cannot be read: {e.__class__.__name__}", None, None
     st = _git(real_root, "status", "--porcelain", "--", rel)
     if disk != b.stdout or st is None or st.returncode != 0 or st.stdout.strip():
-        return None, f"the registry {path} has an uncommitted change"
-    return b.stdout, None
+        return None, f"the registry {path} has an uncommitted change", None, None
+    return b.stdout, None, blob_id, rel
 
 
 def load_registry(path, root, want_sha=False):
@@ -317,7 +390,7 @@ def load_registry(path, root, want_sha=False):
 
 
 def _load_registry(path, root):
-    blob, why = registry_blob(path, root)
+    blob, why, blob_id, rel = registry_blob(path, root)
     if why:
         return {}, why, None
     sha = hashlib.sha256(blob).hexdigest()
@@ -328,6 +401,9 @@ def _load_registry(path, root):
     if not isinstance(doc, dict) or doc.get("schema") != REGISTRY_SCHEMA or not isinstance(doc.get("exceptions"),
                                                                                           dict):
         return {}, f"the registry {path} is not {REGISTRY_SCHEMA} with an exceptions object", None
+    why = origin_mismatch(os.path.realpath(root), rel, blob_id)
+    if why:
+        return {}, why, None
     return doc["exceptions"], None, sha
 
 
@@ -346,15 +422,12 @@ def registry_mismatch(e, reg, why, path):
     return None
 
 
-def registry_problems(cy, plan, arg=None):
+def registry_problems(cy, plan):
     """W-3 problems of the plan's exceptions against the committed registry (D-60): one per exception."""
-    hook = (plan.get("hooks") or {}).get("registry") if isinstance(plan.get("hooks"), dict) else None
-    if hook is not None and not (isinstance(hook, str) and hook.strip()):
-        return [("W-3", f"hooks.registry is {hook!r}, not a path")]
     excs = [e for e in plan.get("exceptions") or [] if isinstance(e, dict)]
     if not excs:
         return []
-    path, root = registry_path(cy, plan, arg)
+    path, root = registry_path(cy)
     reg, why = load_registry(path, root)
     out = []
     for e in excs:
@@ -388,6 +461,10 @@ def rule_problems(p):
     reserve = p.get("reserve") or {}
     owner = owner_word_of(p)
 
+    hooks = p.get("hooks") if isinstance(p.get("hooks"), dict) else {}
+    if "registry" in hooks:
+        bad("W-3", f"hooks.registry is {hooks['registry']!r}: D-60 reads tools/cycle/exceptions.json only, with no "
+                   "override")
     if not num(budget.get("usd")):
         bad("W-7", "budget.usd is missing, negative or not finite")
     for k in ("token_roles", "token_requests"):
@@ -521,7 +598,11 @@ def rule_problems(p):
         roles = []
     for r in roles:
         if r in NEVER_EXEMPT:
-            bad("W-7", f"reserve.roles names {r}: builders, analysts, judges and the spec are never exempt")
+            bad("W-7", f"reserve.roles names {r}: builders, analysts and the spec are never exempt (judge exempts "
+                       "only the closing-stage judges, D-42)")
+    closing = reserve.get("closing", {})
+    if not isinstance(closing, dict) or any(k not in CLOSING_DIMS or not num(v) for k, v in closing.items()):
+        bad("W-7", f"reserve.closing must map {' and '.join(CLOSING_DIMS)} to non-negative numbers (D-42)")
     for s in steps:
         if s.get("role") == "verdict":
             r = reserve.get(s["id"])
@@ -534,7 +615,7 @@ def rule_problems(p):
             if "verdict" not in roles:
                 bad("W-7", "reserve.roles does not name verdict")
     for k, r in reserve.items():
-        if k != "roles" and k not in by_id:
+        if k not in ("roles", "closing") and k not in by_id:
             bad("W-7", f"reserve names {k}, not a planned step")
 
     # Envelope (D-27).
@@ -589,7 +670,7 @@ def amend_problems(old, new):
                 out.append(("W-7", f"amend drops reserve roles {', '.join(sorted(lost))}"))
             continue
         n = nres.get(k)
-        for dim in ("usd", "token_requests"):
+        for dim in ("usd", "token_requests") + CLOSING_DIMS:
             a = (r or {}).get(dim)
             b = (n or {}).get(dim) if isinstance(n, dict) else None
             if num(a) and (not num(b) or b < a):
@@ -754,6 +835,36 @@ def holds_slot(step):
             and str(step.get("machine", "")).startswith("studio"))
 
 
+def exempt_step(plan, step):
+    """Exempt from the W-7 stop (D-29, D-42): a role in reserve.roles, a judge only on a closing stage."""
+    roles = set((plan.get("reserve") or {}).get("roles") or [])
+    if step.get("role") == "judge":
+        return "judge" in roles and step.get("stage") in CLOSING_STAGES
+    return step.get("role") in roles and step.get("role") not in NEVER_EXEMPT
+
+
+def settled(evs):
+    """Reservation ids whose authorize has its own terminal call: the same reservation, actor and step, with an
+    explicit terminal outcome (W-8). Only such a call replaces what a release before it keeps counted (W-6, W-7); a
+    call under another actor or step, or with no outcome, leaves the release's minutes and USD counted."""
+    owner = {e["reservation"]: (e.get("step"), e.get("actor")) for e in evs
+             if e.get("event") == "authorize" and e.get("reservation")}
+    return {e["reservation"] for e in evs if e.get("event") == "call" and e.get("reservation")
+            and e.get("outcome") in TERMINAL_OUTCOMES
+            and owner.get(e["reservation"]) == (e.get("step"), e.get("actor"))}
+
+
+def step_usd(cy, evs, res, sid):
+    """What step sid has spent or holds in USD: its calls, its open reservations, and what a release before its
+    call keeps counted (W-6: two reservations together never pass the step's budget)."""
+    recorded = settled(evs)
+    out = sum(e["cost_usd"] for e in evs if e.get("event") == "call" and e.get("step") == sid and num(e.get("cost_usd")))
+    out += sum(r.get("usd_open", 0) for r in res.values() if r.get("step") == sid and num(r.get("usd_open")))
+    out += sum(e["usd_counted"] for e in evs if e.get("event") == "release" and e.get("step") == sid
+               and e.get("reservation") not in recorded and num(e.get("usd_counted")))
+    return out
+
+
 def token_requests(evs):
     """Every token request, one entry each: per step and actor, the larger of its tokens `authorize` events and its
     tokens `call` events, so a call nobody authorized, or a second call under one authorize, still counts."""
@@ -775,6 +886,7 @@ def usage(cy, evs, res):
     exempt_roles = set((plan.get("reserve") or {}).get("roles") or [])
     used = {"usd": 0.0, "token_requests": 0, "slots": 0, "session_minutes": 0.0, "judge_calls": 0}
     held = {"usd": 0.0, "token_requests": 0, "slots": 0, "session_minutes": 0.0, "judge_calls": 0}
+    recorded = settled(evs)
     for e in evs:
         if e.get("event") == "call":
             c = e.get("cost_usd")
@@ -784,9 +896,7 @@ def usage(cy, evs, res):
                 used["session_minutes"] += e["seconds"] / 60.0
         elif e.get("event") == "authorize" and e.get("role") == "judge":
             used["judge_calls"] += 1
-        elif e.get("event") == "release" and not any(
-                x.get("event") == "call" and x.get("reservation") == e.get("reservation")
-                and x.get("outcome") not in OPEN_OUTCOMES for x in evs):
+        elif e.get("event") == "release" and e.get("reservation") not in recorded:
             # Released before its call was recorded: the elapsed minutes and the reserved USD stay counted
             # until a late `record` replaces them.
             if num(e.get("minutes_counted")):
@@ -802,13 +912,39 @@ def usage(cy, evs, res):
     # Money and token requests set aside for exempt roles that have not drawn them yet.
     reserve = {"usd": 0.0, "token_requests": 0}
     for k, r in (plan.get("reserve") or {}).items():
-        if k == "roles" or not isinstance(r, dict):
+        if k in ("roles", "closing") or not isinstance(r, dict):
             continue
         drawn = any(e.get("event") == "authorize" and e.get("step") == k for e in evs)
         if not drawn:
             reserve["usd"] += r.get("usd", 0) if num(r.get("usd")) else 0
             reserve["token_requests"] += r.get("token_requests", 0) if num(r.get("token_requests")) else 0
+    # D-42: the closing reserve, less what the closing stages (L4a to L8) have drawn of it.
+    closing = (plan.get("reserve") or {}).get("closing")
+    closing = closing if isinstance(closing, dict) else {}
+    on_closing = lambda sid: (cy.step(sid) or {}).get("stage") in CLOSING_STAGES  # noqa: E731
+    drawn = {"judge_calls": sum(1 for e in evs if e.get("event") == "authorize" and e.get("role") == "judge"
+                                and on_closing(e.get("step"))),
+             "session_minutes": closing_minutes(cy, evs, res, on_closing)}
+    for k in CLOSING_DIMS:
+        reserve[k] = max(0.0, closing[k] - drawn[k]) if num(closing.get(k)) else 0
     return used, held, reserve, exempt_roles
+
+
+def closing_minutes(cy, evs, res, on_closing):
+    """Session minutes the closing stages have used or hold, counted as usage() counts them."""
+    out = 0.0
+    recorded = settled(evs)
+    for e in evs:
+        if not on_closing(e.get("step")):
+            continue
+        if e.get("event") == "call" and holds_slot(cy.step(e.get("step")) or {}) and num(e.get("seconds")):
+            out += e["seconds"] / 60.0
+        elif e.get("event") == "release" and e.get("reservation") not in recorded and num(e.get("minutes_counted")):
+            out += e["minutes_counted"]
+    for r in res.values():
+        if r.get("slot") and on_closing(r.get("step")):
+            out += max(0.0, r.get("minutes", 0) - r.get("minutes_used", 0))
+    return out
 
 
 def caps(plan):
@@ -817,15 +953,16 @@ def caps(plan):
 
 
 def stop_reasons(cy, evs, res):
+    """The STOP per dimension (D-42), {dimension: reason}: a step is refused only for a dimension it draws on."""
     used, held, reserve, _ = usage(cy, evs, res)
     c = caps(cy.plan)
-    out = []
+    out = {}
     spent = used["usd"] + held["usd"]
     if num(c["usd"]) and spent > 0 and spent >= c["usd"] - reserve["usd"] - 1e-9:
-        out.append(f"usd {round(used['usd'] + held['usd'], 6)} of {c['usd']} (reserve {reserve['usd']} kept)")
+        out["usd"] = f"usd {round(used['usd'] + held['usd'], 6)} of {c['usd']} (reserve {reserve['usd']} kept)"
     if num(c["session_minutes"]) and used["session_minutes"] + held["session_minutes"] >= c["session_minutes"]:
-        out.append(f"session_minutes {round(used['session_minutes'] + held['session_minutes'], 1)} of "
-                   f"{c['session_minutes']}")
+        out["session_minutes"] = (f"session_minutes {round(used['session_minutes'] + held['session_minutes'], 1)} "
+                                  f"of {c['session_minutes']}")
     return out
 
 
@@ -957,7 +1094,7 @@ def cmd_plan(a):
     probs = rule_problems(plan)
     if a.plan_cmd in ("check", "freeze"):
         # D-60: an exception holds only when the committed registry holds an identical entry.
-        probs += registry_problems(cy, plan, a.registry)
+        probs += registry_problems(cy, plan)
     if a.plan_cmd == "check":
         for rule, reason in probs:
             print(f"refused: {rule} {reason}")
@@ -1165,7 +1302,7 @@ def authorize_checks(cy, a, evs, res):
                 raise Refused("W-3", f"exception {a.exception} is not a valid W-3 exception for role {role} in "
                                      "this frozen plan (rule, role, iteration, owner_word)")
             # D-60: the plan's entry alone grants nothing; the committed registry must hold the same entry.
-            path, root = registry_path(cy, plan, a.registry)
+            path, root = registry_path(cy)
             reg, why, sha = load_registry(path, root, want_sha=True)
             m = registry_mismatch(excs[0], reg, why, path)
             if m:
@@ -1203,15 +1340,14 @@ def authorize_checks(cy, a, evs, res):
             attempts = (fbs[fb_index].get("budget") or {}).get("attempts", 1)
     if len(tried) >= attempts:
         raise Refused("W-6", f"step {a.step} used {len(tried)} of {attempts} attempts")
-    spent_step = sum(e.get("cost_usd", 0) for e in evs if e.get("event") == "call" and e.get("step") == a.step
-                     and num(e.get("cost_usd")))
+    spent_step = step_usd(cy, evs, res, a.step)  # calls, open reservations, released but unrecorded
     if fb_index is not None and chosen["route"] == "subscription" and not isinstance(chosen.get("budget"), dict):
         sb = {"usd": 0}  # a subscription fallback costs no money unless its entry says so
     worst = a.usd if a.usd is not None else sb.get("usd", 0)
     if a.usd is not None and a.usd > sb.get("usd", 0) + 1e-9:
         raise Refused("W-6", f"worst case {a.usd} USD is over step {a.step}'s {sb.get('usd', 0)} USD")
     if spent_step + worst > (step.get("budget") or {}).get("usd", 0) + 1e-9 and worst > 0:
-        raise Refused("W-6", f"step {a.step} spent {round(spent_step, 6)} USD; {worst} more passes its "
+        raise Refused("W-6", f"step {a.step} spent or held {round(spent_step, 6)} USD; {worst} more passes its "
                              f"{(step.get('budget') or {}).get('usd', 0)} USD")
 
     # W-10: a dispatch carries its links; a restart of the same step inherits them.
@@ -1232,14 +1368,19 @@ def authorize_checks(cy, a, evs, res):
                 raise Refused("W-10", f"missing tag {', '.join(missing)} (have {', '.join(tags) or 'none'})")
 
     # W-7: the cycle's dimensions, reserved atomically; exempt roles still count but are not stopped.
-    exempt = role in set((plan.get("reserve") or {}).get("roles") or [])
+    # Each dimension on its own (D-42): a step is refused only for a dimension it draws on.
+    exempt = exempt_step(plan, step)
     used, held, reserve, _ = usage(cy, evs, res)
     c = caps(plan)
     minutes = (step.get("budget") or {}).get("minutes", 0) if slot else 0
+    closing = step.get("stage") in CLOSING_STAGES  # draws on reserve.closing, so the closing reserve is its own
+    keep = {k: (0 if closing else reserve[k]) for k in CLOSING_DIMS}
     if not exempt:
         stops = stop_reasons(cy, evs, res)
-        if stops:
-            raise Refused("W-7", "STOP: " + "; ".join(stops))
+        drawn = [d for d, draws in (("usd", worst > 0), ("session_minutes", slot and minutes > 0)) if draws]
+        hit = [stops[d] for d in drawn if d in stops]
+        if hit:
+            raise Refused("W-7", "STOP: " + "; ".join(hit))
         if num(c["usd"]) and used["usd"] + held["usd"] + worst > c["usd"] - reserve["usd"] + 1e-9 and worst > 0:
             raise Refused("W-7", f"usd: {round(used['usd'] + held['usd'], 6)} used or held + {worst} passes the "
                                  f"cycle's {c['usd']} less the reserve {reserve['usd']}")
@@ -1247,14 +1388,18 @@ def authorize_checks(cy, a, evs, res):
                 and used["token_requests"] + 1 > c["token_requests"] - reserve["token_requests"]:
             raise Refused("W-7", f"token_requests: {used['token_requests']} used; the rest is the reserve's "
                                  f"({reserve['token_requests']})")
-        if role == "judge" and num(c["judge_calls"]) and used["judge_calls"] + 1 > c["judge_calls"]:
-            raise Refused("W-7", f"judge_calls: {used['judge_calls']} of {c['judge_calls']} used")
+        if role == "judge" and num(c["judge_calls"]) and used["judge_calls"] + 1 > c["judge_calls"] - keep["judge_calls"]:
+            raise Refused("W-7", f"judge_calls: {used['judge_calls']} of {c['judge_calls']} used"
+                                 + (f", {keep['judge_calls']} kept for the closing judges" if keep["judge_calls"]
+                                    else ""))
         if slot and num(c["slots"]) and held["slots"] + 1 > c["slots"]:
             raise Refused("W-7", f"slots: {held['slots']} of {c['slots']} held until verified termination")
-        if slot and num(c["session_minutes"]) and \
-                used["session_minutes"] + held["session_minutes"] + minutes > c["session_minutes"] + 1e-9:
+        if slot and num(c["session_minutes"]) and used["session_minutes"] + held["session_minutes"] + minutes > \
+                c["session_minutes"] - keep["session_minutes"] + 1e-9:
             raise Refused("W-7", f"session_minutes: {round(used['session_minutes'] + held['session_minutes'], 1)} "
-                                 f"used or held + {minutes} passes {c['session_minutes']}")
+                                 f"used or held + {minutes} passes {c['session_minutes']}"
+                                 + (f" less {round(keep['session_minutes'], 1)} kept for the closing stages"
+                                    if keep["session_minutes"] else ""))
     return {"step": a.step, "actor": a.actor, "role": role, "route": a.route, "provider": a.provider,
             "model": a.model, "machine": a.machine, "usd_open": worst, "slot": slot, "minutes": minutes,
             "minutes_used": 0, "at": iso(now_dt()), "exempt": exempt,
@@ -1365,28 +1510,30 @@ def cmd_record(a):
         late = None
         if r is None:
             # A session released before its call was recorded: the authorize stands, nothing is left to settle.
-            calls = {e.get("reservation") for e in evs if e.get("event") == "call"
-                     and e.get("outcome") not in OPEN_OUTCOMES}
+            calls = settled(evs)
             late = next((e for e in reversed(evs) if e.get("event") == "release" and e.get("step") == a.step
                          and e.get("actor") == a.actor and e.get("reservation") not in calls), None)
             if late:
                 rid, r = late["reservation"], dict(late)
         cost = a.cost_usd if cost_known else ((step or {}).get("budget") or {}).get("usd", 0) or 0
-        ev = {"event": "call", "step": a.step, "actor": a.actor,
-              "route": (r or {}).get("route") or a.route or (step or {}).get("route"),
-              "provider": (r or {}).get("provider") or a.provider or (step or {}).get("provider"),
-              "model": a.model or (r or {}).get("model") or (step or {}).get("model"),
+        # W-12: a call claiming a route, provider, model or machine its authorize did not record is another call.
+        # It is journaled and counted as claimed, paired with nothing, and its reservation stays open.
+        moved = provenance_moved(r, {k: getattr(a, k) for k in PROVENANCE}) if r is not None else []
+        prov = {k: (getattr(a, k) if moved else None) or (r or {}).get(k) or getattr(a, k) or (step or {}).get(k)
+                for k in PROVENANCE}
+        ev = {"event": "call", "step": a.step, "actor": a.actor, **prov,
               "account": hashed_account(a.account),
-              "machine": (r or {}).get("machine") or a.machine or (step or {}).get("machine"),
               "session": a.session, "seconds": a.seconds, "cost_usd": cost, "cost_known": cost_known,
               "tokens_in": a.tokens_in, "tokens_out": a.tokens_out, "outcome": a.outcome, "ref": a.ref,
               "finish": a.finish}
         if a.pool:
             ev["pool"] = a.pool
-        if rid:
+        if rid and not moved:
             ev["reservation"] = rid
         cy.append({k: v for k, v in ev.items() if v is not None})
-        if r is not None and late is None and a.outcome in OPEN_OUTCOMES:
+        if moved:
+            pass  # paired with nothing: the reservation is the authorized call's, still owed
+        elif r is not None and late is None and a.outcome in OPEN_OUTCOMES:
             pass  # the dispatch is journaled; the reservation waits for the session's own close
         elif r is not None and late is None and a.outcome == "enqueue-failed":
             del res[rid]
@@ -1406,6 +1553,9 @@ def cmd_record(a):
         if r is None:
             return refuse(cy, "W-8", f"a call of {a.step} by {a.actor} with no authorize before it was journaled "
                                      "and counted", a.step, a.actor)
+        if moved:
+            return refuse(cy, "W-12", f"the call of {a.step} by {a.actor} claims {moved_text(moved)}: journaled and "
+                                      "counted, paired with no authorize", a.step, a.actor)
         sb = (step.get("budget") or {}).get("usd", 0)
         spent = sum(e.get("cost_usd", 0) for e in cy.events() if e.get("event") == "call"
                     and e.get("step") == a.step and num(e.get("cost_usd")))
@@ -1418,6 +1568,31 @@ def cmd_record(a):
     print(f"recorded: call {a.step} {a.outcome}" + ("" if cost_known else " (cost unknown: counted as the step's "
                                                                           "whole budget)"))
     return 0
+
+
+def provenance_moved(auth, claimed):
+    """[(field, claimed, authorized)] where a call's claimed provenance differs from its authorize's. A field the
+    call leaves out is the authorize's; one the authorize left out (an older journal) binds nothing."""
+    return [(k, claimed.get(k), auth.get(k)) for k in PROVENANCE
+            if claimed.get(k) is not None and auth.get(k) is not None and claimed.get(k) != auth.get(k)]
+
+
+def moved_text(moved):
+    return "; ".join(f"{k} {have!r} where its authorize recorded {want!r}" for k, have, want in moved)
+
+
+def call_problem(x):
+    """Why an imported call is not one `record` would journal, or None (W-8): an actor, an explicit outcome of
+    OUTCOMES and, when given, seconds and cost_usd, each a finite non-negative number, never a string. A watcher's
+    fallback line leaves both numbers out; record_import counts them as the step's whole budget."""
+    if not (isinstance(x.get("actor"), str) and x["actor"].strip()):
+        return "actor"
+    if x.get("outcome") not in OUTCOMES:
+        return "outcome"
+    for k in ("seconds", "cost_usd"):
+        if x.get(k) is not None and not num(x[k]):
+            return k
+    return None
 
 
 def record_import(cy, a):
@@ -1434,13 +1609,16 @@ def record_import(cy, a):
             x = json.loads(raw)
         except ValueError:
             x = None
-        if not (isinstance(x, dict) and x.get("event") in IMPORT_EVENTS and isinstance(x.get("step"), str)):
+        if not (isinstance(x, dict) and x.get("event") in IMPORT_EVENTS and isinstance(x.get("step"), str)) \
+                or (x.get("event") == "call" and call_problem(x)):
             bad.append(n)
             continue
         recs.append((hashlib.sha256(canon(x).encode("utf-8")).hexdigest()[:24], x))
     if bad:
-        raise Usage(f"--import {a.import_file}: lines {', '.join(map(str, bad))} are not watcher events; nothing "
-                    "imported")
+        raise Usage(f"--import {a.import_file}: line{'s' if len(bad) > 1 else ''} {', '.join(map(str, bad))} "
+                    f"{'are no watcher events' if len(bad) > 1 else 'is no watcher event'} (a call needs an actor "
+                    f"and an outcome of {', '.join(OUTCOMES)}; seconds and cost_usd, when given, are numbers); "
+                    "nothing imported")
     src = os.path.basename(a.import_file)
     with cy.lock():
         evs = cy.events()
@@ -1448,12 +1626,36 @@ def record_import(cy, a):
             print("refused: W-8 the journal is sealed (seal-final)")
             return 3
         seen = {e.get("import_id") for e in evs if e.get("import_id")}
+        # W-12: an imported call under an authorize's reservation and actor carries that authorize's provenance.
+        # One that claims another route, provider, model or machine refuses the whole file, before anything lands.
+        auth_of = {(e.get("reservation"), e.get("actor")): e for e in evs
+                   if e.get("event") == "authorize" and e.get("reservation")}
+        fill = {}
+        for iid, x in recs:
+            au = auth_of.get((x.get("reservation"), x.get("actor"))) if x.get("event") == "call" else None
+            if au is None or au.get("step") != x.get("step"):
+                continue
+            moved = provenance_moved(au, x)
+            if moved:
+                return refuse(cy, "W-12", f"--import {src}: the call of {x['step']} by {x.get('actor')} under "
+                                          f"reservation {x.get('reservation')} claims {moved_text(moved)}; "
+                                          "nothing imported", x["step"], x.get("actor"))
+            fill[iid] = {k: au[k] for k in PROVENANCE if x.get(k) is None and au.get(k) is not None}
         n = 0
         for iid, x in recs:
             if iid in seen:
                 continue
             seen.add(iid)
             ev = {k: v for k, v in x.items() if k not in ("at", "iteration")}
+            ev.update(fill.get(iid, {}))
+            if ev.get("event") == "call":
+                # As `record` does for cost: an unknown cost or duration counts as its step's whole budget.
+                sb = ((cy.step(ev["step"]) if not cy.plan_error else None) or {}).get("budget") or {}
+                if ev.get("cost_usd") is None:
+                    ev.update(cost_usd=sb.get("usd", 0) if num(sb.get("usd")) else 0, cost_known=False)
+                if ev.get("seconds") is None:
+                    ev.update(seconds=sb.get("minutes", 0) * 60 if num(sb.get("minutes")) else 0,
+                              seconds_known=False)
             ev.update({"import_id": iid, "imported_from": src, "source_at": x.get("at")})
             if "account" in ev:
                 ev["account"] = hashed_account(ev["account"])
@@ -1520,31 +1722,65 @@ def family_of(provider, model):
     return FAMILY.get(provider)
 
 
+def paired_calls(evs, sid):
+    """(authorize events of step sid, the terminal call of each, None where it has none). A call pairs with an
+    authorize only by the same reservation id and the same actor (W-8): a call recorded with no authorize before it
+    (a ghost) or under another actor's reservation pairs with nothing."""
+    auths = [e for e in evs if e.get("event") == "authorize" and e.get("step") == sid]
+    calls = {}
+    for e in evs:
+        if (e.get("event") == "call" and e.get("step") == sid and e.get("reservation")
+                and e.get("outcome") in TERMINAL_OUTCOMES):
+            calls[(e["reservation"], e.get("actor"))] = e  # the newest terminal call of a reservation
+    return auths, [calls.get((x.get("reservation"), x.get("actor"))) if x.get("reservation") else None
+                   for x in auths]
+
+
 def judge_gate(cy, evs, g):
     for j in g["judges"]:
         jstep = cy.step(j)
-        calls = [e for e in evs if e.get("event") == "call" and e.get("step") == j and e.get("outcome") == "done"]
-        if not calls:
-            raise Refused("W-12", f"judge {j} has no done call with a judge-verdict/1 file")
-        p = _ref_path(cy, calls[-1].get("ref"))
+        auths, terminal = paired_calls(evs, j)
+        pairs = sorted(((au, e) for au, e in zip(auths, terminal) if e is not None and e.get("outcome") == "done"),
+                       key=lambda x: evs.index(x[1]))
+        if not pairs:
+            raise Refused("W-12", f"judge {j} has no done call, paired with its authorize, with a judge-verdict/1 "
+                                  "file")
+        # Who judged, on what, is the authorize's: the guard checked it against the plan. The paired call only
+        # carries the ref; a provenance it claims (an imported or hand-written line) changes nothing (W-12).
+        auth, call = pairs[-1]
+        p = _ref_path(cy, call.get("ref"))
         v = _load(p) if p else None
         if not isinstance(v, dict) or v.get("schema") != "judge-verdict/1":
             raise Refused("W-12", f"judge {j}'s ref is not a readable judge-verdict/1 file")
+        # The file binds to this iteration and this judge step; a stale or borrowed verdict judges nothing.
+        if v.get("iteration") != cy.iteration or v.get("step") != j:
+            raise Refused("W-12", f"judge {j}'s verdict file is bound to {v.get('iteration')!r} step "
+                                  f"{v.get('step')!r}, not {cy.iteration!r} step {j!r}")
         if v.get("call_failed") or v.get("verdict") not in ("pass", "pass-with-fixes"):
             raise Refused("W-12", f"judge {j} verdict is {v.get('verdict')!r}" + (" (call failed)" if v.get(
                 "call_failed") else ""))
         if v.get("blocking"):
             raise Refused("W-12", f"judge {j} lists {len(v['blocking'])} blocking point(s)")
-        judge = v.get("judge") or {}
-        if judge.get("route") not in (None, "subscription"):
-            raise Refused("W-12", f"judge {j} ran on {judge.get('route')}, not a subscription")
+        judge = v.get("judge") if isinstance(v.get("judge"), dict) else {}
+        moved = provenance_moved(auth, call)
+        if moved:
+            raise Refused("W-12", f"judge {j}'s call claims {moved_text(moved)}")
+        if judge.get("route") not in (None, "subscription") or auth.get("route") != "subscription":
+            raise Refused("W-12", f"judge {j} ran on {auth.get('route')}, not a subscription")
+        # Who judged is the journal's: the caller authorize recorded. The file may repeat it, never change it.
+        jactor = auth.get("actor")
+        jfam = family_of(auth.get("provider"), auth.get("model"))
+        for k, have, want in (("actor", judge.get("actor"), jactor), ("family", judge.get("family"), jfam),
+                              ("provider", judge.get("provider"), auth.get("provider"))):
+            if have is not None and have != want:
+                raise Refused("W-12", f"judge {j}'s verdict file names {k} {have!r}; the journal recorded "
+                                      f"{want!r} for its call")
         builders = [s for s in cy.plan["steps"] if j in (s.get("judges") or [])]
         if jstep.get("cross_family_of") and cy.step(jstep["cross_family_of"]) not in builders:
             builders.append(cy.step(jstep["cross_family_of"]))
-        jactor = judge.get("actor") or calls[-1].get("actor")
-        jfam = judge.get("family") or family_of(calls[-1].get("provider"), calls[-1].get("model"))
         for b in builders:
-            bcalls = [e for e in evs if e.get("event") == "call" and e.get("step") == b["id"]]
+            # The builder's side counts its authorizations and its calls both, so neither can hide a family.
+            bcalls = [e for e in evs if e.get("event") in ("authorize", "call") and e.get("step") == b["id"]]
             if any(e.get("actor") == jactor for e in bcalls):
                 raise Refused("W-12", f"judge {j} actor {jactor} also built {b['id']}")
             if jstep.get("cross_family_of") == b["id"]:
@@ -1574,7 +1810,9 @@ def mechanical_gate(cy, g, repos):
 
 def final_gate(cy, evs, g):
     sid = g["step"]
-    calls = [e for e in evs if e.get("event") == "call" and e.get("step") == sid]
+    # Only a call paired with its authorize counts (W-8): a ghost receipt closes nothing.
+    _, terminal = paired_calls(evs, sid)
+    calls = sorted((e for e in terminal if e is not None), key=evs.index)
     for e in reversed(calls):
         ref = e.get("ref") or ""
         if e.get("route") == "tokens" and e.get("outcome") == "done" and "@" in ref:
@@ -1587,8 +1825,7 @@ def final_gate(cy, evs, g):
     # Only a fallback the guard authorized counts (it carries fallback_index), and its actor's call must be journaled.
     fb_actors = {e.get("actor") for e in evs if e.get("event") == "fallback" and e.get("step") == sid
                  and e.get("fallback_index") is not None and not e.get("imported_from")}
-    fell = any(e.get("event") == "call" and e.get("step") == sid and e.get("actor") in fb_actors
-               and e.get("outcome") == "done" for e in evs)
+    fell = any(e.get("actor") in fb_actors and e.get("outcome") == "done" for e in calls)
     if isinstance(nf, dict) and nf.get("final") is False and fell:
         return {"type": "final-verdict", "step": sid, "final": False, "ruling": "verdict-not-final.json",
                 "passed": True}
@@ -1626,14 +1863,17 @@ def cmd_gate(a):
         if not gl:
             raise Refused("W-13", f"stage {a.stage} declares no gate in the frozen plan")
         for s in cy.plan["steps"]:
-                if s.get("stage") != a.stage:
-                    continue
-                n_auth = sum(1 for e in evs if e.get("event") == "authorize" and e.get("step") == s["id"])
-                n_call = sum(1 for e in evs if e.get("event") == "call" and e.get("step") == s["id"]
-                             and e.get("outcome") not in OPEN_OUTCOMES)  # a queued dispatch has not run yet
-                if n_call == 0 or n_call < n_auth:
-                    raise Refused("W-8", f"step {s['id']} has {n_auth} authorize and {n_call} call events: every "
-                                         "call is journaled before its stage closes")
+            if s.get("stage") != a.stage:
+                continue
+            # Each authorize closed by its own terminal call (same reservation, same actor; a queued dispatch has
+            # not run yet); a ghost call pairs with nothing and closes nothing.
+            auths, terminal = paired_calls(evs, s["id"])
+            open_ = [x for x, t in zip(auths, terminal) if t is None]
+            if not auths or open_:
+                who = ", ".join(f"{x.get('actor')} ({x.get('reservation')})" for x in open_)
+                raise Refused("W-8", f"step {s['id']} has {len(auths)} authorize and {len(auths) - len(open_)} "
+                                     "paired call events" + (f"; open: {who}" if who else "")
+                                     + ": every authorize is closed by its own call before its stage closes")
         return gl, [judge_gate(cy, evs, g) if g["type"] == "judge" else final_gate(cy, evs, g)
                     if g["type"] == "final-verdict" else None for g in gl]
 
@@ -1739,7 +1979,7 @@ def cmd_status(a):
     for e in evs:
         if e.get("event") == "gate":
             gates[e.get("stage")] = {"passed": True, "final": e.get("final", True), "at": e.get("at")}
-    stops = stop_reasons(cy, evs, res) if h else []
+    stops = list(stop_reasons(cy, evs, res).values()) if h else []
     doc = {"schema": "cycle-status/1", "iteration": cy.iteration, "kind": cy.plan.get("kind"),
            "frozen": h is not None, "plan_sha256": plan_hash(cy.plan),
            "plan_intact": h is not None and h == plan_hash(cy.plan), "sealed": cy.sealed(evs),
@@ -1787,9 +2027,6 @@ def parser():
         common(x)
         if name == "freeze":
             x.add_argument("--check-only", action="store_true")
-        if name in ("check", "freeze"):
-            x.add_argument("--registry", help="the committed cycle-exceptions/1 file (default: the plan's "
-                                              "hooks.registry, else tools/cycle/exceptions.json in the checkout)")
         if name == "amend":
             x.add_argument("--reason", required=True)
             x.add_argument("--by", required=True)
@@ -1797,7 +2034,7 @@ def parser():
     common(au)
     for k in ("step", "actor", "route", "provider", "model", "machine"):
         au.add_argument("--" + k, required=True)
-    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception", "registry"):
+    for k in ("fallback-from", "request", "thread", "tags", "pulse-dir", "exception"):
         au.add_argument("--" + k)
     au.add_argument("--usd", type=float, help="the request's worst case in USD (default: the step budget)")
     au.add_argument("--dry-run", action="store_true", help="check only, write nothing")
