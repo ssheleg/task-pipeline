@@ -633,6 +633,17 @@ def amend_problems(old, new):
         o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
         if o and o.get("class") == "heavy" and s.get("class") != "heavy":
             out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
+    # A renamed or removed heavy step is caught by count: a stage never holds fewer heavy steps than when frozen.
+    def heavy_steps(plan):
+        n = {}
+        for s in plan.get("steps") or []:
+            if isinstance(s, dict) and s.get("class") == "heavy":
+                n[s.get("stage")] = n.get(s.get("stage"), 0) + 1
+        return n
+    now_heavy = heavy_steps(new)
+    for st, n in sorted(heavy_steps(old).items(), key=lambda kv: str(kv[0])):
+        if now_heavy.get(st, 0) < n and not any(p[0] == "S-1" and "heavy step" in p[1] for p in out):
+            out.append(("S-1", f"amend leaves stage {st} fewer heavy steps than {n}"))
     # A heavy gate keeps its class (matched by repo and command) and a stage never holds fewer heavy gates; its
     # command may change, since amend is the only way to fix one (W-13).
     def gates_of(gl):

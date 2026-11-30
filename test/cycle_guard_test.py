@@ -1404,6 +1404,21 @@ def heavy(*ids, tokens=None):
 
 
 class S1(Base):
+    def test_s1_amend_never_renames_a_heavy_step_light(self):
+        # Unit round 8: the light check matched steps by id, so renaming a heavy step to a new id with class light
+        # was amended and the step then authorized with no token.
+        c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
+        raw = json.dumps(c.plan()).replace("C2.B2.WP-1", "C2.B2.WP-1x")
+        p = json.loads(raw)
+        next(x for x in p["steps"] if x["id"] == "C2.B2.WP-1x")["class"] = "light"
+        c.write_plan(p)
+        res = c.g("plan", "amend", "--reason", "rename", "--by", "lead")
+        self.refused(res, "S-1")
+        self.assertIn("fewer heavy steps", res[1])
+        next(x for x in p["steps"] if x["id"] == "C2.B2.WP-1x")["class"] = "heavy"
+        c.write_plan(p)
+        self.ok(c.g("plan", "amend", "--reason", "rename, still heavy", "--by", "lead"))
+
     def test_s1_heavy_step_without_token_refused(self):
         c = Cycle(self, "slots", mutate=heavy("C2.B2.WP-1"))
         res = c.build(1, "b1")
