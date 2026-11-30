@@ -201,7 +201,7 @@ def declared_test_stage():
 def ledger_test_stage():
     """Failing a declaration, the stage the ledger itself calls the tests one."""
     for l in stage_lines:
-        m = re.match(r"stage:\s*(\S+)\s+([^—]*)", l)
+        m = re.match(r"stage:\s*(\S+)\s+(.*?)(?=\s+[—-]\s|$)", l)
         if m and re.search(r"test", m.group(2), re.I):
             return (m.group(1), None)
     return None
@@ -244,7 +244,7 @@ if command:
     # by history rather than by the current state is satisfied permanently. Found
     # by running the observer against this pipeline's own ledger, where an earlier
     # green sat above a later red and the gate waved it through.
-    if not re.search(r"—\s*exit\s+0\b", observed[-1]):
+    if not re.search(r"\s[—-]\s+exit\s+0\b", observed[-1]):
         print("block\t%s\tthe most recent observed run of `%s` did not exit 0"
               % (act, command))
         raise SystemExit(0)
