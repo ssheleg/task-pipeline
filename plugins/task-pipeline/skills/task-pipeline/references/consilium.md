@@ -31,6 +31,7 @@ Configuration, never code ([`model-tiering.md`](model-tiering.md), *Roles and mo
 ([`assets/consilium.example.json`](../assets/consilium.example.json)), whose placeholders the script refuses to call.
 Validators answer by tokens, one call each, never retried; a panelist with `"route": "subscription"` is an agent of
 the session whose verdict comes in by `--import ID=FILE`. The judge is the strongest model of the map, by tokens.
+Inside a cycle the panel is on the subscription and the judge has no allowed route yet ([`cycle-guard.md`](cycle-guard.md)).
 The author never sits on its own panel. People's text goes only to models the map allows. Each round has a cap
 (`max_usd_per_round`, the round's whole spend); over it the judge is skipped. Every call lands in the spend ledger
 (`--task`).

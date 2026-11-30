@@ -62,6 +62,9 @@ by default: the standing authorization recorded in the brief closes them
 and the run continues; where the project made them `manual`, the operator is asked once,
 the go names the gates it closes, and silence closes none.
 
+A cycle's envelope plan, frozen before intake, is amended there into the full plan,
+`scripts/cycle_guard.py plan amend` among the printed criteria ([`cycle-guard.md`](cycle-guard.md)).
+
 ## Wave 0 — the survey and the inventory
 
 **Harvest every source of open work, by id** ([`knowledge-sources.md`](knowledge-sources.md)
@@ -200,9 +203,9 @@ before choosing the next action. Neither code is proof of completion or authorit
 Research, the audit and the blind readings run in parallel agents; builds stay sequential
 wherever two of them share a seam ([`planning.md`](planning.md) → file ownership).
 
-Fix-behind lanes: under verify-behind, an executor with no forward node takes one landed
-file or module, one executor per lane, and runs passes on it until two in a row are
-clean, fixing or recording each finding; it yields when forward work widens.
+Fix-behind lanes (verify-behind): an idle executor takes one landed file or module,
+alone, and runs passes until two in a row are clean, fixing or recording each finding;
+it yields when forward work widens.
 
 **Verification does not wait for the wave.** A node is certified as soon as it lands, in
 the number of rounds its risk class sets, and a seam is checked once the last node on it

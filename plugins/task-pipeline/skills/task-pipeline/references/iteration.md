@@ -52,7 +52,7 @@ reason. "It is quick" is not one of the five entries.
 
 | # | Step | Produces | Done when |
 |---|---|---|---|
-| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id |
+| 1 | Survey (wave 0) | audit agents per area, plus a harvest of every board → `<topic>-inventory.json` | every source in the ledger was read, and every finding has evidence and an id; a cycle's envelope plan was frozen before intake (`plan freeze`) |
 | 2 | Module dossiers | one dossier per cluster of items, written in parallel | every inventory item sits in exactly one dossier |
 | 3 | Integration | the canvas of the next version ([`waves.md`](waves.md) → *The canvas*) | a pass changes no dossier, or the remaining conflict became a question |
 | 4 | Question round | answers from the sources, then one batch to the operator | every question is answered, assumed, or blocks a named node |
@@ -74,6 +74,9 @@ being tagged, and the operator's specific go or a standing authorization that na
 act. **Step 11 runs stage 8's verification trio** on what was released. Steps 12–13 close
 with stage 10. No gate in [`stages.md`](stages.md) is skipped. The cycle changes when each
 stage runs, and over what.
+
+A cycle with a route plan passes every step through `scripts/cycle_guard.py`: the
+envelope is frozen before intake, a refusal stops the step ([`cycle-guard.md`](cycle-guard.md)).
 
 **Before each cycle, check for parallel work on the same nodes.** In every target repository,
 list the open PRs and the recently merged ones by branch prefix. Include other CLIs' prefixes,
@@ -188,8 +191,8 @@ an unchanged tree and the loop-guard ceiling ([`certification.md`](certification
 risk class*, [`loop-guard.md`](loop-guard.md)). Readers stay blind: the diff, the packet
 and the contract, never the builder's reasoning.
 
-Under verify-behind ([`certification.md`](certification.md) → *Verify-behind*) the
-*Rounds* column gives way to the pass counter; free executors take fix-behind lanes.
+Under verify-behind ([`certification.md`](certification.md) → *Verify-behind*) a pass
+counter replaces *Rounds*; idle executors take fix-behind lanes.
 
 **Seam checks wait only for their seam group.** Nodes that share a seam are checked
 together once the last of them lands. Nodes on other seams do not wait.
@@ -301,18 +304,8 @@ given never decide who owns an id), when two keys could claim it, or when the co
 id (then it stays carried, and that is named). A monorepo that merged another repository's
 history therefore never takes that repository's origin.
 
-A re-key can only judge the projects already seen, so ownership is made recoverable: the
-re-keyed origin records its source key as `rekeyedFrom`. The first time that project is read
-with an origin of the same class key (by `add` or `rebuild`), or records the id itself, it
-takes the id back; the other origin keeps its place without it, and a `reclaimed:` line says
-so. Read means an origin with provenance that is not carried: a v1.95.0 origin under that key
-that could not be re-keyed is not a read, so the run that re-keys never hands the id back to
-it. Whichever verb runs first, the final owner is the project whose key the legacy store used,
-once that project is read. If that project already holds its own id for the class, nothing
-moves, and that is named. An origin that loses its id to the one-project or the one-class rule
-loses `rekeyedFrom` with it, so does an origin `record --replace` gives another id, and a
-re-key records a source only for an id it moved from the legacy origin; and no verb writes an index line the loader would refuse: `save`
-refuses instead, the previous index intact. The reasons are:
+How a re-keyed id goes back to its project (`rekeyedFrom`, `reclaimed:`) is at the end of
+`scripts/lessons.py`. The reasons are:
 
 - `checkout not read`: the checkout was not discovered, or a problem is owned by it. That
   problem may be an unreadable retro, a refused `git worktree list`, a shallow clone, a broken
@@ -331,98 +324,14 @@ refuses instead, the previous index intact. The reasons are:
   The same repository under another key still holds the commit, so it is not a stranger;
   `add` applies the same rule to its own checkout's old-key origin.
 
-The project key is the repository's own: the first-parent root of its default branch
-(`origin/HEAD`, then `main`, then `master`, then the branch `init.defaultBranch` names).
-Without any of them it is the main worktree's HEAD, read in the common directory, so every
-worktree gets one answer; then this checkout's HEAD. It is computed once per git common directory. A worktree on a branch that merged an unrelated history, or a
-checkout sitting on an orphan `gh-pages` branch, is still its project.
-
-**Counting.** `seen`, `projects` and `status` count re-derived origins and every carried origin
-except `checkout holds another project`. Those are kept, with their memory ids, but not counted.
-So a temporarily unreadable root never demotes a lesson two projects hold, and a stranger at a
-path, or one checkout under a new root commit, never makes a phantom second project. Derived
-fields are recomputed from the origins whenever the index is read; they are never trusted from
-disk.
-
-**Shallow clones.** A shallow checkout is never a source. It is a problem owned by that
-checkout, nothing is derived from it under its unstable key, and its origins are carried as
-`checkout not read`. A shallow check that does not answer is refused the same way, and since
-it taught nothing, it does not count as something read. `add`, `emit-observatory` and
-`record` refuse in a shallow clone, exit 1 and write nothing, and say to deepen it with
-`git fetch --unshallow`.
-
-**Known limit.** A project whose root commit changes, through a re-init or an unshallow, starts
-new store records: its old origins are carried as `checkout holds another project` with their
-memory ids, and the new origins start without one. The operator re-attaches by running
-`record` with the old id on the new origin, from the same checkout. That is allowed, because
-the new origin is of the same class key and the origin holding the id is carried as `checkout
-holds another project` with this checkout in its provenance. From any other checkout it is
-refused.
-
-Another checkout of the same project, even one reading the same retro path, decides nothing
-for an origin it never held. Problems carry their owner, a checkout or none, and are never
-matched by path prefix.
-
-**Memory ids.** A memory id belongs to `(project, classKey)`, the store's own identity, and
-never to a retro anchor:
-
-- A rotated or retitled entry keeps its id on the re-derived origin. The old anchor is carried.
-- A class key changed inside one entry does not inherit another key's id.
-- One id is one `(project, classKey)`. `record` refuses each of the following, exits 1 and
-  writes nothing:
-  - an id that another class key holds;
-  - an id that another project's origin holds (the refusal names that project), unless that
-    origin is carried as `checkout holds another project` and this checkout is in its
-    provenance (the re-attach above);
-  - a revision older than the one held;
-  - without `--replace`, a different id over the one the origin already holds.
-
-  It also refuses an id the index cannot hold, such as `mem:`, a quote, a backslash or a
-  space: that exits 2.
-- One id is one project's store record. Two projects may hold it only while one of them is
-  carried as `checkout holds another project`. When a rebuild would leave it on two live
-  projects (that checkout came back), the id stays on the earlier holder: the project the
-  previous index carried as `checkout holds another project` with it, else the smaller project
-  key. The other origin keeps its place without the id, and the run names it. `add` applies the
-  same rule against the index as it read it, so an add from an old clone never leaves the id on
-  both projects either.
-- Merged duplicate lines name every id they drop. Of two copies of one origin the higher
-  revision wins; on equal revisions, the lexically smaller id.
-- Ids compare on the part before `@`, revisions start at 1, and the highest revision wins.
-
-`emit-observatory` and `record` both use the origin of the project that holds the id. The run
-refuses to write if a memory id would vanish other than through `--prune-carried`.
-
-Unreadable sources are named under `not read`, by name rather than by absolute path. Every
-root, checkout, repository top, file given and directory is shown by its name — the index files
-home-relative, such as `~/.sshlg-skills/lessons/index.jsonl` — in every verb's messages, on stdout
-and stderr alike (the session's notes and a refusal too). `path` alone prints the path: that is
-its answer. A git question about one commit in one checkout is asked once per run. Only absolute paths are replaced, and only as whole
-path components, so a root given as `.` changes no other text. The index is split on `\n` only, and
-lesson/1 text refuses every line separator, including U+2028, U+2029 and U+0085. So no value
-can make a good index read as corrupt. The run
-exits 0 whenever anything was read: a retro, a checkout discovered in full, or a shallow
-checkout found. A readable root that holds no checkout also exits 0: the index is written,
-and every origin is carried. The run exits 1 only when nothing could be read because every
-root was missing or unreadable; then no index, lock directory or migration is touched. A held
-lock or an unreadable index is its own refusal. On the default path the one-time merge of a
-standalone index runs first, as for every verb.
-
-So does setting a corrupt index aside:
-- The file is kept whole as `.corrupt-<date>`.
-- Every line that still parses is salvaged into the live index.
-- Two lines for one class key are merged.
-- A memory id that only a bad line held is named in the output.
+The index's mechanics (the project key, counting, shallow clones, the known limit of a
+changed root commit, memory ids, names in messages, exit codes and a corrupt index set
+aside) live at the end of `scripts/lessons.py`, *The index's mechanics*.
 
 Unknown is never measured zero, and never measured gone.
 Two projects holding one class key make
-one lesson seen twice, status `candidate`. The index path is a parameter — `--index`, then
-`$TASK_PIPELINE_LESSONS`, then `~/.sshlg-skills/lessons/index.jsonl` **when
-`~/.sshlg-skills` already exists** — the family's machine-state directory, where `lessons/`
-is task-pipeline's by the family's own record — sshlg-skills board row B-181 and `docs/working-rules/state-json.md` → *Other members' files under `~/.sshlg-skills/`* (ssheleg/sshlg-skills#209, merged) — and otherwise
-`~/.task-pipeline/lessons/index.jsonl`, so a standalone install never creates the family's
-directory. When `~/.sshlg-skills` appears later, the first run moves the standalone index
-there once and says so. Nothing in this skill writes anywhere else under either.
+one lesson seen twice, status `candidate`. The index path: `--index`, `$TASK_PIPELINE_LESSONS`, then the family's or the standalone
+default (the rule, at the end of `scripts/lessons.py`).
 
 **Layer 2 — where the session lists a shared store.** An Observatory (the public engine,
 [passioncode-ai/project-observatory-dashboard](https://github.com/passioncode-ai/project-observatory-dashboard)),
@@ -447,12 +356,8 @@ rule 2 (no host identifiers) for exactly two fields, and nothing else:
 Rules 1, 3, 4 and 5 still bind every text field, on the estate as off it: no path at all,
 no code or value, no person's, company's, customer's or product's name, and a title that
 states the class rather than the incident. Never, in either layer, a transcript or a URL.
-`lessons.py` refuses what a pattern can see (paths, URLs, addresses, credential shapes, long
-hex or base64 runs, line breaks) in every text field and in a stage id given as a string (at
-most 32 characters, never blank), and any field lesson/1 does not name. A stage id an older
-index holds that fails those checks is normalised when the index is read (one line, cut to 32
-characters, or `stage`), and said, so the line and its memory id are never set aside; a name it cannot see stays the
-writer's duty. Off the estate (`retro.publish`) the relaxation ends: the whole origin is
+`lessons.py` refuses what a pattern can see (the list, at the end of the script); a name it
+cannot see stays the writer's duty. Off the estate (`retro.publish`) the relaxation ends: the whole origin is
 stripped.
 
 **Read, at stage 0 — source 7b of [`knowledge-sources.md`](knowledge-sources.md).**

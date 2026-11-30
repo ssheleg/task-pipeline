@@ -309,6 +309,19 @@
               "description": "Verify-behind only: the tree each round read. The clean streak counts only clean rounds on the last round's tree.",
               "items": {"type": "string", "minLength": 1}
             },
+            "ahead": {
+              "type": "array",
+              "description": "Verify-behind only: findings recorded ahead instead of fixed. Each entry names the earlier passes whose findings were read on the tree a later pass read again, and the row that holds them (`certify --ahead`).",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["passes", "ref"],
+                "properties": {
+                  "passes": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}},
+                  "ref": {"type": "string", "minLength": 1}
+                }
+              }
+            },
             "stuck": {
               "type": "boolean",
               "description": "Verify-behind only: 5 passes ran without 2 clean in a row. The node is parked and never done; another pass is refused."

@@ -2432,7 +2432,8 @@ def _():
     with_risk[1]["findings"] = [risk()]
     code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
     certify(None, with_risk, "--family", "google", workdir=d, same_tree=True)
-    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    code, out, _ = certify(None, three(), "--family", "anthropic", "--ahead", "B-999",
+                           workdir=d, same_tree=True)
     assert code == 0, out
     cert = _cert(d)["certification"]
     assert cert["clean"] == [True, False, True], "a pass carrying a risk read as clean: %s" % cert
@@ -2445,6 +2446,49 @@ def _():
     assert c != 0 and "1 of 2 consecutive clean" in o, "clean passes on two trees paired: " + o
     certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
     assert close_in(d)[0] == 0, "two clean passes on the final tree did not close"
+
+
+@case("verify-behind: a finding on an unchanged tree is fixed or recorded ahead before the next pass")
+def _():
+    with_risk = three()
+    with_risk[1]["findings"] = [risk()]
+    code, out, d = certify(behind_graph(), with_risk, "--family", "anthropic", git=True)
+    assert code == 0, out
+    # Nothing was committed, nothing recorded: two clean passes here would close the node
+    # over a finding nobody fixed or wrote down.
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d, same_tree=True)
+    assert code != 0 and "--ahead" in out, "a pass over an unrecorded finding ran: " + out
+    assert _cert(d)["certification"]["round"] == 1, "a refused pass was still written"
+    code, out, _ = certify(None, three(), "--family", "google", "--ahead", "B-998",
+                           workdir=d, same_tree=True)
+    assert code == 0, out
+    assert _cert(d)["certification"]["ahead"] == [{"passes": [1], "ref": "B-998"}], _cert(d)
+    # Recorded once is recorded: the next pass on the same tree needs no second row.
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "closable" in out, out
+    assert close_in(d)[0] == 0, "a recorded finding and two clean passes did not close"
+    # A fix commits a new tree: the finding's tree is behind, nothing is owed.
+    code, out, d2 = certify(behind_graph(), with_risk, "--family", "anthropic", git=True)
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d2)
+    assert code == 0 and "ahead" not in _cert(d2)["certification"], out
+
+
+@case("verify-behind: a STUCK node never closes, an authorized exception included")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    for fam in ("google", "anthropic"):
+        code, out, _ = certify(None, three(), "--family", fam, workdir=d, same_tree=True)
+        assert code == 0, out
+    # A hand edit the CLI never makes (a parked node is terminal): stuck, back to pending,
+    # and waived. The close itself still refuses, because stuck is never done.
+    gp = pathlib.Path(d) / "graph.json"
+    gr = json.loads(gp.read_text())
+    gr["nodes"][0]["certification"]["stuck"] = True
+    gr["nodes"][0]["exception"] = {"reason": "ship it", "by": "operator", "at": "x"}
+    gp.write_text(json.dumps(gr))
+    c, o = close_in(d)
+    assert c != 0 and "STUCK" in o, "a stuck node closed under an exception: " + o
+    assert _cert(d)["status"] != "done", _cert(d)
 
 
 @case("verify-behind: five passes without two clean in a row mark the node STUCK, parked, never done")
@@ -2568,6 +2612,10 @@ def _():
     assert _g.clean_streak(unknown) == 1 and not _g.clean_pair_in(unknown, 5)
     short = {"clean": [True, True, True], "trees": ["t1", "t1"]}
     assert _g.clean_streak(short) == 1 and not _g.clean_pair_in(short, 5)
+    # Lengths compared before the cut: six passes and five trees, sliced to five each,
+    # would pair the last two passes against other passes' trees.
+    long_ = {"clean": [False] * 4 + [True, True], "trees": ["t1"] * 5}
+    assert not _g.clean_pair_in(long_, 5), "a misaligned record made a pair"
     assert _g.clean_streak({"clean": [True, False], "trees": ["t1", "t1"]}) == 0
 
 

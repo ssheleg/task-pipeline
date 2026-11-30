@@ -13,8 +13,8 @@ is the only question an operator has when they open a repository they have not
 touched for a month.
 
 This skill answers it from a cold start (no brief, no REQ table, no module map
-required) and leaves a sidecar the next audit reads, plus a page a person reads
-when one is asked for.
+required) and leaves a sidecar the next audit reads, plus a page for a person
+on request.
 
 Done when: the *Exit criterion* below holds (every probe has a verdict, the sidecar
 is written, and the close is printed in its order).
@@ -52,8 +52,10 @@ is recorded `blind` and the run continues.
 
 Read `references/portable-method.md` before phase 4. It carries the standalone
 audit floor and needs neither a sibling skill nor network access. The companion
-task-pipeline audit, backlog and prioritisation references are optional deeper
-reading when installed; their absence never blocks this procedure.
+task-pipeline audit, backlog and prioritisation references are optional; their
+absence never blocks this procedure.
+
+Refusal phrase: "no diagnosis" / «без диагностики».
 
 ## The six phases
 

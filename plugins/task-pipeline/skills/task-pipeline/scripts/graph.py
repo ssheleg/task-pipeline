@@ -821,10 +821,31 @@ def clean_streak(cert):
 
 def clean_pair_in(cert, last):
     """True when the last `last` passes hold two consecutive clean passes on one tree."""
-    clean = list((cert or {}).get("clean") or [])[-last:]
-    trees = list((cert or {}).get("trees") or [])[-last:]
+    clean = list((cert or {}).get("clean") or [])
+    trees = list((cert or {}).get("trees") or [])
+    if len(trees) != len(clean):
+        # Compared before slicing: two lists of different lengths cut to the same length
+        # would line a pass up with another pass's tree.
+        return False
+    clean, trees = clean[-last:], trees[-last:]
     return any(clean[i] and clean[i + 1] and same_tree(trees[i], trees[i + 1])
-               for i in range(len(clean) - 1)) if len(trees) == len(clean) else False
+               for i in range(len(clean) - 1))
+
+
+def unrecorded_on(cert, tree):
+    """Earlier passes that were not clean on `tree` and whose findings no row holds yet.
+
+    A pass on the same tree means nothing was fixed, so what that pass found must have been
+    recorded ahead (`certify --ahead <row>`); otherwise two later clean passes would close
+    the node over a finding nobody fixed or wrote down."""
+    cert = cert or {}
+    clean = list(cert.get("clean") or [])
+    trees = list(cert.get("trees") or [])
+    if len(trees) != len(clean):
+        return []
+    held = {p for a in cert.get("ahead") or [] for p in a.get("passes") or []}
+    return [i + 1 for i, (c, t) in enumerate(zip(clean, trees))
+            if not c and same_tree(t, tree) and (i + 1) not in held]
 
 
 def behind_shortfall(node):
@@ -1743,7 +1764,7 @@ def cmd_producer(graph, args):
 def cmd_doctrine(graph, args):
     """Which doctrine this run actually read — B-061.
 
-    The bundle is 60 reference files. A run reads some subset and nothing recorded which,
+    The bundle is 61 reference files. A run reads some subset and nothing recorded which,
     so **a skipped file and a read one were indistinguishable** — the class every guard in
     this repository exists to catch, left standing over the doctrine itself.
 
@@ -1948,6 +1969,14 @@ def cmd_certify(graph, args):
                 "model families, so a second pass is a second opinion and not the first "
                 "repeated (references/certification.md → *Verify-behind*). Nothing was written."
                 % (nid, int(prior.get("round") or 0), family))
+        owed_rows = unrecorded_on(prior, tree)
+        ahead_ref = (args.ahead or "").strip()
+        if owed_rows and not ahead_ref:
+            die("%s: pass(es) %s found something on this same tree, so nothing was fixed: "
+                "record the findings ahead as a row with their evidence and name it "
+                "(`--ahead <row>`), or commit the fix first (references/certification.md → "
+                "*Verify-behind*). Nothing was written."
+                % (nid, ", ".join(str(p) for p in owed_rows)))
     # Under verify-behind a pass by another family on the same tree is a new reading, and
     # the second of the two clean passes is exactly that; the refusal below keeps its
     # meaning for a pass the SAME family would repeat.
@@ -1978,6 +2007,10 @@ def cmd_certify(graph, args):
         cert["families"] = prior_families + [family]
         cert["clean"] = list(prior.get("clean") or []) + [not failed and not findings_now]
         cert["trees"] = list(prior.get("trees") or []) + [tree or UNKNOWN_TREE]
+        cert["ahead"] = list(prior.get("ahead") or []) + (
+            [{"passes": owed_rows, "ref": ahead_ref}] if owed_rows else [])
+        if not cert["ahead"]:
+            del cert["ahead"]
         streak = clean_streak(cert)
         print("%s: pass %d of at least %d (family %s): %s; clean streak %d of %d on this tree"
               % (nid, len(cert["clean"]), MIN_PASSES, family,
@@ -2240,6 +2273,9 @@ def cmd_close(graph, args):
     # mutation, for the reason the failing-tier gate below is: a hand-shaped verdict must
     # not step around it. An authorized exception (`waive`) stays the only way past.
     short = node_shortfall(graph, node)
+    if verify_policy(graph) == VERIFY_BEHIND and (cert or {}).get("stuck"):
+        die("%s is STUCK (verify-behind): never done, an authorized exception included: "
+            "%s. Nothing was written." % (nid, STUCK_WAY))
     if short and not exc:
         die("%s is %s: %s; not closable yet. Run the next round with `graph.py certify`, "
             "or record an authorized exception with `waive`. Nothing was written."
@@ -2411,6 +2447,10 @@ def main(argv=None):
                         help="the model family that read this pass (a slug: anthropic, "
                              "google, moonshot...); required under verify-behind, where "
                              "consecutive passes alternate families")
+    p_cert.add_argument("--ahead", default=None,
+                        help="under verify-behind, the row that records the findings of an "
+                             "earlier pass on this same tree (nothing was fixed, so they "
+                             "were recorded ahead)")
     p_cert.add_argument("--ceiling", type=int, default=3,
                         help="failing rounds after which certify STOPS: the node is parked "
                              "with the evidence and the run records a blocker row and moves "
