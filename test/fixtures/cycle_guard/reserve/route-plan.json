@@ -1,0 +1,150 @@
+{
+ "schema": "route-plan/1",
+ "iteration": "cv2-i0",
+ "tags": [
+  "#cycle-v2",
+  "#cv2-i0"
+ ],
+ "kind": "full",
+ "pools": {
+  "agents": [
+   "studio-sshlg"
+  ],
+  "passioncode": [
+   "local",
+   "studio-sshlg"
+  ]
+ },
+ "hooks": {
+  "escalate": "python3 tools/cycle/alarm.py",
+  "plan_item": "python3 tools/cycle/big_plan.py set"
+ },
+ "budget": {
+  "usd": 30,
+  "token_roles": 2,
+  "token_requests": 2,
+  "slots": 4,
+  "session_minutes": 2400,
+  "judge_calls": 60
+ },
+ "reserve": {
+  "C5.L5.verdict": {
+   "usd": 10,
+   "token_requests": 1
+  },
+  "roles": [
+   "report",
+   "recovery",
+   "watcher",
+   "alarm",
+   "verdict"
+  ]
+ },
+ "steps": [
+  {
+   "id": "C1.D3.spec",
+   "stage": "D3",
+   "role": "spec-author",
+   "route": "tokens",
+   "provider": "openrouter",
+   "model": "anthropic/claude-fable-5.2",
+   "machine": "macbook",
+   "single_use": true,
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "reason": "D-3: OPUS finishes from the partial answer"
+    }
+   ],
+   "budget": {
+    "usd": 15,
+    "attempts": 1,
+    "minutes": 30,
+    "max_tokens": 40000,
+    "reasoning_max": 12000,
+    "word_cap": 11000
+   },
+   "judges": [
+    "C1.D3.judge-codex"
+   ],
+   "plan_item": "P1"
+  },
+  {
+   "id": "C1.D3.judge-codex",
+   "stage": "D3",
+   "role": "judge",
+   "route": "subscription",
+   "provider": "codex",
+   "model": "default",
+   "machine": "macbook",
+   "cross_family_of": "C1.D3.spec",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "kimi-code"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 3,
+    "minutes": 20
+   },
+   "plan_item": "P1"
+  },
+  {
+   "id": "C5.L5.verdict",
+   "stage": "L5",
+   "role": "verdict",
+   "route": "tokens",
+   "provider": "openrouter",
+   "model": "anthropic/claude-fable-5.2",
+   "machine": "macbook",
+   "single_use": true,
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "reason": "D-3: OPUS writes the not-final ruling"
+    }
+   ],
+   "budget": {
+    "usd": 10,
+    "attempts": 1,
+    "minutes": 30
+   },
+   "plan_item": "P1"
+  }
+ ],
+ "exceptions": [
+  {
+   "id": "E-1",
+   "rule": "W-3",
+   "role": "verdict",
+   "requests": 1,
+   "owner_word": "4792b2a2",
+   "iteration": "cv2-i0",
+   "by": "cycle coordinator"
+  }
+ ],
+ "gates": {
+  "D3": [
+   {
+    "type": "judge",
+    "judges": [
+     "C1.D3.judge-codex"
+    ]
+   }
+  ],
+  "L5": [
+   {
+    "type": "final-verdict",
+    "step": "C5.L5.verdict"
+   }
+  ]
+ }
+}

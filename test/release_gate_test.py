@@ -603,7 +603,14 @@ LIFECYCLE = os.path.join(ROOT, "plugins", "task-pipeline", "hooks", "run-lifecyc
 BUILDGATE = os.path.join(ROOT, "plugins", "task-pipeline", "hooks", "build-gate.sh")
 
 
+# Since cycle v2 (lane L1) the hook writes only for the session that owns the run:
+# every fixture run is owned, and every payload comes from its owner unless a case
+# says otherwise. Ownership itself is tested in test/ledger_test.py.
+LIFECYCLE_SESSION = "33333333-3333-4333-8333-333333333333"
+
+
 def lifecycle(payload, ledger, pipeline=None):
+    payload = dict({"session_id": LIFECYCLE_SESSION}, **payload)
     with tempfile.TemporaryDirectory() as project:
         os.makedirs(os.path.join(project, ".task-pipeline"))
         path = os.path.join(project, ".task-pipeline", "run.md")
@@ -616,7 +623,8 @@ def lifecycle(payload, ledger, pipeline=None):
         return open(path, encoding="utf-8").read()
 
 
-OPEN_RUN = "stage: 3 spec — gate auto — verdict pass — 2026-08-13T01:00:00Z\n"
+OPEN_RUN = ("owner: session %s - 2026-08-13T00:59:00Z\n" % LIFECYCLE_SESSION
+            + "stage: 3 spec — gate auto — verdict pass — 2026-08-13T01:00:00Z\n")
 CLOSED_RUN = OPEN_RUN + "stage: 10 acceptance — gate manual — verdict pass — 2026-08-13T02:00:00Z\n"
 
 
@@ -680,7 +688,8 @@ def the_hook_writes_no_em_dash():
         added = out[len(OPEN_RUN):]
         assert added.startswith("event: "), "no line for %r" % payload
         assert "\u2014" not in added, "an em dash reached the ledger: %r" % added
-        assert re.match(r"^event: [a-z-]+ - .+ - \d{4}-\d\d-\d\dT[\d:]+Z\n$", added), added
+        assert re.match(r"^event: [a-z-]+ - .+ - session %s - \d{4}-\d\d-\d\dT[\d:]+Z\n$"
+                        % LIFECYCLE_SESSION, added), added
 
 
 def no_ledger_no_lifecycle():

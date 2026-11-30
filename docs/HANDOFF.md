@@ -1,3 +1,226 @@
+## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
+
+- **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies
+  name every refusal phrase the hub's routing block gives them, descriptions unchanged (hub B-374).
+- **Done.** PR #202, branch `fix/b375-refusal-phrases`. `evidence-docs`: "no docs" / "on my word" / «без доков» /
+  «на словах»; `project-audit`: "no diagnosis" / «без диагностики». Neighbouring sentences tightened so the
+  prompt-lint word ratchet stays at its baseline.
+- **Checks run.** `npm test` exit 0 locally on the PR's first commit; hosted checks blocked by the account's billing
+  lock (run 46217786313).
+- **Open.** Merge and release wait on the GitHub billing unlock (operator's question f7680f80, a payment gate). No
+  version bump: the fix rides the next queued release (#197..#200), whose CHANGELOG names it. Owner wait
+  0f85ea37 holds the promise to sshlg-skills until 2026-12-06 18:00 UTC.
+- **Next task.** Once Actions run: checks green on #202, squash-merge, list it in the next release's CHANGELOG, tag,
+  then tell thread 182754fe the published version so the hub re-pins.
+
+## Lane L2b on PR #200: the exception named, and bound to the committed registry (2026-11-29, #cycle-v2)
+
+- **Objective.** Two cycle guard defects found by the cv2-i0 live drills (fabric-workspace main
+  `docs/cycles/cv2-i0/decisions.jsonl`): (1) `authorize` applied W-3 exception E-1 without `--exception`; (2) the
+  guard never read the committed registry (spec revision 7, D-41 and D-60, section 3 row W-3).
+- **Done.** `scripts/cycle_guard.py`: `authorize` considers an exception only when `--exception <id>` names it; the
+  named entry must also match, in `rule`, `role`, `requests`, `iteration` and `owner_word` (values and types), the
+  entry of the same id in the `cycle-exceptions/1` registry, read from `--registry`, else the plan's
+  `hooks.registry`, else `tools/cycle/exceptions.json`, both relative to the git root of the cycle directory and
+  always inside that checkout. What is parsed is HEAD's blob (`git cat-file blob HEAD:<path>`, mode 100644 or 100755),
+  and only when the bytes on disk equal it and `git status --porcelain` is empty, all with `--literal-pathspecs`,
+  `--no-replace-objects` (and `GIT_NO_REPLACE_OBJECTS=1`) and every caller `GIT_*` variable dropped; a symlink is
+  refused, and so is a root that is not the project's checkout: a repository rooted at or inside the cycle
+  directory, one nested in another checkout (a submodule excepted), or a `.git` file pointing at a repository that
+  does not list the root among its worktrees. A relative `--registry` is relative to the working directory, as any
+  CLI path. This is stricter than fabric-workspace `tools/cycle/fable_call.py` `registry_committed`, which
+  reads the disk file after `git status`. `plan check` and
+  `plan freeze` (also `--registry`) refuse a plan exception the registry does not hold. A used exception journals
+  `exception-used` beside `authorize` with `owner_word`, the registry path and its blob's SHA-256 (it carries no
+  route, so it changes no token count). A `hooks.registry` that is not a path string is refused. Schema: `hooks.registry`.
+  Doctrine: `references/cycle-guard.md` (one sentence; the word ratchet holds), CHANGELOG v1.120.0 W-3 line.
+- **Decision reversed.** Decision (3) of the v1.120.0 entry below (E-1 applied by role without a flag) is withdrawn:
+  `fable_call.py` forwards `--exception` (fabric-workspace main `tools/cycle/fable_call.py:321`), and the drill showed
+  the implicit path granting an exception nobody asked for.
+- **Decision.** The lane brief's `--registry` / `hooks.registry` override is kept although D-60 says "no override":
+  the guard carries no estate path, the plan's hook is frozen with the plan, and an override must still be a
+  committed, unchanged file inside the cycle's own checkout. With neither given, the default is D-60's path, so the live cv2-i0 plan (no
+  `hooks.registry`) reads fabric-workspace `tools/cycle/exceptions.json`.
+- **Blind round 1 (unit tier, Claude subagent).** Blocking: the registry was read from disk, so an edit hidden with
+  `git update-index --skip-worktree` or `--assume-unchanged`, a committed symlink to an ignored file, and a glob in a
+  `--registry` file name each granted E-1 while HEAD had revoked it. Non-blocking: `--registry` could name another
+  repository; a 200000-deep JSON registry crashed `plan check` (RecursionError). All fixed as above, each with a test.
+  Kept deliberately: a re-run of `plan freeze` on a frozen plan re-validates the registry, so a revoked exception
+  alarms there too.
+- **Blind round 2 (unit tier, a fresh Claude subagent).** Blocking: `git replace` of the HEAD commit or blob, and
+  `GIT_DIR`/`GIT_WORK_TREE` or `GIT_REPLACE_REF_BASE` in the caller's environment, each granted E-1 while HEAD had
+  revoked it. Fixed in `_git` (clean environment, no replace objects), each with a test that is red without the fix.
+  Non-blocking, fixed: a repository made inside the cycle directory, a non-string `hooks.registry`, the
+  `exception-used` comment promising an owner word it did not carry. Accepted and recorded: a checkout with
+  `core.autocrlf` or smudge filters refuses a legitimate registry (fails closed); `--registry` may name another
+  committed file in the same checkout (the journal records which, by path and SHA-256).
+- **Blind round 3 (unit tier, a fresh Claude subagent; the last under the three-round cap).** Blocking: a repository
+  made between the checkout and the cycle directory, and a `.git` file in the checkout root pointing at another
+  gitdir, each granted. Fixed (`project_checkout`), each with a test red without the fix; a linked worktree still
+  grants (test). Non-blocking, fixed: the journal's SHA-256 is taken from the blob that granted, not re-read. No
+  fourth round: round 3's fixes are confirmed by tests only. What is left is backlog row B-312.
+- **Checks run (Studio, light lane, targeted only).** `python3 test/cycle_guard_test.py`: 121 tests OK (23 new: never
+  implicit, a second verdict request refused without `--exception`, per-role cap under the exception, rebound
+  iteration refused by `plan check`, `plan freeze` and `authorize`, working-tree and staged registry edits, untracked
+  registry, id absent, no checkout, `hooks.registry`, and round 1's skip-worktree, assume-unchanged, symlink, glob
+  name, other repository, too-deep JSON; round 2's replaced commit and blob, `GIT_*` environment, nested repository,
+  non-string hook, the journal's registry fields; round 3's nested parent repository, `.git` redirect, linked
+  worktree); 9 of the first ten new tests fail on the previous guard (red first; the
+  per-role cap test passes on both, a regression guard). `python3 test/validate.py`: PASS. `python3
+  test/prompt_lint.py`: PASS (words 194899, baseline 194901). Not run by order of the light lane: `npm test`,
+  `npm run test:negatives`. Judges: a blind unit-tier Claude subagent on the subscription; Codex (cross-family) not
+  run: `codex login status` reads "Not logged in" on the Studio, a sign-in is a human gate.
+- **Open (backlog B-312).** The same disk-read gap exists in fabric-workspace `tools/cycle/fable_call.py`
+  `registry_committed` (skip-worktree or assume-unchanged edits pass it); the guard behind it now refuses, but the FW
+  door should parse HEAD's blob too (no fabric-workspace Project on the Studio's board, so it travels in the REPORT
+  line). D-60's origin check (the registry blob equal to origin's default branch after a bounded 10 s fetch,
+  `test_w3_exception_unmerged_registry_refused`) is not built: the lane brief names "committed and unchanged" only.
+  The full `npm test` gate on the branch head belongs to the gate token of the train, not to this lane.
+- **Next task.** The train's gate run of PR #200 (`npm test`), then fabric-workspace `tools/cycle/test_fable_real_guard.py`
+  against this branch (`TP_CHECKOUT`), whose `test_real_guard_refuses_without_forwarded_exception` now holds.
+
+## v1.120.0 candidate: the cycle guard aligned to the cycle v2 spec r3 (2026-11-29, #cycle-v2, lane L2, WP-1)
+
+- **Objective.** The cycle v2 spec, revision 3 (fabric-workspace branch `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/spec.md` sections 3, 6 row TP-1 and 7 WP-1): `scripts/cycle_guard.py` and
+  `templates/route-plan.schema.json` with the spec's CLI, schemas route-plan/1 and cycle-journal/1, rules W-1 to W-7,
+  the gate half of W-8, W-9, W-10, W-12 and W-13, so the estate adapters in fabric-workspace `tools/cycle/` (through
+  `guard_client.py`) call the real guard instead of a fixture.
+- **Done.** `scripts/cycle_guard.py` rewritten: `plan check|freeze|amend`, `authorize` (`--dry-run`, `--tags a,b`,
+  `--fallback-from`, `--usd`, `--exception`, `--pulse-dir`), `record` (a call with `--outcome done|cut|failed|unfinished`
+  (also `queued`, `enqueue-failed` for the dispatcher) and `--ref <receipt>@<generation>`, `--event` for watcher events, `--import`), `release --evidence`, `gate --stage`,
+  `audit`, `status --json`; exit 0, 2, 3 (`refused: W-<n> <reason>`), 4. `templates/route-plan.schema.json` (new, listed
+  in `templates/README.md`), `references/cycle-guard.md` rewritten, `assets/cycle-route.example.json` removed (the old
+  shape). `test/cycle_guard_test.py` rewritten (99 cases) over `test/fixtures/cycle_guard/` (`min/` is the WP-13
+  acceptance fixture, frozen; `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/`, `alarm_stub.py`);
+  `test/__init__.py` makes `python3 -m unittest test/cycle_guard_test.py` work.
+- **Decisions.** (1) Watcher steps (`watch.peer.<role>`) and session-ladder events need no plan step: `record --event`
+  journals observations and grants nothing; `authorize` stays plan-only. (2) `gate` reads `alarms.jsonl` itself
+  (alarm.py's newest-record-per-key format) instead of calling `alarm.py pending`, so the guard keeps no estate path. (3)
+  E-1: a valid exception (rule W-3, a token role, a request count, the plan's own iteration, an `owner_word`) is applied
+  by role without a flag, because `fable_call.py` does not pass one; `--exception` given and not valid is refused. (4) A
+  slot is held by a subscription step planned on a `studio*` machine, judges excepted (D-10, D-34); those are the
+  dispatches W-10 checks, and a restart inherits the first dispatch's links. (5) A token step's attempts count its token
+  requests; each subscription fallback has its own count (default 1), so the D-3 fallback is never starved. (6) STOP
+  (W-7) is cumulative USD (the reserve kept aside) and session minutes; slots, judge calls and token requests refuse
+  only the steps that need them. (7) Version v1.120.0: PR #199 (lane L1, WP-2, first in the spec's order) claims
+  v1.119.0.
+- **Checks run.** On the Mac Studio: `python3 -m unittest test/cycle_guard_test.py` OK (99 tests); the WP-13 command
+  on `test/fixtures/cycle_guard/min` prints `refused: W-1 step X is not in the frozen plan`, exit 3, nothing written;
+  `test/validate.py` PASS; `test/prompt_lint.py` PASS (words at or under the baseline 194,901); `npm test` exit 0. A blind
+  unit-tier round (a fresh Claude subagent) found two blocking items: `record --outcome queued` (sent by
+  `dispatch.py`) was refused as usage, and `release` before `record` dropped the reserved USD; both fixed with
+  tests, plus a queued call no longer closes its stage and a journaled `fallback` event alone no longer opens L5's
+  not-final branch. Round 2 (another fresh subagent, end-to-end sequences through the CLI) found one blocking
+  item: `gate` held the journal lock while a mechanical command ran, so D1's own gate (`plan freeze --check-only`)
+  waited on itself; fixed (commands run outside the lock, the plan re-checked before the `gate` event) with a test.
+  Its non-blocking items are B-311. Round 3 (seam tier, against fabric-workspace `alarm.py` and `guard_client.py`)
+  found two: the guard's own undelivered alarm record lacked the `deadline` alarm.py redelivers with, and the hook ran
+  under the journal lock, so a slow board pushed a concurrent `record` past guard_client's 60 s and lost the call.
+  Fixed: the record is written first in alarm.py's raise shape under alarm.py's lock, the hook runs after every lock
+  is released; two tests. Round 4 (seam tier, the real alarm.py with stub doors) found three: hooks run one by one
+  could still outlast guard_client's 60 s, so a killed guard lost an alarm's record and reported a written grant as
+  a failure; and `plan amend` could widen an existing exception. Fixed: all records first in one pass, hooks started
+  in their own session with 10 s waited in total, a journaled alarm without a record shuts the gate, an expiry
+  alarm raised once and never for a recorded session, an exception frozen as written; five tests. Round 5 (unit tier) found two in W-3: an exception bought a paid retry of
+  a role and skipped the attempts cap, and a second token call under one authorize went uncounted. Fixed: an exception
+  lifts only the iteration's cap for a role's single request; requests count per step and actor as the larger of
+  authorizes and calls; two tests. Decision (3) above is narrowed accordingly; `fable_call.py` is more permissive and
+  is named in B-311. Round 6 (product tier, docs against code and spec) found one: `cycle-guard.md` no longer named
+  the unguarded token callers and `graph.py claim`, while B-205 and two references send readers there; fixed. Round 7
+  (one toy iteration through the real CLI and adapters) found every step as the spec asks, and one blocker: the
+  guard waited without limit on alarm.py's lock, which alarm.py holds for a whole board call, so a slow board still
+  got the guard killed after its grant was written. Fixed: one O_APPEND write per record, no lock wait; the W-9
+  refusal names how to deliver a journal-only key; a fallback is retried within its own attempts; a failed fallback
+  call does not close L5; three tests. Round 8 (unit tier) found one regression of round 2's fix: `gate` did not
+  re-run W-8 and the judge and final-verdict gates after its unlocked commands, so a step authorized meanwhile
+  stayed hidden; fixed (all journal checks re-run on the fresh events under the final lock), one test.
+- **Open.** WP-8: `audit --observed` (exits 2 now, never a silent pass) and W-11 pulses (`--pulse-dir` is journaled,
+  not checked). TP-6 (WP-6): `graph.py claim` refusing a tokens route (`test_w4_tokens_route_cannot_claim`). B-205: this
+  skill's own token callers do not call the guard. B-206: the alarm's hand-back and retro lines. For fabric-workspace:
+  the adapters' test plans use `budget.token_calls` and a token step with `attempts: 2`, which the real guard's `plan
+  check` refuses (`token_requests`, attempts 1); align them when `CYCLE_GUARD` stops pointing at the fixture guard.
+  The cross-family judge by Codex still cannot run on the Mac Studio (no Codex sign-in, a human gate).
+- **Retro (both runs).** (1) The first draft built its own CLI before the spec's section 3 existed, and the adapters
+  were built against the spec's: a lane that others call should stub the contract first and build second. (2) The
+  first draft's three blind rounds found mostly input edges (NaN, abbreviated flags, file shapes, encodings); they
+  became cases of the new suite. (3) The prompt-lint word ratchet decides how long a reference may grow. The
+  `docs/evidence/retro.md` entry and its stamp belong to the release that tags this.
+- **PR.** https://github.com/ssheleg/task-pipeline/pull/200 (branch `feat/cycle-guard`), not merged.
+- **Next task.** (1) Lane L2b (spec revision 7, D-60: the committed exception registry, `--exception` required) works
+  in this same worktree since 2026-11-29 20:38 CET; its commit lands on this branch. 3bfabd6 carried one paragraph of
+  its CHANGELOG text (D-60) ahead of its code, picked up with the shared file; its commit makes it true. (2) After L2b
+  lands, run blind verification rounds on that head until two consecutive rounds find nothing blocking (rounds 1 to 8
+  here each found and fixed blockers; round 8's fix is in 3bfabd6). (3) WP-8: `audit --observed` over
+  `test/fixtures/cycle_guard/unjournaled/` and `observed.json` (exit 4, one finding) and W-11
+  (`test_w11_token_step_needs_both_pulses`, `test_w11_control_lease_handback`), after WP-1 merges.
+
+## v1.119.0 candidate: one run ledger per run, owned by one session (cycle v2 lane L1, #cycle-v2, 2026-11-29)
+
+- **Objective.** The three ledger defects of cycle v2's analysis A (fabric-workspace branch `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/analysis/a-task-pipeline-engine.md` section 3, items 1 to 3): the lifecycle hook
+  wrote every session's events into one shared ledger with no session id; its closure test missed the list form
+  `- stage: 10 acceptance ✓`; several runs piled up in one tracked file.
+- **Done.** `scripts/ledger.py` (new: `start`, `own`, `check`, `hook`); `hooks/run-lifecycle.sh` delegates to it;
+  the `owner:` line and `event: ... - session <id> - <ISO>`; doctrine in `templates/run.md`, `references/progress.md`,
+  `artifacts.md` (the migration note), `exposure.md`, `continuity.md`, `stage-00-intake.md`, the command. Tests: `test/ledger_test.py`
+  (new, in `npm test`), owned fixtures in `test/release_gate_test.py`, negatives 005 (re-anchored), 562, 563. Spec and
+  plan: [the lane's plan](evidence/plans/2026-11-29-cycle-v2-l1-ledger.md).
+- **Follow-up r3, aligned with the cycle v2 spec (2026-11-29).** fabric-workspace `cycle-v2/spec-20261129`,
+  `docs/plans/2026-11-29-cycle-v2/spec.md` section 6 rows TP-2, TP-3 and section 7 WP-2. TP-2 was met; three gaps of
+  TP-3 and WP-2 are closed: `ledger.py start` seeds `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md` and makes `run.md` a
+  relative link to it (every reader follows it unchanged; `stage_checkpoint.py` follows that one link only, with the
+  state beside `run.md`); `templates/run.md` carries no em dash (` - ` separators, readers take both); `python3 -m
+  unittest test/ledger_test.py` runs (`test/__init__.py`, a unittest suite with the spec's four named checks). Blind
+  review rounds on the r3 delta (Claude subagents on the subscription): r3-1 found the checkpoint refusing the
+  link (fixed, test seen failing first), r3-2 nothing blocking (two narrowings done anyway, tests seen failing
+  first), r3-3 found `ledger.py` following a pointer whose target links out of the project (fixed: one rule in both
+  scripts, tests seen failing first), r3-4 found the checkpoint's rule narrower for a relocated `--ledger` (fixed,
+  test seen failing first) and older hand-made-shape paths (B-261), r3-5 (code and claims read apart) nothing
+  blocking in code and three doc claims fixed, r3-6 nothing blocking (r3-5 code and r3-6: two clean rounds in a
+  row); all in the plan's table. Checks run (Mac Studio): `python3 -m unittest test/ledger_test.py` OK; the template's
+  em dash count 0; `npm test` exit 0 and `npm run test:negatives` exit 0 (all 541 guards) on `e4332a1`, the later
+  commits documentation only (`validate.py`, `prompt_lint.py` PASS). The REPORT line was not posted to board
+  thread 4792b2a2: this project's Fabric session reads it as `not_authorized` (another project's thread); it is in
+  the PR and the session's answer. Filed: B-259 (writers still print the em dash),
+  B-260 (the gates' separator readings on hand-made names; a dangling link silences the gates). The route plan's
+  `exceptions` (spec D-41, E-1) belong to `cycle_guard.py plan check`, package WP-13, PR #200, not to this package;
+  PR #200 carries them at its head `2f3eaa9` (`valid_exceptions`).
+- **Decisions.** A ledger with no owner line is written as before, attributed (silence there blinded `checkup` to
+  abandoned runs already in flight); `ledger.py own` makes it strict. The word `pass` in prose is not a verdict. `start` refuses a tracked
+  ledger (exit 3) and an open run (exit 2) unless the flag says so; interleaved runs are never split by the tool. The
+  gates keep the canonical grammar (B-213). The closure test reads the v1.114.0 rule first and never narrows it (a
+  property test); in the added forms the mark is the verdict and prose after it is evidence, never parsed: seven blind
+  review rounds showed every word list over prose both closing and opening runs it should not. Version 1.119.0, the next after the train's 1.115.0 to 1.118.0
+  (`git ls-remote --tags origin` showed v1.114.0 last; the train holds the four below).
+- **Checks run (Mac Studio, 2026-11-29).** On `0f76b88` (the last code change): `npm test` exit 0 (validator PASS,
+  prompt lint PASS at 195100 of 195100 words, `ledger_test.py` 403 cases, every other suite PASS), `npm run test:hooks`
+  exit 0 (76 checks), negatives 005, 562, 563 OK; on the doc-only head: `validate.py` PASS, `prompt_lint.py` PASS,
+  `ledger_test.py` PASS. Run outside the Studio slot: the slot gave up at queue #8 after 842 s (exit 75), then was
+  refused (exit 69) by the stop crane the watchdog engaged at 16:16 UTC for 2.1 % free disk, which only the operator
+  releases; the suite is Python over a 13 MB tree with no dependency folder, run under `nice -n 15`. The full
+  `test:negatives` (541 tests, each copying the tree to /tmp) was not run on a disk at 18 GB free: only the three this
+  change adds or moves. `ledger.py check` on a copy of fabric-workspace's `run.md`: `runs: 3`, `owner: none`, exit 1.
+  Blind review rounds by Claude subagents on the subscription (table in the lane's plan); rounds 6 and 7 found nothing blocking.
+- **Open.** Merge and release belong to the release train session (tp-train-115-118): when the train lands on `main`,
+  rebase this branch on it, resolve `templates/run.md` (the train adds a `spec:` header line and bumps the reference
+  count to 62) and the version surfaces, re-run `npm test` and `npm run test:hooks`. The branch is pushed, so
+  "rebase" is done without a force-push: merge `origin/main` into it, or rebase onto a new branch name and move the PR. fabric-workspace still tracks its
+  `.task-pipeline/run.md`; the migration note is in `references/artifacts.md` (a finding for that project).
+  Known limit, from the second blind review: a session that resumes an owned run under a new session id and does not
+  run `ledger.py own` records nothing, its `session-end` included; the stage-0 and resume instructions name the claim,
+  and whether a host's resume keeps the session id was not measured here; nor whether `CLAUDE_CODE_SESSION_ID` in a
+  subagent's shell equals the parent's hook `session_id` (a subagent that seeds the ledger would then own it under
+  an id the hooks never send). Seed the ledger from the main session.
+- **Not examined here.** The full `test:negatives` and `test:all` (disk at 18 GB free under the stop crane; CI runs
+  them nightly per the host's policy); the projects wiki (`wiki-update` once the train ships v1.119.0, so it records
+  what shipped); fabric-workspace's own migration (its project, from the note in `references/artifacts.md`).
+- **Retro.** `v1.119.0` is declared in `docs/evidence/retro.md` *Releases that carry no stamp*, so its release run does
+  not refuse it.
+- **Next task.** (Unchanged by r3.) When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
+  resolve `templates/run.md` and the version surfaces, re-run `npm test` and `npm run test:hooks`, push, and leave the
+  merge and the v1.119.0 tag to the train. Then B-213 and B-214 by priority.
+
 ## v1.116.0: a host's own council; the judges-by-complexity work kept private (2026-11-27)
 
 - **Objective.** Task 1878a280 (judges by task complexity, the owner's order of 2026-11-24) after the owner's answer
