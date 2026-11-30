@@ -1,3 +1,38 @@
+## Lane l2d-fix-207 on PR #207: the two blocking findings of the Codex judge, round 3 at d0dd524 (2026-11-30, #cycle-v2)
+
+- **Objective.** Fix BLOCKING 1 (W-6/W-7) and 2 (W-8) of "Cross-family judge (Codex gpt-6.1-sol ...), round 3 at
+  `d0dd524`: fail" on PR #207, each with the judge's probe as a regression test red before the fix. Light lane, Mac
+  Studio, request 4792b2a2, step C2.B2.l2d-fix-207-op of bridge cv2-b1. origin/main (`fa142f1`, #209) merged in.
+- **Done** (`scripts/cycle_guard.py`, `references/cycle-guard.md`, CHANGELOG v1.120.0 entry; commit `328ac58`):
+  1. W-6/W-7: `settled(evs)` is the one answer to "which reservation has its own terminal call": a call with the
+     authorize's reservation, actor and step and an outcome in `TERMINAL_OUTCOMES`. `step_usd`, `usage`,
+     `closing_minutes` and `record`'s late-release lookup read it, so a call imported under a released reservation
+     by another actor (or another step) no longer drops the release's retained USD and minutes, and the authorized
+     actor's own late call still finds its release.
+  2. W-8: `call_problem` makes `record --import` refuse the whole file (exit 2, nothing imported) when a call lacks
+     an actor or an outcome of `OUTCOMES`, or gives `seconds` or `cost_usd` that are not finite non-negative numbers.
+     `paired_calls` pairs only an outcome in `TERMINAL_OUTCOMES`, so a hand-written line with no outcome closes no
+     gate either.
+- **Adjacent fix** (commit `276ac7d`). The tag `v1.120.0` (main `fa142f1`) made `npm test` fail on every checkout
+  holding it: no declaration in `docs/evidence/retro.md` *Releases that carry no stamp*. Its release run
+  46326871881 never started (account locked for a billing issue), so npm still serves 1.114.0. Declared here; the
+  release itself (a `v1.120.x` tag once hosted runs work again) stays with the release owner.
+- **Checks run (Studio).** Red first: on the `d0dd524` guard the new tests in W6 and W8 gave 11 failures and 1
+  error (both probes, the wrong-step variant, five malformed-call variants, the hand-written line, the late paired
+  call, the import fill). After the fix: `python3 -m unittest test.cycle_guard_test` 149 tests OK. `npm test` on the
+  final head: see the local gate comment on PR #207.
+- **Decisions.** (a) An imported call with no `seconds` or `cost_usd` is imported and counted as the step's whole
+  budget (`seconds_known`/`cost_known` false), not refused: fabric-workspace `tools/cycle/watch.py` `journal()`
+  writes its fallback line (`journal.<role>.jsonl`, "kept for `cycle_guard.py record --import`") without either
+  number, and refusing it would keep that money out of the journal. `record` itself still requires `--seconds`.
+  (b) A wrong-actor imported call is still journaled and its cost counted; it only settles nothing.
+- **Open.** The non-blocking closing-sequence regression (`test_w7_closing_sequence_after_token_requests_spent`,
+  the `closing/` fixture) is still not built (not a one-line fix). fabric-workspace watcher fallback lines carry no
+  `seconds`, `cost_usd` or `reservation`, so an imported one pairs with nothing (fabric-workspace is not a board
+  Project here; recorded for its next lane).
+- **Next task.** The coordinator runs Codex round 4 on the new head of `fix/cycle-guard-codex-r1`; merge only after
+  two clean rounds in a row (D-90) and `npm test` exit 0 on the final head.
+
 ## Lane L2d on PR #207: the two blocking findings of the Codex judge, round 2 at 70b1610 (2026-11-30, #cycle-v2)
 
 - **Objective.** Fix BLOCKING 1 (D-60) and 2 (W-12) of "Cross-family judge (Codex ...), round 2 at `70b1610`: FAIL
