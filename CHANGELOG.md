@@ -28,7 +28,9 @@ major release (vision part G, section 15; statements V-G5.3 and V-G5.5).
   script's docstring, outside the prompt corpus. Routed from `SKILL.md`, `references/stages.md` and `loop-guard.md`.
 - The prompt-lint word ratchet holds at 195,100: three incident narrations were cut to their rule (`loop-guard.md`
   on the seeded ledger and the review cap, `artifacts.md` on `docs/superpowers/`), paying for the new doctrine.
-- `test/validate.py`: `order:` and `reread:` join the run-ledger record formats whose em dash separator is code.
+- The `order:`, `reread:` and `event: placement` lines split their fields with ` - `, like every other ledger line
+  since 1.119.0 (TP-3); the script also reads a ledger an older build wrote with the spaced em dash (its order line,
+  its returns, its signal), and `test/placement_reread_test.py` plants such a ledger.
 - `templates/run.md` declares the `order:`, `reread:` and `event: placement` line shapes; `references/artifacts.md`
   names the two git-ignored evidence files and the tracked placement.
 - **`test/placement_reread_test.py`** (new, in `npm test`): the drift fixture refused, one reread per stage entered,

@@ -131,7 +131,7 @@ def suite(checker, label):
         rr = rereads(root)
         ok(len(rr) == 1 and rr[0]["verdict"] == "returned" and rr[0]["stage"] == "spec",
            f"[{label}] the placement's rereads holds the returned entry ({rr})")
-        ok("reread: spec — returned — placement-drift where.stores" in ledger(root),
+        ok("reread: spec - returned - placement-drift where.stores" in ledger(root),
            f"[{label}] the ledger carries the returned reread line")
 
     # 3. One reread line per stage entered, on a fitting change; paths from the build stage on.
@@ -194,7 +194,7 @@ def suite(checker, label):
         ok(sig.get("to") == "ceo" and sig.get("orderId") == ORDER and sig.get("returns") == 3,
            f"[{label}] the signal goes to the CEO at the third return ({sig})")
         text = ledger(root)
-        ok(text.count("event: placement — signalled ceo") == 1, f"[{label}] the ledger records one signal")
+        ok(text.count("event: placement - signalled ceo") == 1, f"[{label}] the ledger records one signal")
         ok("owner" not in json.dumps(signals).lower() and "communicator" not in json.dumps(signals).lower(),
            f"[{label}] no signal is addressed to the owner")
 
@@ -268,6 +268,36 @@ with tempfile.TemporaryDirectory() as t:
     ok(code == 2, f"an empty order id is invalid input ({code})")
     code, _, _ = run(root, "enter", "--stage", "no-such-stage")
     ok(code == 2, f"an unknown stage is invalid input ({code})")
+
+# 9. A ledger an older version wrote with the spaced em dash still reads: its order line
+#    declares the order, its returned lines count, its signal line keeps the signal single.
+D = " \u2014 "
+with tempfile.TemporaryDirectory() as t:
+    root = project(t, order_line=False, place=placement(stores=("tasks-table",)), stores_written=("audit-journal",))
+    old = ["order: %s%sclass improvement%splacement docs/placements/%s.json%sbase 4826d54%s2026-11-28T20:00Z"
+           % (ORDER, D, D, ORDER, D, D)]
+    old += ["reread: %s%sreturned%splacement-drift where.stores%sorder %s%s2026-11-28T20:0%dZ"
+            % (s, D, D, D, ORDER, D, i) for i, s in enumerate(("brainstorm", "spec"), 1)]
+    (root / ".task-pipeline/run.md").write_text(LEDGER_HEAD + "\n".join(old) + "\n")
+    code, out, err = run(root, "enter", "--stage", "plan", checker=STUB)
+    sig = out.get("signal") or {}
+    ok(code == 1 and out.get("returns") == 3 and sig.get("to") == "ceo",
+       f"an em dash ledger: its order and two returns read, the third return signals ({code} {out} {err})")
+    code, out, err = run(root, "enter", "--stage", "spec", checker=STUB)
+    ok(code == 1 and out.get("returns") == 4 and out.get("signal") is None,
+       f"an em dash ledger: a fourth return signals nobody ({code} {out} {err})")
+with tempfile.TemporaryDirectory() as t:
+    root = project(t, order_line=False, place=placement(stores=("tasks-table",)), stores_written=("audit-journal",))
+    old = ["order: %s%sclass improvement%splacement docs/placements/%s.json%sbase 4826d54%s2026-11-28T20:00Z"
+           % (ORDER, D, D, ORDER, D, D)]
+    old += ["reread: spec%sreturned%splacement-drift where.stores%sorder %s%s2026-11-28T20:0%dZ"
+            % (D, D, D, ORDER, D, i) for i in (1, 2, 3)]
+    old += ["event: placement%ssignalled ceo%sorder %s%sreturns 3%s2026-11-28T20:04Z" % (D, D, ORDER, D, D)]
+    (root / ".task-pipeline/run.md").write_text(LEDGER_HEAD + "\n".join(old) + "\n")
+    code, out, err = run(root, "enter", "--stage", "plan", checker=STUB)
+    ok(code == 1 and out.get("returns") == 4 and out.get("signal") is None,
+       f"an em dash signal line keeps the signal single ({code} {out} {err})")
+    ok("\u2014" not in ledger(root).splitlines()[-1], "new lines are written with the spaced hyphen")
 
 if failures:
     print("FAIL: %d of %d placement re-read checks" % (len(failures), count))

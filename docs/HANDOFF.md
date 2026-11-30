@@ -36,11 +36,11 @@
   PASS; `npm test` through `studio slot build` per head (logs on the Studio, `~/DATA/_worktrees/tp-train-logs/a2/`;
   the exits are in the board report and the PR comments). Not run here: `npm run test:all` (the nightly hosted suite
   runs it, CI policy of 2026-09-25) and hosted CI (GitHub Actions is billing-locked, question f7680f80).
-- **Open.** (1) #198's `order:`, `reread:` and `event: placement` ledger lines keep the em dash while main moved every
-  other record to ` - `; `placement_reread.py` writes and parses only the em dash. A row for the backlog: accept both
-  separators and write ` - `, as `waves.py` and the hooks already read `[—-]`. (2) `B-024` appears twice in the
-  backlog on `main` (before this train). (3) The superseded `release/train-115-118` branch can be deleted once the
-  lead merges this train.
+- **Open.** (1) Closed on #198's head: the gate on 5a3fe2d failed `ledger_test.py` (TP-3, no em dash in
+  `templates/run.md`), so `placement_reread.py` now writes ` - ` and reads both separators, the template follows, and
+  the validator's `order|reread` exemption is gone; `placement_reread_test.py` plants an em dash ledger. (2) `B-024`
+  appears twice in the backlog on `main` (before this train). (3) The superseded `release/train-115-118` branch can be
+  deleted once the lead merges this train.
 - **Next task.** The lead: merge #192 to #198 in order, each pinned to its gated head
   (`gh pr merge <n> --match-head-commit <sha>`, the SHA in the PR's gate comment), tag `v1.124.0`,
   `v1.124.1`, `v1.125.0`, `v1.126.0`, `v1.127.0` on their merges per the release policy, then the family pin in

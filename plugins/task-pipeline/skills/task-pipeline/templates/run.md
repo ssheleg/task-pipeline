@@ -84,9 +84,9 @@ owner: session <session-id> - <ISO-8601>
 event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
 event: archived - not closed - session <session-id> - <ISO-8601>
 event: memory - <detail> - <ISO-8601>
-event: placement — signalled ceo — order <id> — returns <n> — <ISO-8601>
-order: <id> — class <improvement|errand> — placement <path> — base <sha> — <ISO-8601>
-reread: <stage> — <fits|returned|refused> — <detail> — order <id> — <ISO-8601>
+event: placement - signalled ceo - order <id> - returns <n> - <ISO-8601>
+order: <id> - class <improvement|errand> - placement <path> - base <sha> - <ISO-8601>
+reread: <stage> - <fits|returned|refused> - <detail> - order <id> - <ISO-8601>
 review: <stage id> - surface <name> - rounds <N> - <returned|approved|unresolved> - <ISO-8601>
 finding: <id> - blocking:B<n> | deferred:B-NNN | noise - round <N> - base-repro yes|no|n/a
 round: <N> - <reading> - new blocking <k>
@@ -167,8 +167,8 @@ owner: session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T11:10Z
 read:  references/grill.md
 read:  references/knowledge-sources.md
 stage: 0 Intake - gate manual - verdict pass - 2026-08-10T11:14Z
-order: ord-7f3a — class improvement — placement docs/placements/ord-7f3a.json — base 4826d54 — 2026-08-10T11:15Z
-reread: docs-study — fits — placement pl-7f3a v1 — order ord-7f3a — 2026-08-10T11:16Z
+order: ord-7f3a - class improvement - placement docs/placements/ord-7f3a.json - base 4826d54 - 2026-08-10T11:15Z
+reread: docs-study - fits - placement pl-7f3a v1 - order ord-7f3a - 2026-08-10T11:16Z
 iter:  1 - item B-025 - closed at gate 0
 stage: 1 Docs study - gate auto - verdict pass - 2026-08-10T11:31Z
 touch: src/export.ts - pass 1 (stage 5) - reason: TASK-3

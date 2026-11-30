@@ -56,13 +56,14 @@ What it decides:
 The checker is found by `--checker`, else TASK_PIPELINE_PLACEMENT_CHECKER. It runs with a
 60-second limit (the re-read is the inner tier: no model, under a minute).
 
-Ledger lines it appends:
+Ledger lines it appends (fields split by ` - `; a ledger an older version wrote with a
+spaced em dash still reads):
 
-    order: <id> — class <improvement|errand> — placement <path> — base <sha> — <ISO-8601>
-    reread: <stage> — fits — placement <placementId> v<n> — order <id> — <ISO-8601>
-    reread: <stage> — returned — <code> <part|kind> — order <id> — <ISO-8601>
-    reread: <stage> — refused — <placement-missing|checker-unavailable> — order <id> — <ISO-8601>
-    event: placement — signalled ceo — order <id> — returns <n> — <ISO-8601>
+    order: <id> - class <improvement|errand> - placement <path> - base <sha> - <ISO-8601>
+    reread: <stage> - fits - placement <placementId> v<n> - order <id> - <ISO-8601>
+    reread: <stage> - returned - <code> <part|kind> - order <id> - <ISO-8601>
+    reread: <stage> - refused - <placement-missing|checker-unavailable> - order <id> - <ISO-8601>
+    event: placement - signalled ceo - order <id> - returns <n> - <ISO-8601>
 """
 from __future__ import annotations
 
@@ -90,8 +91,8 @@ HANDOFF_TIER = ("spec", "acceptance")
 HANDOFF_ASK = ("one reading by a model of another family before the stage's first act: does this "
                "stage's text keep the placement's expected behaviour? A no is a return to the designer")
 ORDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
-ORDER_LINE = re.compile(r"^order:\s*(\S+)\s+—\s+class\s+(improvement|errand)\s+—\s+placement\s+(\S+)"
-                        r"\s+—\s+base\s+(\S+)\s+—\s+\S+\s*$")
+ORDER_LINE = re.compile(r"^order:\s*(\S+)\s+[\u2014-]\s+class\s+(improvement|errand)\s+[\u2014-]\s+placement\s+(\S+)"
+                        r"\s+[\u2014-]\s+base\s+(\S+)\s+[\u2014-]\s+\S+\s*$")
 EVIDENCE_LISTS = ("stores", "storeMap", "concepts", "gateRecords", "lostPairs",
                   "resolvedPointers", "interactions")
 
@@ -210,12 +211,12 @@ def _write_json(path: pathlib.Path, value: dict) -> None:
 
 
 def _returns(ledger: pathlib.Path, order_id: str) -> int:
-    pat = re.compile(r"^reread:\s*\S+\s+—\s+returned\s+—\s+.*\s+—\s+order\s+%s\s+—\s+\S+\s*$" % re.escape(order_id))
+    pat = re.compile(r"^reread:\s*\S+\s+[\u2014-]\s+returned\s+[\u2014-]\s+.*\s+[\u2014-]\s+order\s+%s\s+[\u2014-]\s+\S+\s*$" % re.escape(order_id))
     return sum(1 for line in ledger.read_text(encoding="utf-8").splitlines() if pat.match(line.strip()))
 
 
 def _signalled(ledger: pathlib.Path, order_id: str) -> bool:
-    pat = re.compile(r"^event:\s*placement\s+—\s+signalled ceo\s+—\s+order\s+%s\s+—" % re.escape(order_id))
+    pat = re.compile(r"^event:\s*placement\s+[\u2014-]\s+signalled ceo\s+[\u2014-]\s+order\s+%s\s+[\u2014-]" % re.escape(order_id))
     return any(pat.match(line.strip()) for line in ledger.read_text(encoding="utf-8").splitlines())
 
 
@@ -244,7 +245,7 @@ def _system_globs(root: pathlib.Path) -> list[str] | None:
 def _send_back(ledger: pathlib.Path, base: dict, stage: str, oid: str, when: str, code: str,
                detail: str, refusal: dict, placement: dict | None, answer: str) -> tuple[int, dict]:
     """A return to the designer, counted per order; the third gives the CEO one signal."""
-    _append(ledger, f"reread: {stage} — returned — {code} {detail} — order {oid} — {when}")
+    _append(ledger, f"reread: {stage} - returned - {code} {detail} - order {oid} - {when}")
     count = _returns(ledger, oid)
     out = {**base, "verdict": "returned", "refusal": refusal, "returns": count,
            "return": {"to": "designer", "orderId": oid, "stage": stage, "refusal": refusal, "returns": count,
@@ -253,7 +254,7 @@ def _send_back(ledger: pathlib.Path, base: dict, stage: str, oid: str, when: str
                       "answer": answer, "within": "2h",
                       "via": "a board request to the project that filed the order"}}
     if count >= SIGNAL_AT and not _signalled(ledger, oid):
-        _append(ledger, f"event: placement — signalled ceo — order {oid} — returns {count} — {when}")
+        _append(ledger, f"event: placement - signalled ceo - order {oid} - returns {count} - {when}")
         out["signal"] = {"to": "ceo", "kind": "placement-returns", "orderId": oid, "returns": count,
                          "stage": stage, "refusal": refusal,
                          "via": "a board request to the Fabric CEO's project"}
@@ -270,7 +271,7 @@ def declare(ledger: pathlib.Path, order_id: str, klass: str, placement: str | No
     base = (_git(root, "rev-parse", "HEAD") or "").strip()
     if not base:
         raise Invalid("no base commit: the project must be a git checkout with a commit")
-    _append(ledger, f"order: {order_id} — class {klass} — placement {rel} — base {base} — {_now()}")
+    _append(ledger, f"order: {order_id} - class {klass} - placement {rel} - base {base} - {_now()}")
     return {"declared": True, "orderId": order_id, "class": klass, "placement": rel, "base": base}
 
 
@@ -315,7 +316,7 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
                                 "or the system part taken out of the errand")
 
     def refused(code: str, extra: dict) -> tuple[int, dict]:
-        _append(ledger, f"reread: {stage} — refused — {code} — order {oid} — {when}")
+        _append(ledger, f"reread: {stage} - refused - {code} - order {oid} - {when}")
         return 1, {**base, "verdict": "refused", "refusal": {"code": code, **extra},
                    "returns": _returns(ledger, oid), **({"wait": "placement"} if code == "placement-missing" else {})}
 
@@ -366,8 +367,8 @@ def enter(ledger: pathlib.Path, stage_arg: str, checker_arg: str | None,
         _write_json(placement_path, placement)
 
     if r.returncode == 0 and result.get("verdict") == "fits":
-        _append(ledger, f"reread: {stage} — fits — placement {placement.get('placementId')} "
-                        f"v{placement.get('version')} — order {oid} — {when}")
+        _append(ledger, f"reread: {stage} - fits - placement {placement.get('placementId')} "
+                        f"v{placement.get('version')} - order {oid} - {when}")
         out = {**base, "entered": True, "verdict": "fits", "returns": _returns(ledger, oid),
                "newestVersionFrom": "evidence" if "newestVersion" in evidence else "placement file"}
         if stage in HANDOFF_TIER:
