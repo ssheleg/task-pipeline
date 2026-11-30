@@ -1491,6 +1491,10 @@ three quarters of the work on this run.
 
 ## Releases that carry no stamp — stated, not stamped
 
+**`v1.120.0` carries no stamp, declared after its tag.** It aligns the cycle guard to the cycle v2 spec r3 (#200, lane L2); the tag was pushed on 2026-11-30 before this section named it, so every checkout holding the tag failed `test/validate.py` until the release train added this line. Its run's divergences are in its PR and `docs/HANDOFF.md`.
+
+**`v1.124.0`, `v1.124.1`, `v1.125.0`, `v1.126.0` and `v1.127.0` carry no stamp, declared before their tags.** They are the release train #192 to #198 (S0 spec judge, the consilium's retry and host override, the English docs, the owner's asks rows, the spec-only tier, the placement re-read), renumbered from 1.115.0 to 1.118.0 after main shipped v1.120.0; each run's evidence is in its PR, `docs/evidence/verification.md` and `docs/HANDOFF.md`.
+
 **`v1.119.0` carries no stamp, declared before its tag.** It keeps one run ledger per run, owned by one session (cycle v2 lane L1, #cycle-v2: `scripts/ledger.py`, the lifecycle hook writes only for the owning session, acceptance read in the spellings hosts write). What diverged in the run (seven blind review rounds, five with blocking findings) is recorded where it was measured, `docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md` *Review rounds*.
 
 **`v1.114.0` carries no stamp, declared before its tag.** It routes models by role and books every token call (the owner's order of 2026-11-23 18:58 UTC: the spec's meanings by tokens, its text on the subscription, validators one call each, `scripts/spend.py`, `scripts/meanings.py`). What diverged in the run is recorded where it was measured, `docs/research/2026-11-23-model-budget-ab/` (the first writer's task lost the blind comparison and was rewritten before release).
