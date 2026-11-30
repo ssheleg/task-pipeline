@@ -1,3 +1,26 @@
+## Lane L7d on PR #203: merged with main after #207 (2026-11-30, #cycle-v2)
+
+- **Objective.** PR #207 (the guard's Codex round 1 fixes) landed on `main` as `6d8523c8`, a squash, so #203
+  (`feat/cycle-guard-waves`) conflicted with `main` in twelve files. Merge `origin/main` in without force-push,
+  keep both sides' intent, and keep L7c's round 2 fix (`waves.py close` settles through `cycle_guard.py record
+  --reservation RID` and `release --reservation RID`) on the merged guard's interfaces.
+- **Done.** A merge commit of `origin/main` into `feat/cycle-guard-waves`. Every conflicted file was resolved as a
+  three-way merge on the content base `19b1ca6` (the guard both branches started from), which applied cleanly:
+  `cycle_guard.py` is main's guard plus only L7c's `--reservation` delta; `test/cycle_guard_test.py` is main's suite
+  plus `E1Fixtures` and `Reservation`; `references/cycle-guard.md` and `templates/route-plan.schema.json` are main's;
+  version 1.121.0 kept (main is 1.120.0, no `v1.121.0` tag on origin). Only `docs/HANDOFF.md` needed a hand
+  resolution (both entries kept). `waves.py` passes no `--registry` (removed by #207). The PR's base moves from
+  `feat/cycle-guard` to `main`. CHANGELOG v1.121.0 no longer says D-60's origin check is missing; B-312 records
+  items 1 and 3 done by #207; verification has the L7d entry. Each side added two words of doctrine, so the
+  merged tree read 194903 against the prompt-lint baseline 194901; `references/cycle-guard.md` now says "found
+  afterwards" for "found in a report" (two words fewer), and the baseline stays.
+- **Checks run (Mac Studio).** `python3 test/cycle_guard_test.py`: OK, 164 tests. `python3 test/waves_test.py`:
+  `PASS: waves.py — 251 cases`. Full `npm test` through the Studio slot queue: result in the PR's local gate
+  comment.
+- **Open.** Codex round 3 on the merged head (the coordinator runs it). B-312 items 2 and 4.
+- **Next task.** The coordinator's Codex round 3 on #203; on a pass, #203 merges into `main` under the hosted-CI
+  rule in `CONTRIBUTING.md` (local checks on the PR head, pinned SHA).
+
 ## Lane L7c on PR #203: settlement atomic across overlapping retries (2026-11-30, #cycle-v2)
 
 - **Objective.** Fix the blocking finding of the cross-family judge (Codex, round 2 at d160eb1, FAIL 7/10, PR #203
@@ -96,6 +119,155 @@
   #200 merges), not merged.
 - **Next task.** After PR #200 and this PR merge: WP-1's remaining rules on the guard (W-14 lives in TP-12), or
   WP-8 (`audit --observed`, W-11), whichever the cycle lead dispatches.
+
+## Lane L2f on PR #207: origin/main merged in, full gate queued and never granted (2026-11-30, #cycle-v2)
+
+- **Objective.** PR #207 (`fix/cycle-guard-codex-r1`, head `5409fdd`) passed Codex rounds 4 and 5 clean but
+  conflicted with main (2 commits behind: #210, #204). Merge origin/main without force, keep both sides, run the full
+  gate through the Studio slot queue. Light lane, Mac Studio, request 4792b2a2, step C2.B2.l2d-fix-207-op of bridge
+  cv2-b1.
+- **Done.** Merge commit `315df5d` (pushed; remote branch resolves to it). One conflict, `docs/evidence/retro.md`:
+  both sides declared `v1.120.0` without a stamp. Kept one declaration, main's text (it records how the tag was made:
+  from the Mac Studio on `fa142f13`, npm not published) plus the branch's pointers (judge rounds on PR #200 and PR
+  #207 in those PRs and this file; the spec in fabric-workspace `docs/plans/2026-11-29-cycle-v2/`). CHANGELOG,
+  HANDOFF and the version surfaces merged without conflict; main's CONTRIBUTING change (#204) came in whole.
+- **Checks run.** `python3 test/validate.py` on `315df5d`: `PASS: task-pipeline structure valid`. Review rounds
+  (D-90): round 1, `git diff --stat origin/main 315df5d` equals the PR's own delta on all 7 files except retro.md
+  (one line instead of two); round 2, no em dash in the changed line. Two clean rounds, stopped.
+- **Not run.** `studio slot build --space sshlg --agent cycle-v2-gate-207 --priority P1 --max-wait 7200 -- npm test`
+  queued from about 04:17 to 06:17 UTC and never got a slot: the heavy token stayed with Fabric release builds, the
+  studio-agent key answered "1 deploy call in flight" 30 times, the load governor kept the waiting client stopped
+  (SIGSTOP) for long stretches, and the queue expired its row as `client-gone` 4 times, each time dropping its place.
+  The session's 2 hour background limit then ended the client. `npm test` did not start; exit code: none.
+- **Open.** The full gate on `315df5d` (or on the head after any later merge). Studio-agent defect for its backlog: a
+  slot client the governor stops loses its queue row (`client-gone`) and its place.
+- **Next task.** Rerun the gate on the branch head through the slot with a longer wait, post the local gate comment
+  (head SHA, command, machine, exit code); merge only on exit 0 (D-90 rounds already clean).
+
+## Lane l2d-fix-207 on PR #207: the two blocking findings of the Codex judge, round 3 at d0dd524 (2026-11-30, #cycle-v2)
+
+- **Objective.** Fix BLOCKING 1 (W-6/W-7) and 2 (W-8) of "Cross-family judge (Codex gpt-6.1-sol ...), round 3 at
+  `d0dd524`: fail" on PR #207, each with the judge's probe as a regression test red before the fix. Light lane, Mac
+  Studio, request 4792b2a2, step C2.B2.l2d-fix-207-op of bridge cv2-b1. origin/main (`fa142f1`, #209) merged in.
+- **Done** (`scripts/cycle_guard.py`, `references/cycle-guard.md`, CHANGELOG v1.120.0 entry; commit `328ac58`):
+  1. W-6/W-7: `settled(evs)` is the one answer to "which reservation has its own terminal call": a call with the
+     authorize's reservation, actor and step and an outcome in `TERMINAL_OUTCOMES`. `step_usd`, `usage`,
+     `closing_minutes` and `record`'s late-release lookup read it, so a call imported under a released reservation
+     by another actor (or another step) no longer drops the release's retained USD and minutes, and the authorized
+     actor's own late call still finds its release.
+  2. W-8: `call_problem` makes `record --import` refuse the whole file (exit 2, nothing imported) when a call lacks
+     an actor or an outcome of `OUTCOMES`, or gives `seconds` or `cost_usd` that are not finite non-negative numbers.
+     `paired_calls` pairs only an outcome in `TERMINAL_OUTCOMES`, so a hand-written line with no outcome closes no
+     gate either.
+- **Adjacent fix** (commit `276ac7d`). The tag `v1.120.0` (main `fa142f1`) made `npm test` fail on every checkout
+  holding it: no declaration in `docs/evidence/retro.md` *Releases that carry no stamp*. Its release run
+  46326871881 never started (account locked for a billing issue), so npm still serves 1.114.0. Declared here; the
+  release itself (a `v1.120.x` tag once hosted runs work again) stays with the release owner.
+- **Checks run (Studio).** Red first: on the `d0dd524` guard the new tests in W6 and W8 gave 11 failures and 1
+  error (both probes, the wrong-step variant, five malformed-call variants, the hand-written line, the late paired
+  call, the import fill). After the fix: `python3 -m unittest test.cycle_guard_test` 149 tests OK. `npm test` on the
+  final head: see the local gate comment on PR #207.
+- **Decisions.** (a) An imported call with no `seconds` or `cost_usd` is imported and counted as the step's whole
+  budget (`seconds_known`/`cost_known` false), not refused: fabric-workspace `tools/cycle/watch.py` `journal()`
+  writes its fallback line (`journal.<role>.jsonl`, "kept for `cycle_guard.py record --import`") without either
+  number, and refusing it would keep that money out of the journal. `record` itself still requires `--seconds`.
+  (b) A wrong-actor imported call is still journaled and its cost counted; it only settles nothing.
+- **Open.** The non-blocking closing-sequence regression (`test_w7_closing_sequence_after_token_requests_spent`,
+  the `closing/` fixture) is still not built (not a one-line fix). fabric-workspace watcher fallback lines carry no
+  `seconds`, `cost_usd` or `reservation`, so an imported one pairs with nothing (fabric-workspace is not a board
+  Project here; recorded for its next lane).
+- **Next task.** The coordinator runs Codex round 4 on the new head of `fix/cycle-guard-codex-r1`; merge only after
+  two clean rounds in a row (D-90) and `npm test` exit 0 on the final head.
+
+## Lane L2d on PR #207: the two blocking findings of the Codex judge, round 2 at 70b1610 (2026-11-30, #cycle-v2)
+
+- **Objective.** Fix BLOCKING 1 (D-60) and 2 (W-12) of "Cross-family judge (Codex ...), round 2 at `70b1610`: FAIL
+  7/10" on PR #207, each with the judge's probe as a regression test red before the fix. Light lane, Mac Studio.
+- **Done** (`scripts/cycle_guard.py`, `references/cycle-guard.md`, CHANGELOG v1.120.0 entry):
+  1. D-60: `registry_blob` no longer resolves the path. It requires the literal `tools/cycle/exceptions.json` under
+     the checkout's root, refuses when `tools` or `tools/cycle` is a symlink ("ancestor ... is a symlink") or the
+     file is one, and reads HEAD and origin at that literal Git path, so a committed symlink tree has no blob there.
+  2. W-12: `PROVENANCE` (route, provider, model, machine). `record` compares the claimed fields with the paired
+     authorize (or the late release that carries them): a call that differs is journaled and counted as claimed,
+     without the reservation id (paired with nothing, the reservation stays open), and refused W-12. `record
+     --import` refuses the whole file when a call under an authorize's reservation and actor claims other provenance
+     (nothing imported) and fills fields the line leaves out from the authorize. `judge_gate` takes the judge's
+     actor, route, provider and family from the paired authorize, refuses a paired call whose provenance moved (a
+     hand-written journal line), and counts the builder's authorizations as well as its calls for `cross_family_of`.
+- **Checks run (Studio).** Red first: on the `70b1610` guard the new tests gave 10 failing subtests (4 D-60 variants:
+  `tools/cycle` or `tools` redirected, on disk or committed and pushed; 4 `record` fields; the import probe; the
+  hand-written line). After the fix: `python3 test/cycle_guard_test.py` 144 tests OK. `npm test` on the final head:
+  see the local gate comment on PR #207.
+- **Decisions.** (a) A provenance-mismatched `record` still journals the call, because money was spent (the W-8
+  rule for unauthorized calls); it never settles the reservation, so the authorized call stays owed and the stage
+  gate refuses W-8. (b) A field absent from the call or from an older authorize binds nothing; only a present,
+  different value refuses. (c) The four fabric-workspace adapters that call `record` (`dispatch.py`, `fable_call.py`,
+  `judge_sub.py`, `watch.py` on branch `cycle-v2/l13-guard-path`) pass no provenance flags, so the strict check
+  does not change their path.
+- **Open.** The non-blocking closing-sequence regression (`test_w7_closing_sequence_after_token_requests_spent`,
+  the `closing/` fixture) is still not built.
+- **Next task.** The coordinator runs Codex round 3 on the new head of `fix/cycle-guard-codex-r1`; merge only after
+  two clean rounds in a row (D-90) and `npm test` exit 0 on the final head.
+
+## Lane L2c on PR #200: the five blocking findings of the Codex judge, round 1 at d84c270 (2026-11-29, #cycle-v2)
+
+- **Objective.** Fix the five blocking findings of "Cross-family judge (Codex on its subscription), round 1 at
+  d84c270: FAIL 6/10" on PR #200, each with a regression test red before the fix; fix the tests that expected the
+  wrong global STOP. Spec: fabric-workspace main `docs/plans/2026-11-29-cycle-v2/spec.md` D-42, D-60, section 3 rows
+  W-6, W-7, W-8, W-12 and the Reservations paragraph.
+- **Done** (`scripts/cycle_guard.py`, `templates/route-plan.schema.json`, `references/cycle-guard.md`, CHANGELOG
+  v1.120.0 entry):
+  1. D-60: the registry is `tools/cycle/exceptions.json` under the cycle directory's checkout only. `--registry` is
+     gone from every command (exit 2) and a plan's `hooks.registry` is a W-3 `plan check` refusal (the schema forbids
+     it). After the HEAD-blob checks of L2b, `origin_mismatch` requires a configured `origin`, reads its default
+     branch with `git ls-remote --symref origin HEAD`, fetches that branch only when its commit is missing, and
+     compares the registry blob id there with HEAD's; 10 s for all network calls together (own process group, killed
+     on time out, `GIT_TERMINAL_PROMPT=0`). Unreachable, no default branch, no file there, or a different blob: no
+     grant. No test-only override flag was added: the tests give every fixture checkout a bare origin instead.
+  2. W-6: `step_usd` counts the step's calls, its open reservations and a release's unrecorded USD, so two
+     reservations never pass one step's budget.
+  3. W-7 (D-42): `stop_reasons` is per dimension; a USD STOP refuses only a step with a USD worst case above 0, a
+     session-minute STOP only a step holding a slot. `judge` is allowed in `reserve.roles` and exempts only judges
+     of the closing stages L4a (new stage id), L5 to L8. `reserve.closing` (`judge_calls`, `session_minutes`) is
+     kept from steps outside those stages, less what the closing stages drew; `plan amend` refuses lowering it.
+  4. W-8: `paired_calls` pairs each `authorize` with its terminal call by reservation id and actor; the gate needs
+     every authorize of every step of the stage paired. The judge gate and the L5 final-verdict gate read only paired
+     calls, so a ghost record (a call with no authorize) satisfies no gate (the L5 case was found beside finding 4).
+  5. W-12: the verdict file must name this iteration and this judge step; the judge's actor, family and provider are
+     the journal's paired call's, and a file naming another value is refused.
+- **Checks run (Studio, light lane).** `python3 test/cycle_guard_test.py`: 138 tests OK (121 before; 21 new or
+  renamed, 3 removed with `--registry` and `hooks.registry`). Red first: on the d84c270 guard the new and rewritten
+  tests gave 20 failures (every finding covered), and `test_w13_ghost_receipt_never_closes_l5` failed on the guard
+  before its fix; `test_w7_token_cap_refuses_only_token_requests`, the rewritten `test_w7_usd_stop` and
+  `test_w12_same_family_judge_refused` (now a real claude-code judge) pass on both as regression guards. Tests that
+  expected the global STOP fixed: `test_w7_usd_stop`, `test_w7_exempt_roles_run_after_stop`. `python3
+  test/validate.py`: PASS. `python3 test/prompt_lint.py`: PASS (words 194900, baseline 194901). Not run (light
+  lane): `npm test`, `npm run test:negatives`.
+- **Decisions.** (a) No test-only registry override: a flag any caller can set is an override, and a bare origin
+  in the fixtures proves the real path. (b) The origin check runs inside `authorize`'s journal lock (up to 10 s,
+  once per iteration with E-1); moving it out would let the registry change between check and grant.
+  (c) Imported watcher `call` events pair when they carry the authorize's reservation and actor.
+- **Open.** `test_w7_closing_sequence_after_token_requests_spent` and the `closing/` fixture of WP-1 are not
+  built (the closing reserve is proven by the three `test_w7_closing_*` tests); W-16 and `status --json` listing
+  every rule stay with their packages. FW `judge_sub.py` writes `iteration` only when given `--dir`; without it
+  the guard now refuses the verdict (bound to `None`).
+- **Next task.** The coordinator re-runs the Codex judge (round 2) on the new head of `feat/cycle-guard`; lane L7b
+  may then merge this branch into #203.
+
+## Hub B-375: every refusal phrase of the routing block named in the skill bodies (2026-11-29)
+
+- **Objective.** Board request 83d4356c (sshlg-skills, hub row B-375): `evidence-docs` and `project-audit` bodies
+  name every refusal phrase the hub's routing block gives them, descriptions unchanged (hub B-374).
+- **Done.** PR #202, branch `fix/b375-refusal-phrases`. `evidence-docs`: "no docs" / "on my word" / «без доков» /
+  «на словах»; `project-audit`: "no diagnosis" / «без диагностики». Neighbouring sentences tightened so the
+  prompt-lint word ratchet stays at its baseline.
+- **Checks run.** `npm test` exit 0 locally on the PR's first commit; hosted checks blocked by the account's billing
+  lock (run 46217786313).
+- **Open.** Merge and release wait on the GitHub billing unlock (operator's question f7680f80, a payment gate). No
+  version bump: the fix rides the next queued release (#197..#200), whose CHANGELOG names it. Owner wait
+  0f85ea37 holds the promise to sshlg-skills until 2026-12-06 18:00 UTC.
+- **Next task.** Once Actions run: checks green on #202, squash-merge, list it in the next release's CHANGELOG, tag,
+  then tell thread 182754fe the published version so the hub re-pins.
 
 ## Lane L2b on PR #200: the exception named, and bound to the committed registry (2026-11-29, #cycle-v2)
 

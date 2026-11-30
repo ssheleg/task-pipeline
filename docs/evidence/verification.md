@@ -1,6 +1,6 @@
 # Verification — task-pipeline
 
-## Shipped state — v1.121.0 (candidate 2026-11-29: the walking skeleton, WP-13 TP-11, #cycle-v2, lanes L7, L7b and L7c; stacked on PR #200 (v1.120.0, branch `feat/cycle-guard`, lane L2b's guard); not tagged, not on npm; tag, run and npm version are added once shipped)
+## Shipped state — v1.121.0 (candidate 2026-11-29: the walking skeleton, WP-13 TP-11, #cycle-v2, lanes L7, L7b, L7c and L7d; on `main` after PR #200 (v1.120.0) and #207 (the guard's Codex round 1 fixes), merged in by lane L7d; not tagged, not on npm; tag, run and npm version are added once shipped)
 
 `scripts/waves.py claim` and `close` call `cycle_guard.py authorize` before `graph.py claim` and `record` after a close
 that took, when the run names a route plan (`run.cycle.routePlan`); a close checks every argument before it closes
@@ -15,6 +15,10 @@ Lane L7c (Codex round 2, blocking 1): `waves.py close` passes `--reservation` to
 Mac Studio: `python3 test/cycle_guard_test.py` prints `OK` (136 tests, 7 new in `Reservation`); `python3
 test/waves_test.py` prints `PASS: waves.py — 251 cases` (30 new). Probed: on d160eb1 the overlap case fails (outer
 exit 3) and 5 of the 7 `Reservation` tests fail.
+Lane L7d (merge of `origin/main` at 6d8523c8, three-way on the content base 19b1ca6 for the files #207 squashed in as
+new): `cycle_guard.py` is main's with L7c's `--reservation` delta only, and `waves.py` calls the merged guard (no
+`--registry`, which #207 removed). On the Mac Studio: `python3 test/cycle_guard_test.py` prints `OK` (164 tests:
+main's 149, the 8 WP-13 `E1Fixtures` and L7c's 7 `Reservation`); `python3 test/waves_test.py` prints `PASS: waves.py — 251 cases`.
 
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 

@@ -3,9 +3,10 @@
 Guards: 541 → **541** (this version adds none).
 
 The cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11 and section 7
-WP-13, the walking skeleton) wires the guard of v1.120.0 into the skill's own waves. Built on the guard branch
-`feat/cycle-guard` (PR #200), whose lane L2b carries D-41 (an exception used only when named with `--exception`) and
-D-60 (the committed registry); this release keeps that one guard and adds the waves half.
+WP-13, the walking skeleton) wires the guard of v1.120.0 into the skill's own waves. Built on the guard as merged
+into `main` (PR #200, then #207 with its Codex round 1 fixes): D-41 (an exception used only when named with
+`--exception`) and D-60 (the committed registry, equal to origin's default branch); this release keeps that one guard
+and adds the waves half, merged onto `main` by lane L7d.
 
 - **`waves.py claim` and `waves.py close`** (new verbs). When the run names a route plan (`run.cycle.routePlan`, new
   in `pipeline.schema.json`, or `--route-plan`), `claim` runs `cycle_guard.py authorize` with the claim's owner as
@@ -34,8 +35,9 @@ D-60 (the committed registry); this release keeps that one guard and adds the wa
   `graph.py close`, with or without a route plan, instead of being read as absent and forwarded after the close.
 - **One guard** (blocking 2). The branch's own D-41 and D-60 implementation in `cycle_guard.py` is dropped for lane
   L2b's on the base; its WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and `e1-rebound/` are kept and read
-  through L2b's guard (`E1Fixtures`, 8 tests). D-60's origin check (the registry equal to origin's default branch) is
-  not in L2b's guard and stays open in B-312.
+  through the merged guard (`E1Fixtures`, 8 tests). D-60's origin check (the registry equal to origin's default
+  branch) came with #207 (`test_w3_exception_unmerged_registry_refused`), as did the removal of `--registry`; B-312
+  keeps its items 2 and 4.
 - **Tests.** `test/waves_test.py` (the happy path through the stage's gate, W-1, W-2 and W-6 stopping a claim, the
   lost claim, the close that did not take, usage, a missing cycle directory, `run.cycle.routePlan`, no route plan;
   and the settlement cases: six bad arguments refused before any close, then the fixed retry recording once; no
@@ -69,18 +71,36 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   each, every request counted, failed and cut ones included; an `exceptions` entry with an `owner_word` board message
   id lifts the iteration's cap for that role's single request, never a retry, never across iterations, D-41 E-1;
   it applies only when named with `authorize --exception <id>`, and only when the committed registry
-  `tools/cycle/exceptions.json` (`cycle-exceptions/1`, or `--registry`, or `hooks.registry`) holds an identical entry
-  and the file is tracked and unchanged, D-60: the cv2-i0 drills showed `authorize` applying E-1 unasked and never
-  reading the registry), W-4 (a token actor is single use), W-5
-  (fallbacks in list order, never onto tokens, a builder's cross-machine move only with a pool), W-6 (attempts, worst
-  case), W-7 (USD, token requests, slots, session minutes and judge calls reserved under `fcntl.flock`; reserve roles
-  exempt from the stop; a slot freed only by `release --evidence` with verified termination, expiry alarms and never
-  frees; a release before the record keeps the reserved USD counted; the dispatcher's `queued` record keeps the
-  reservation open and closes no stage), the gate half of W-8, W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
+  `tools/cycle/exceptions.json` (`cycle-exceptions/1`; no override: no `--registry` flag, and a plan's
+  `hooks.registry` is refused) holds an identical entry, the file is tracked and unchanged, and its blob equals the
+  one on origin's default branch after a bounded 10 s fetch (an unreachable origin refuses), D-60: the cv2-i0 drills
+  showed `authorize` applying E-1 unasked and never reading the registry, and the Codex judge (round 1 on PR #200)
+  an unmerged registry commit granting it; the blob is read at the literal Git path in HEAD and on origin, and a
+  symlinked `tools`, `tools/cycle` or file grants nothing, since round 2 on PR #207 redirected both reads to a merged
+  `alt/exceptions.json`), W-4 (a token actor is single use), W-5
+  (fallbacks in list order, never onto tokens, a builder's cross-machine move only with a pool), W-6 (attempts; the
+  worst case plus what the step spent and holds in open reservations, so two reservations never pass one step's
+  budget), W-7 (USD, token requests, slots, session minutes and judge calls reserved under `fcntl.flock`, each
+  dimension on its own, D-42: a USD STOP refuses only a step with a USD worst case, a session-minute STOP only a step
+  holding a slot, so a zero-USD subscription judge still runs; reserve roles exempt from the stop, `judge` among them
+  only for the closing stages L4a to L8, which draw on `reserve.closing`, the judge calls and session minutes kept
+  from the other stages; a slot freed only by `release --evidence` with verified termination, expiry alarms and never
+  frees; a release before the record keeps the reserved USD and minutes counted until a call paired with that
+  authorize replaces them, since round 3 on PR #207 imported a zero-cost call under the released reservation by
+  another actor, dropped the retained USD to zero and let a second authorization pass the step's budget; the
+  dispatcher's `queued` record keeps the
+  reservation open and closes no stage), the gate half of W-8 (each `authorize` closed by its own terminal call, the
+  same reservation id and actor, with an explicit terminal outcome; a call with no authorize closes no gate, L5's
+  final-verdict gate included; `record --import` refuses a file whose call lacks an actor or an outcome of the set,
+  or gives seconds or cost that are not numbers, and counts missing ones as the step's whole budget, since round 3
+  on PR #207 imported a call with no outcome and closed B2), W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
   hooks started in their own session after the journal lock is released, at most 10 s waited; a journaled alarm with
   no record counts as undelivered; an undelivered alarm in
   `alarms.jsonl` shuts every gate), W-10 (a Studio dispatch carries request id, thread id and tags; a restart inherits
-  them), W-12 and W-13 (typed gates: `judge`, `mechanical` from the frozen plan with `expect_exit`, `final-verdict` on
+  them), W-12 (a verdict file bound to the iteration and the judge step; who judged, and in which family, is the
+  judge's authorize, never the file's or the call's claim: `record` and `record --import` refuse a call whose route,
+  provider, model or machine differs from its authorize's, since round 2 on PR #207 imported a `codex` call under a
+  `claude-code` judge's reservation and closed B4) and W-13 (typed gates: `judge`, `mechanical` from the frozen plan with `expect_exit`, `final-verdict` on
   L5 with the receipt or the `not-final` ruling, which blocks cycle acceptance; a mechanical command runs outside
   the journal lock, so a gate command may call the guard itself, as D1's `plan freeze --check-only` does). The plan's envelope, reserve and
   answer-room rules are `plan check` refusals. Watcher events (`watch.peer.<role>`, the session ladder) are journaled
