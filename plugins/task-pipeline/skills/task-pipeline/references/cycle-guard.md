@@ -77,4 +77,4 @@ unguarded (B-205).
 | "The subscription is out; a judge on tokens is cheaper." | W-5: it falls back along its list or waits. |
 | "The session ended on its own; free the slot." | Expiry is not termination: W-7 keeps the slot until `release` with evidence. |
 | "The budget was a guess; a little over is fine." | Amend the plan first; at run time it is a refusal. |
-| "A flake; run the gate again now." | S-2: wait, and name what changed. |
+| "A flake; retry the step now." | With `retries`, S-2: wait, and name what changed. |

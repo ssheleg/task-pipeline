@@ -1145,7 +1145,11 @@ def check_plan_intact(cy, evs):
         raise Refused("W-1", "route-plan.json differs from the frozen plan and no plan-amend records it")
     probs = rule_problems(cy.plan)
     if probs:
+        # An S- break (a plan frozen by a guard that ignored `class`, `retries` or `heavy_tokens`) is filed under
+        # W-1 so it alarms; otherwise it would refuse every authorize with nobody told. W- breaks keep their rule.
         rule, reason = lead(probs)
+        if rule.startswith("S-"):
+            rule, reason = "W-1", f"{rule} {reason}"
         raise Refused(rule, "the frozen plan breaks a rule: " + reason)
 
 

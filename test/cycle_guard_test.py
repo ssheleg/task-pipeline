@@ -1404,6 +1404,25 @@ def heavy(*ids, tokens=None):
 
 
 class S1(Base):
+    def test_s1_a_frozen_plan_breaking_an_s_rule_is_filed_w1_and_alarms(self):
+        # Seam round 8: a plan frozen by a guard that ignored `class` was refused S-1 at every authorize, no alarm.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cycle_guard_mod", GUARD)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        c = Cycle(self, "slots")
+        p = c.plan()
+        p["steps"][0]["class"] = "build"  # an unknown class, which a v1.120 guard froze without reading
+        c.write_plan(p)
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": "2026-11-29T00:00:00Z", "iteration": p["iteration"], "event": "plan-amend",
+                                 "plan_sha256": mod.plan_hash(p), "by": "legacy"}) + "\n")
+        res = c.build(1, "b1")
+        self.refused(res, "W-1")
+        self.assertIn("S-1", res[1])
+        with open(os.path.join(c.dir, "hook.log"), encoding="utf-8") as fh:
+            self.assertIn("W-1:", fh.read())
+
     def test_s1_amend_never_renames_a_heavy_step_light(self):
         # Unit round 8: the light check matched steps by id, so renaming a heavy step to a new id with class light
         # was amended and the step then authorized with no token.
