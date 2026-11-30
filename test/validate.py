@@ -8235,7 +8235,7 @@ def check_the_finish_line():
 
     # FL-G4 — one vocabulary: classes and B tests on four surfaces.
     def _classes(txt):
-        _m = re.search(r"(?m)^finding: <id> — (.+?) — round", txt)
+        _m = re.search(r"(?m)^finding: <id> [—-] (.+?) [—-] round", txt)  # both separators (v1.119.0)
         return {re.split(r"[:\s]", c.strip())[0] for c in _m.group(1).split("|")} if _m else set()
 
     _tests_fl = set(re.findall(r"\*\*(B\d)\*\*", _fl))

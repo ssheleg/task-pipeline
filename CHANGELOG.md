@@ -1,3 +1,251 @@
+## v1.125.0: a host may run its own council in place of the shipped one
+
+Guards: 543 → **543**.
+
+Numbered 1.116.0 on PR #194 until main shipped 1.120.0; see 1.124.0 below.
+
+On 2026-11-27 the owner decided (Fabric question `19b148bf`, task `1878a280`) that the judges-by-complexity work
+stays private on the operator's machines; this public skill gets only the place where a host plugs in its own council,
+and this release is that place.
+
+- **`scripts/consilium.py`**: when `$TASK_PIPELINE_CONSILIUM_OVERRIDE` or `~/.config/task-pipeline/consilium.override`
+  names a script, the command runs that script with the same arguments and returns its exit code; `off`, a run already
+  inside the host's script, or the shipped script itself keep the shipped council, and a path that does not exist is
+  reported on stderr before the shipped council runs. Library callers (`meanings.py`) are unchanged.
+- **`references/consilium.md`**, *Panel, judge, money*: one sentence names the two places and the contract; two
+  repeated phrases cut so the prompt-lint word ratchet holds.
+- Tests: `test/consilium_test.py` 43 → 49 cases; its runs set the override `off`, so a host file on the test machine
+  never takes them over.
+
+## v1.124.1: one cut reply no longer takes a council round down
+
+Guards: 543 → **543**.
+
+Numbered 1.115.1 on PR #193 until main shipped 1.120.0; see 1.124.0 below.
+
+Board request `fb909e59` (fabric-workspace, 2026-11-24): in `consilium.py review` one panelist's reply arrived cut
+(`http.client.IncompleteRead`), the exception rose out of the thread pool and the round lost its summary, the judge's
+ruling and four paid answers.
+
+- **`scripts/consilium.py`**: a lost reply (a cut or undecodable body, a reset, a timeout, HTTP 429, 502, 503 or 504) is
+  retried once after a pause (`CONSILIUM_RETRY_PAUSE`, default 5 s); a second loss is that panelist `status: failed` in
+  its file and the ledger, and the round goes on to the judge with the others (`check` still decides by its minimums).
+  A verdict is never asked twice: a reply that parsed but holds no JSON is not retried. Any other exception of one
+  panelist is that panelist's failure, never the round's.
+- **`parse_json`** reads the last balanced top-level object, braces inside JSON strings ignored, instead of a fence
+  regex that returned an inner object (`{}`) for a reply with a fence inside a string and a stray closing fence (the
+  memory-healing handoff of 2026-11-23).
+- Tests: `test/consilium_test.py` 33 → 43 cases (a reply cut once and retried, cut twice and failed, the round reaching
+  its judge, the parser cases). Doctrine: `references/consilium.md` says one retry for a lost reply.
+
+## v1.124.0: every spec is the final state, judged cold by another model family before anything is built (S0)
+
+Guards: 541 → **543**.
+
+Numbered 1.115.0 on PR #192 until main shipped 1.120.0 (tag v1.120.0, 2026-11-30); 1.121.0 to 1.123.0 are
+claimed by open PRs #203, #205 and #208, so the release train takes 1.124.0 onward.
+
+The owner, 2026-11-27 16:31 UTC (Telegram, relayed by the Fabric CEO, board message `4b1cb756`): «мы всегда строим
+финальный вариант ... Когда пишем любые спеки, это на уровне протокола фабрика надо ... И на каждую спеку ещё нужен
+судья, который скажет, все ли там понятно». Fabric's spec protocol S0 (fabric-workspace
+`docs/plans/2026-11-28-fabric-refactor/spec-protocol.md`, board request `7b8d571f`) gives task-pipeline the template,
+the judge and the gate; this release is that share (delivery order item 1, due 2026-11-30).
+
+- **`references/spec-template.md`** (new): one template at every size, in the order header, outcome, users, final
+  behaviour, data and contracts, boundaries, acceptance, delivery order, waits and gates, estimate, question ledger,
+  glossary, judge record. Final behaviour is the finished product in the present tense; every numbered fact owes an
+  acceptance row. `spec_protocol.py check` reads a spec with a `## Header` table in this template (sections present and
+  in order, header values from their lists, a row per fact, no placeholder or open decision left); the size tiers stay
+  for specs written before it.
+- **`scripts/spec_judge.py`** (new): `check` sends the spec, the canon glossary and the rubric to ONE judge of another
+  family, one call, never retried; the verdict (`pass`, `pass-with-fixes`, `fail`) is computed from the scores, the
+  blocking questions and the automatic fails, never taken from the judge's word. Rounds 2 and 3 get the previous
+  questions and the diff; a third round only for one open blocker; after it the spec stays `draft` and
+  `judge/escalation.json` holds the task «спека не прошла судью». `check --verify` calls nothing and binds the verdict to
+  SHA-256 of `spec.md` without its `## Judge record` section, a heading matched at a line start and outside code fences
+  (S0's own spec was cut at fact 7 by a first-occurrence search in fabric-workspace 42ed5bc; the test plants that cut over a fixture whose prose mentions the heading).
+  Also `init`, `validate` (a design validator of another family), `hash`, `gate` (CI) and `calibrate`. Exit codes 0
+  pass or allowed `judged-degraded`, 1 not passed, 2 unreadable, 3 no judge model. Every call is booked to the spend
+  ledger (route `spec.judge`) with its cost and generation id.
+  A reply cut mid-body (`http.client.IncompleteRead`, the class of board request `fb909e59`) is a failed
+  call with no round on file, never a traceback.
+- **`references/judge-rubric.md`** (new, `judge-rubric/1`, YAML front matter): five core dimensions, `extra_dimensions`
+  for an organisation, `require_cross_family` (false here; the PassionCode estate sets true in its copy). A copy without
+  a core dimension is refused. **`references/judge-models.json`** (new, `judge-models/1`) names roles only, as the house
+  rule on model ids requires; the host's `~/.config/task-pipeline/judge-models.json` holds the models.
+- **One provider**: a same-family judge gives `judged-degraded`, enough for S and M; L stays `draft`. **Design review is
+  kept**: M owes one validator of another family and a council ruling on file, L two validators of two families and the
+  council; `--verify` reads them.
+- **`hooks/build-gate.sh`**: `deny` (it was `ask`) for a product edit while the run's `spec:` does not verify, and for any
+  run started from 2026-11-28 that names no spec; the old question stays for a judged spec before the build stage and for
+  runs started earlier. Root `*.md` files join the pipeline's own artefacts.
+- **Stage 3**: the operator-review branch is removed (`stages.md`, `spec.md`, `stage-03-spec.md`, `SKILL.md`,
+  `pipeline.example.json`, README); the gate is `spec_protocol.py check` and `spec_judge.py check --verify`.
+- **`tests/judge-seeds/`** (new): ten specs, one known defect each, with `expect.json`. Live calibration on this host,
+  2026-11-27: 10 of 10 caught by the configured judge, USD 0.0686; the clean control they were cut from passed with every
+  score 2, USD 0.0033 (`docs/evidence/s0-spec-judge/`).
+- **`ci/spec-gate.yml`** (caller template) and **`.github/workflows/spec-gate.yml`** (reusable, no trigger of its own here):
+  a pull request body carries `Spec: <spec id>@<commit>`; the spec directory whose `spec.json` has that id at that commit
+  is verified offline.
+- Prompt lint: the seeds are data the judge reads, kept out of it on purpose (`test/prompt_lint.py`
+  `NOT_PROMPTS`); stage 3's doctrine was tightened so the word ratchet fell from 195,100 to 195,018 (bold 3,273 to 3,264).
+- Tests: `test/spec_judge_test.py` (23 cases, a local stub judge), negatives 560 (the judge record cut at its first
+  mention) and 561 (the spec gate asking instead of denying). Doctrine: `spec-protocol.md` section 5, *The clarity judge*.
+## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
+
+Guards: 541 → **541** (1.119.0 brought 541; this version adds none).
+
+The owner's words of 2026-11-29 (cycle v2, the cycle watcher): every step of the cycle marked in advance
+`subscription` or `tokens`, tokens only for the spec and the final verdict; a token agent ends right after its step;
+a fallback only to a route the plan allows; a budget per step and per cycle with a stop; a journal of every call; an
+alarm to the CEO on any deviation; a test for every rule. Before it, the only token rule was doctrine
+(`model-tiering.md` *Roles and money*), and spend that drifted to forbidden roles was found afterwards, in a report.
+This release follows the cycle v2 spec, revision 3 (fabric-workspace `cycle-v2/spec-20261129`,
+`docs/plans/2026-11-29-cycle-v2/spec.md` sections 3, 6 row TP-1 and 7 WP-1); an earlier draft of this PR had its own
+CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced before any release.
+
+- **`scripts/cycle_guard.py`** (new, standard library only): `plan check|freeze|amend`, `authorize` (with
+  `--dry-run`), `record` (a call, `--event` for a watcher's observation, `--import` of a watcher journal), `release`,
+  `gate`, `audit` and `status --json`, all over `--dir docs/cycles/<iteration>`. Exit 0 ok, 2 schema or usage, 3
+  refused with stdout `refused: W-<n> <reason>`, 4 deviation. Rules: W-1 (only frozen-plan steps, the plan's hash
+  checked against the last freeze or amend), W-2 (route, provider, model, machine), W-3 (two token roles, one request
+  each, every request counted, failed and cut ones included; an `exceptions` entry with an `owner_word` board message
+  id lifts the iteration's cap for that role's single request, never a retry, never across iterations, D-41 E-1;
+  it applies only when named with `authorize --exception <id>`, and only when the committed registry
+  `tools/cycle/exceptions.json` (`cycle-exceptions/1`, or `--registry`, or `hooks.registry`) holds an identical entry
+  and the file is tracked and unchanged, D-60: the cv2-i0 drills showed `authorize` applying E-1 unasked and never
+  reading the registry), W-4 (a token actor is single use), W-5
+  (fallbacks in list order, never onto tokens, a builder's cross-machine move only with a pool), W-6 (attempts, worst
+  case), W-7 (USD, token requests, slots, session minutes and judge calls reserved under `fcntl.flock`; reserve roles
+  exempt from the stop; a slot freed only by `release --evidence` with verified termination, expiry alarms and never
+  frees; a release before the record keeps the reserved USD counted; the dispatcher's `queued` record keeps the
+  reservation open and closes no stage), the gate half of W-8, W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
+  hooks started in their own session after the journal lock is released, at most 10 s waited; a journaled alarm with
+  no record counts as undelivered; an undelivered alarm in
+  `alarms.jsonl` shuts every gate), W-10 (a Studio dispatch carries request id, thread id and tags; a restart inherits
+  them), W-12 and W-13 (typed gates: `judge`, `mechanical` from the frozen plan with `expect_exit`, `final-verdict` on
+  L5 with the receipt or the `not-final` ruling, which blocks cycle acceptance; a mechanical command runs outside
+  the journal lock, so a gate command may call the guard itself, as D1's `plan freeze --check-only` does). The plan's envelope, reserve and
+  answer-room rules are `plan check` refusals. Watcher events (`watch.peer.<role>`, the session ladder) are journaled
+  by `record --event` without a plan step: they observe and grant nothing.
+- **`templates/route-plan.schema.json`** (new): the route-plan/1 shape; the rules stay in `plan check`.
+- **`references/cycle-guard.md`** (rewritten): the plan, the commands, the rules, where the guard sits, its
+  rationalizations. Reached from `SKILL.md` through `iteration.md` (the envelope is frozen before intake) and
+  `waves.md` (the planning gate amends it), with notes in `model-tiering.md`, `consilium.md`, `spec-protocol.md`, the
+  doctrine map and the portability manifest.
+- To hold the prompt-lint word ratchet, the lessons index mechanics move verbatim from `iteration.md` to a comment
+  block at the end of `scripts/lessons.py`, so no line number cited elsewhere moves; `iteration.md` keeps a pointer.
+- **`test/cycle_guard_test.py`** (rewritten, in `npm test`): 99 cases named as the spec's table names them, over the
+  fixtures `test/fixtures/cycle_guard/` (`min/`, `two-roles/`, `slots/`, `gates/`, `envelope/`, `reserve/` and a stub
+  escalate hook), the two-process race for the last slot included. `test/__init__.py` lets
+  `python3 -m unittest test/cycle_guard_test.py` find it.
+- Not in this release: `audit --observed` and W-11 pulses (WP-8; `--observed` exits 2, `--pulse-dir` is journaled
+  only), `graph.py claim` refusing a tokens route (TP-6, WP-6), the council's judge and `research validate` inside a
+  cycle (B-205), the alarm's hand-back and retro lines (B-206).
+
+## v1.119.0: one run ledger per run, owned by one session (#cycle-v2, lane L1)
+
+Guards: 539 → **541**.
+
+Cycle v2's analysis A (fabric-workspace, branch `cycle-v2/spec-20261129`,
+`docs/plans/2026-11-29-cycle-v2/analysis/a-task-pipeline-engine.md` section 3) read a
+host's run ledger and found the record the pipeline resumes from was not one run's
+record: three defects, each measured there, each fixed here with its tests. The spec and
+plan, with the shapes each defect can take and which are covered, are
+`docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md`.
+
+- **The lifecycle hook writes only for the session that owns the run, and names it.**
+  `hooks/run-lifecycle.sh` appended every session's compactions, subagent stops and
+  session ends in a folder to the one ledger there, with no session id: the host's
+  ledger held 55 such lines, two same-second pairs nobody could attribute. A ledger now
+  carries `owner: session <id>`, and the hook writes only when the payload's
+  `session_id` is the last owner; the line is
+  `event: <kind> - <detail> - session <id> - <ISO-8601>` (readers still take the first
+  word and the last field). A ledger with no owner line, every one written before this
+  release, is written as before and now attributed: the blind review of the first cut
+  found that silencing it blinds `checkup` to abandoned runs already in flight.
+  `ledger.py own` makes such a run strict.
+- **Acceptance is read in the spellings hosts write.** The closure test read only lines
+  starting `stage:` with `verdict pass`, so the host's `- stage: 10 acceptance ✓` was
+  never closed and every later session end filed the run as abandoned. It now reads the
+  old rule first and unchanged (a `stage:` row with `verdict pass` and `accept`), then
+  two added spellings outside fenced examples, markdown emphasis ignored: a list row with
+  a check right after the stage name, and a ticked `- [x] 10 acceptance`. The mark is
+  the verdict and the prose after it is evidence, never parsed: a word list over prose
+  never ends, and one opened runs on "rework none". Only an explicit counter-verdict on
+  the line wins (`✗`, a `verdict` other than pass, fail, skip, rejected, declined, not
+  accepted, not passed). Within a run's own lines, nothing that closed a run on v1.114.0 opens
+  one now, and `test/ledger_test.py` checks that as a property over its corpus; what
+  changed is that only the file's last run is read. Seven blind review rounds (the last two found nothing blocking) (Claude
+  subagents on the subscription) found false closes, lost spellings and a template line
+  read as a row; each is a case now.
+- **One ledger per run, and `run.md` points at it** (cycle v2 spec, fabric-workspace
+  `cycle-v2/spec-20261129`, `docs/plans/2026-11-29-cycle-v2/spec.md` section 6 row TP-3).
+  `start --topic` seeds the run's own file, `.task-pipeline/runs/<YYYY-MM-DD>-<topic>.md`
+  (`-2`, `-3` on a same-day repeat), and makes `.task-pipeline/run.md` a relative link to
+  it. A link is the pointer every existing reader already follows: the hooks, `graph.py`
+  and `waves.py` open `run.md` and read or append the current run with no change of
+  their own, and `graph.py` already writes through links by `realpath`.
+  `stage_checkpoint.py` refuses a ledger that is a link (two places for one run's
+  state), so it follows this one link only, `run.md` to a regular file in its own
+  `runs/`, keeps the state beside `run.md` as before and refuses a second state beside
+  the target; any other link is still refused (found by the r3 blind review). `ledger.py`
+  `pointer()` reads the same rule, wherever `--ledger` puts the link: `start` files a
+  link of any other shape at `run.md` as a ledger that is a file, its target untouched,
+  and refuses a linked `runs/` (the third r3 round found a pointer-shaped link to an
+  outside file written through). `own` and the hook still append through whatever
+  `run.md` resolves to, as every hook did before this release (B-261). The next `start` leaves the finished run where it is and only moves the
+  pointer; `check` prints it and fails on a pointer to a missing run. A host where no link
+  can be made gets `run.md` as the ledger itself, said so on the output, and the next
+  `start` files it. **`scripts/ledger.py`** (new, stdlib only) is the one parser
+  the hook calls, and the tool a run uses: `start --topic` files a ledger that is still
+  `run.md` itself (the layout before this release) under
+  `.task-pipeline/runs/<started>-<topic>.md` with its workflow state (`memory.json`,
+  which `stage_checkpoint.py` binds to one run and refuses the next with) and seeds the
+  new run with its owner (`started` between backticks, the date `stage_checkpoint.py`
+  keys a run on), refusing an open run unless `--archive-open` and a ledger git
+  tracks (exit 3) unless `--allow-tracked`; `own` lets a successor session claim a run;
+  `check` fails over several runs in one file or a tracked ledger and prints the
+  migration note. The note, for a host that committed `run.md` (the host analysed did):
+  `git rm --cached .task-pipeline/run.md`, ignore `.task-pipeline/`, commit; the next
+  `start` archives the old file. Interleaved runs are not split by the tool: a split
+  that guessed would be evidence nobody wrote.
+- **Doctrine in the same change.** `templates/run.md` (the `owner:` and `event:` shapes,
+  the archive), `references/progress.md` (*The run's own lifecycle*),
+  `references/artifacts.md` (one file per run, the migration note),
+  `references/exposure.md` (checkup reads the archive too), `references/continuity.md`
+  (a resuming session claims the run), `references/stage-00-intake.md` (stage 0 seeds with `ledger.py start`), the
+  command's resume line. The prompt-lint word ratchet holds: the doctrine says it once, in `templates/run.md`'s
+  *Lines*, and the other files point there.
+- **Tests.** `test/ledger_test.py` (new, in `npm test`): 483 cases over the owner rules,
+  sixty-three spellings of acceptance, the old rule as a property, the four verbs and the hook end to end, seen failing
+  on the old hook first. The lifecycle cases in `test/release_gate_test.py` run on owned
+  fixtures. Negative self-tests: `005` re-anchored on the closure exit in `ledger.py`;
+  `562` (another session's events written into the run) and `563` (a run closed in the
+  list form read as open) new.
+- **Spaced hyphens in the ledger grammar** (analysis A, defect 4; spec row TP-3, decision
+  D-17 puts it in this package). `templates/run.md` carries no em dash: every line shape
+  separates its fields with ` - `, and `amb` prints `no register`. Every ledger written
+  before this release uses ` — `, so the readers take both, spaced, so a hyphen inside a
+  name (`Post-deploy`) never splits it: `stage_checkpoint.py`'s stage, review and memory
+  lines, the build and release gates' stage-name reading and the release gate's
+  observed exit, and the validator's FL-G4 reading of the `finding:` shape. Writers that
+  still print the em dash (`gate-observer.sh`, `stage_checkpoint.py`'s memory events,
+  `lessons.py`, `waves.py finish`) stay readable; moving them is B-259, and the two
+  narrower readings the review found (a spaced hyphen inside an old stage name, a
+  dangling link) are B-260.
+- **The acceptance command runs.** `python3 -m unittest test/ledger_test.py` (the spec's
+  WP-2 check) resolved `test` to the standard library's own package; `test/__init__.py`
+  makes it this folder, and the file carries a `unittest` suite beside its script entry:
+  the spec's four named checks (another session writes nothing, a bullet line closes,
+  two runs leave two ledgers, the template has no em dash) and the whole suite.
+- **Not in this change, filed.** The release and build gates and `memory-nudge.sh` still
+  read only the canonical `stage:` closure grammar, so the list form fails closed there
+  (a block, never a false pass); widening a gate's reading is its own decision. The route
+  plan's `exceptions` (spec D-41, E-1) are checked by `cycle_guard.py plan check`, which
+  belongs to package WP-13 (PR #200, which carries them), not to this one: the spec keeps
+  the two packages' files apart.
+
 ## v1.114.0: money by role (the spec's meanings by tokens, its text on the subscription, every token call booked) and the project brain's minimum
 
 Guards: 539 → **539**.
