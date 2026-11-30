@@ -49,6 +49,7 @@ class Cycle:
     """A fixture copied into a temporary directory, frozen unless told otherwise."""
 
     def __init__(self, test, fixture, mutate=None, freeze=True, fail_hook=False, registry="auto"):
+        self.test = test
         self.tmp = tempfile.mkdtemp(prefix="cycle-guard-")
         test.addCleanup(shutil.rmtree, self.tmp, True)
         self.dir = os.path.join(self.tmp, "cycle")
@@ -56,8 +57,9 @@ class Cycle:
         # D-60: a fixture with exceptions sits in a checkout whose committed registry holds E-1 for cv2-i0.
         if registry == "auto":
             registry = registry_doc(**{"E-1": E1}) if self.plan().get("exceptions") else None
+        self.origin = None
         if registry is not None:
-            git(self.tmp, "init", "-q")
+            self.init_repo()
             self.commit_registry(registry)
         shutil.copy(os.path.join(FIX, "alarm_stub.py"), self.tmp)
         self.env = dict(os.environ, CYCLE_GUARD_ESCALATE=f"{sys.executable} {os.path.join(self.tmp, 'alarm_stub.py')}")
@@ -72,10 +74,25 @@ class Cycle:
             code, out, err = self.g("plan", "freeze")
             test.assertEqual(code, 0, out + err)
 
-    def commit_registry(self, doc, rel="tools/cycle/exceptions.json"):
+    def init_repo(self):
+        """The project checkout and its origin (a bare repository whose default branch is main): D-60 reads the
+        registry only when its blob equals the one on origin's default branch."""
+        git(self.tmp, "init", "-q", "-b", "main")
+        self.origin = tempfile.mkdtemp(prefix="cycle-guard-origin-")
+        self.test.addCleanup(shutil.rmtree, self.origin, True)
+        git(self.origin, "init", "-q", "--bare", "-b", "main")
+        git(self.tmp, "remote", "add", "origin", self.origin)
+
+    def push(self):
+        git(self.tmp, "push", "-q", "origin", "HEAD:refs/heads/main")
+
+    def commit_registry(self, doc, rel="tools/cycle/exceptions.json", push=True):
+        """Commit the registry; push it to origin's default branch unless push is False (an unmerged edit)."""
         path = self.write_registry(doc, rel)
         git(self.tmp, "add", "--", rel)
         git(self.tmp, "commit", "-q", "-m", "registry", "--", rel)
+        if push and self.origin:
+            self.push()
         return path
 
     def write_registry(self, doc, rel="tools/cycle/exceptions.json"):
@@ -374,15 +391,12 @@ class W3(Base):
             self.refused(res, "W-3")
             self.assertIn("the registry binds it", res[1])
         self.assertEqual(c.journal("plan-frozen"), [])
-        # Frozen against another committed registry, authorize still reads the default one and refuses.
-        alt = c.commit_registry(registry_doc(**{"E-1": dict(E1, iteration="cv2-i1")}), "alt/exceptions.json")
-        self.ok(c.g("plan", "freeze", "--registry", alt))
-        for x in ("x1", "x2", "x3"):
-            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
-        res = c.verdict("v1", "--exception", "E-1")
+        # Rebound in a committed registry that origin's default branch does not hold: still refused (D-60).
+        c.commit_registry(registry_doc(**{"E-1": dict(E1, iteration="cv2-i1")}), push=False)
+        res = c.g("plan", "freeze")
         self.refused(res, "W-3")
-        self.assertIn("the registry binds it", res[1])
-        self.assertEqual(c.journal("exception-used"), [])
+        self.assertIn("origin's default branch", res[1])
+        self.assertEqual(c.journal("plan-frozen"), [])
 
     def test_w3_exception_local_registry_edit_grants_nothing(self):
         c = Cycle(self, "reserve")
@@ -438,25 +452,83 @@ class W3(Base):
         os.symlink("local.json", reg)
         self.assertIn("not a regular file", self.assert_no_grant(c)[1])
 
-    def test_w3_registry_glob_name_is_literal(self):
+    # Codex judge round 2 on PR #207, blocking 1 (D-60): a symlinked ancestor redirects nothing. The judge's probe:
+    # tools/cycle made a symlink to alt, whose merged exceptions.json grants E-1, while the canonical one is revoked.
+    def _redirect(self, link, target, commit):
+        """Point link (tools/cycle or tools) at target, a committed and merged tree whose exceptions.json grants
+        E-1, on disk only or committed and pushed too."""
         c = self._revoked()
-        with open(os.path.join(c.tmp, ".gitignore"), "w") as fh:
-            fh.write("tools/cycle/ex*s.json\n")
-        glob = c.write_registry(registry_doc(**{"E-1": E1}), "tools/cycle/ex*s.json")
-        self.assertIn("not tracked in HEAD", self.assert_no_grant(c, "--registry", glob)[1])
+        alt = "alt" if link == "tools/cycle" else "alt-tools"
+        c.commit_registry(registry_doc(**{"E-1": E1}),
+                          "alt/exceptions.json" if link == "tools/cycle" else "alt-tools/cycle/exceptions.json")
+        if commit:
+            git(c.tmp, "rm", "-q", "-r", "--", link)
+        else:
+            shutil.rmtree(os.path.join(c.tmp, link))
+        os.makedirs(os.path.dirname(os.path.join(c.tmp, link)), exist_ok=True)  # git rm took an emptied tools/
+        os.symlink(os.path.relpath(os.path.join(c.tmp, alt), os.path.dirname(os.path.join(c.tmp, link))),
+                   os.path.join(c.tmp, link))
+        if commit:
+            git(c.tmp, "add", "--", link)
+            git(c.tmp, "commit", "-q", "-m", "redirect")
+            c.push()
+        return c
 
-    def test_w3_registry_from_another_repository_refused(self):
+    def test_w3_registry_symlinked_ancestor_grants_nothing(self):
+        for link in ("tools/cycle", "tools"):
+            for commit in (False, True):
+                with self.subTest(link=link, committed=commit):
+                    c = self._redirect(link, "alt", commit)
+                    self.assertIn("symlink", self.assert_no_grant(c)[1])
+
+    # Codex judge round 1 on PR #200, finding 1 (D-60): the canonical path only, merged on origin.
+    def test_w3_registry_override_refused(self):
+        # No caller picks the registry: --registry is no flag of any command (exit 2), in a live run or a test.
         c = self._revoked()
-        other = tempfile.mkdtemp(prefix="cycle-guard-other-")
-        self.addCleanup(shutil.rmtree, other, True)
-        git(other, "init", "-q")
-        os.makedirs(os.path.join(other, "x"))
-        with open(os.path.join(other, "x/e.json"), "w") as fh:
-            json.dump(registry_doc(**{"E-1": E1}), fh)
-        git(other, "add", "x/e.json")
-        git(other, "commit", "-q", "-m", "r")
-        res = self.assert_no_grant(c, "--registry", os.path.join(other, "x/e.json"))
-        self.assertIn("outside the cycle directory's checkout", res[1])
+        alt = c.commit_registry(registry_doc(**{"E-1": E1}), "alt/exceptions.json")
+        code, _, err = c.verdict("v1", "--exception", "E-1", "--registry", alt)
+        self.assertEqual(code, 2, err)
+        for cmd in (("plan", "check"), ("plan", "freeze")):
+            code, _, err = c.g(*cmd, "--registry", alt)
+            self.assertEqual(code, 2, err)
+        self.assertEqual(c.journal("exception-used"), [])
+
+    def test_w3_exception_unmerged_registry_refused(self):
+        # HEAD grants E-1 in a commit origin's default branch does not hold: an unmerged registry grants nothing.
+        c = self._revoked()
+        c.commit_registry(registry_doc(**{"E-1": E1}), push=False)
+        res = self.assert_no_grant(c)
+        self.assertIn("origin's default branch", res[1])
+        self.refused(c.g("plan", "check"), "W-3")
+        # Merged on origin, the same commit grants.
+        c.push()
+        self.ok(c.verdict("v2", "--exception", "E-1"))
+        self.assertEqual(len(c.journal("exception-used")), 1)
+
+    def test_w3_exception_origin_ahead_refused(self):
+        # Origin revoked E-1 after the local checkout last pulled: the fetch sees it, HEAD's grant is refused.
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        other = os.path.join(tempfile.mkdtemp(prefix="cycle-guard-clone-"), "o")
+        self.addCleanup(shutil.rmtree, os.path.dirname(other), True)
+        subprocess.run(["git", "clone", "-q", c.origin, other], check=True, capture_output=True)
+        with open(os.path.join(other, "tools/cycle/exceptions.json"), "w") as fh:
+            json.dump(registry_doc(), fh)
+        git(other, "commit", "-q", "-am", "revoke E-1")
+        git(other, "push", "-q", "origin", "HEAD:refs/heads/main")
+        res = self.assert_no_grant(c)
+        self.assertIn("origin's default branch", res[1])
+
+    def test_w3_registry_unreachable_origin_refused(self):
+        c = Cycle(self, "reserve")
+        for x in ("x1", "x2", "x3"):
+            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
+        git(c.tmp, "remote", "set-url", "origin", os.path.join(c.tmp, "no-such-origin.git"))
+        self.assertIn("origin", self.assert_no_grant(c)[1])
+        git(c.tmp, "remote", "remove", "origin")
+        self.assertIn("origin", self.assert_no_grant(c)[1])
+        self.refused(c.g("plan", "check"), "W-3")
 
     def _granting_blob(self, c):
         """Write a granting registry beside the revoked HEAD one; return its blob id (not committed)."""
@@ -613,17 +685,17 @@ class W3(Base):
         self.refused(res, "W-3")
         self.assertIn("no git checkout", res[1])
 
-    def test_w3_registry_from_plan_hooks(self):
+    def test_w3_registry_plan_hook_refused(self):
+        # A plan cannot point the guard at another registry: hooks.registry is refused, never honoured (D-60).
         def m(p):
             p.setdefault("hooks", {})["registry"] = "reg/ex.json"
-        c = Cycle(self, "reserve", mutate=m, registry=None, freeze=False)
-        git(c.tmp, "init", "-q")
+        c = Cycle(self, "reserve", mutate=m, freeze=False)
         c.commit_registry(registry_doc(**{"E-1": E1}), "reg/ex.json")
-        self.ok(c.g("plan", "freeze"))
-        for x in ("x1", "x2", "x3"):
-            self.refused(c.rec("C1.D3.spec", x, "done", 10, 1), "W-8")
-        self.ok(c.verdict("v1", "--exception", "E-1"))
-        self.assertEqual(len(c.journal("exception-used")), 1)
+        for cmd in (("plan", "check"), ("plan", "freeze")):
+            res = c.g(*cmd)
+            self.refused(res, "W-3")
+            self.assertIn("hooks.registry", res[1])
+        self.assertEqual(c.journal("plan-frozen"), [])
 
     def test_w3_token_step_with_retry_attempts_refused_by_plan(self):
         def m(p):
@@ -724,6 +796,68 @@ class W6(Base):
         self.refused(c.spec("a1", "--usd", "16"), "W-6")
         self.ok(c.spec("a2", "--usd", "15"))
 
+    # Codex judge round 1 on PR #200, finding 2: open reservations count in the step's worst case.
+    def test_w6_open_reservations_count_in_worst_case(self):
+        def m(p):
+            p["budget"]["usd"] = 20
+            p["steps"][0]["budget"]["usd"] = 5
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        res = c.build(1, "b2")
+        self.refused(res, "W-6")
+        self.assertIn("held", res[1])
+        self.assertEqual(len(c.journal("authorize")), 1)
+        # Recorded below its worst case, the step's rest is free again.
+        self.ok(c.rec("C2.B2.WP-1", "b1", "failed", 60, 2))
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1"))
+        self.refused(c.build(1, "b3"), "W-6")
+        self.ok(c.build(1, "b4", "--usd", "3"))
+
+    # Codex judge round 3 on PR #207, blocking 1 (W-6/W-7): only a call paired with its authorize (same reservation,
+    # actor and step, a terminal outcome) replaces what a release before its call keeps counted. The judge's probe:
+    # a $5 step authorized and released before its call, then a zero-cost call imported under its reservation by
+    # actor `ghost`, dropped the retained $5 to $0 and let a second $5 authorization through.
+    def released_step(self):
+        def m(p):
+            p["budget"]["usd"] = 20
+            p["steps"][0]["budget"]["usd"] = 5
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        rid = c.journal("authorize")[-1]["reservation"]
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1"))
+        self.assertEqual(c.status()["budget"]["usd"]["used"], 5)
+        return c, rid
+
+    def import_lines(self, c, *lines):
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            for x in lines:
+                fh.write(json.dumps(x) + "\n")
+        return c.g("record", "--import", w)
+
+    def test_w6_wrong_actor_import_keeps_release_charge(self):
+        for over in ({"actor": "ghost"}, {"step": "C2.B4.WP-1"}):
+            with self.subTest(**over):
+                c, rid = self.released_step()
+                call = dict({"event": "call", "step": "C2.B2.WP-1", "actor": "b1", "reservation": rid,
+                             "outcome": "done", "seconds": 60, "cost_usd": 0}, **over)
+                self.ok(self.import_lines(c, call))
+                self.assertEqual(c.status()["budget"]["usd"]["used"], 5)  # the release still counts
+                res = c.build(1, "b2")
+                self.refused(res, "W-6")
+                self.assertEqual(len(c.journal("authorize")), 1)
+
+    def test_w6_paired_late_call_replaces_release_charge(self):
+        c, rid = self.released_step()
+        self.ok(self.import_lines(c, {"event": "call", "step": "C2.B2.WP-1", "actor": "ghost", "reservation": rid,
+                                      "outcome": "done", "seconds": 60, "cost_usd": 0}))
+        # b1's own late call still finds its release and replaces the $5 with what it cost.
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 2))
+        self.assertEqual(c.journal("call")[-1].get("reservation"), rid)
+        self.assertEqual(c.status()["budget"]["usd"]["used"], 2)
+        self.refused(c.build(1, "b3"), "W-6")
+        self.ok(c.build(1, "b4", "--usd", "3"))
+
     def test_w6_record_over_budget_is_a_deviation(self):
         c = Cycle(self, "two-roles")
         self.ok(c.spec("a1"))
@@ -742,16 +876,102 @@ class W6(Base):
 
 # ---- W-7 cycle budget, reservations and the stop ------------------------------------------------------------------
 
+def closing_plan(judge_calls=None, closing_judge_calls=None, session_minutes=None, closing_minutes=None,
+                 judge_role=True):
+    """A mutation of the slots fixture with closing-stage steps (D-42): an L6 judge and an L7 build, a
+    reserve.closing and, by default, judge in reserve.roles."""
+    def m(p):
+        b = dict(next(s for s in p["steps"] if s["id"] == "C2.B2.WP-1"), id="C5.L7.build", stage="L7")
+        b.pop("judges", None)
+        b["budget"] = dict(b["budget"], minutes=30)
+        j = {"id": "C5.L6.judge", "stage": "L6", "role": "judge", "route": "subscription",
+             "provider": "claude-code", "model": "opus", "machine": "macbook", "plan_item": "P1",
+             "budget": {"usd": 0, "attempts": 3, "minutes": 20}}
+        p["steps"] += [b, j]
+        p["gates"]["L6"] = [{"type": "judge", "judges": ["C5.L6.judge"]}]
+        if judge_calls is not None:
+            p["budget"]["judge_calls"] = judge_calls
+        if session_minutes is not None:
+            p["budget"]["session_minutes"] = session_minutes
+        closing = {}
+        if closing_judge_calls is not None:
+            closing["judge_calls"] = closing_judge_calls
+        if closing_minutes is not None:
+            closing["session_minutes"] = closing_minutes
+        p["reserve"]["closing"] = closing
+        if judge_role:
+            p["reserve"]["roles"].append("judge")
+    return m
+
+
 class W7(Base):
     def test_w7_usd_stop(self):
+        # A USD STOP refuses a step with a USD worst case above 0 (D-42).
+        c = Cycle(self, "two-roles")
+        self.refused(c.rec("C1.D3.judge-codex", "x1", "done", 10, 25), "W-8")  # 25 of 30 spent, 10 reserved
+        res = c.spec("a1")
+        self.refused(res, "W-7")
+        self.assertIn("STOP: usd", res[1])
+        self.assertTrue(c.status()["stop"])
+
+    # Codex judge round 1 on PR #200, finding 3: STOP is per dimension (D-42).
+    def test_w7_usd_stop_never_refuses_a_zero_usd_step(self):
         def m(p):
             p["budget"]["usd"] = 25
         c = Cycle(self, "two-roles", mutate=m)
+        self.ok(c.spec("a1"))  # 15 held against 25 with 10 reserved: the USD STOP
+        self.assertTrue(any(x.startswith("usd") for x in c.status()["stop"]))
+        self.ok(c.auth("C1.D3.judge-codex", "j1", "subscription", "codex", "default", "macbook"))
+
+    def test_w7_session_minutes_stop_never_refuses_a_step_without_minutes(self):
+        def m(p):
+            p["budget"]["session_minutes"] = 300
+        c = Cycle(self, "slots", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.build(2, "b2"))
+        self.assertTrue(any(x.startswith("session_minutes") for x in c.status()["stop"]))
+        self.refused(c.build(3, "b3"), "W-7")
+        self.ok(c.judge(1, "j1"))  # a judge holds no slot and draws no session minutes
+
+    def test_w7_token_cap_refuses_only_token_requests(self):
+        c = Cycle(self, "two-roles")
         self.ok(c.spec("a1"))
-        res = c.auth("C1.D3.judge-codex", "j1", "subscription", "codex", "default", "macbook")
+        self.ok(c.rec("C1.D3.spec", "a1", "done", 100, 3, "--ref", "fable/spec.json@g1"))
+        self.ok(c.verdict("v1"))
+        self.ok(c.rec("C5.L5.verdict", "v1", "done", 100, 3, "--ref", "fable/v.json@g2"))
+        self.refused(c.verdict("v2"), "W-3")
+        self.ok(c.auth("C1.D3.judge-codex", "j1", "subscription", "codex", "default", "macbook"))
+
+    def test_w7_closing_judge_exemption_only_l4a_to_l8(self):
+        c = Cycle(self, "slots", mutate=closing_plan(judge_calls=3, closing_judge_calls=0))
+        self.ok(c.g("plan", "check"))
+        for n in (1, 2, 3):
+            self.ok(c.judge(n, f"j{n}"))
+        self.refused(c.judge(4, "j4"), "W-7")  # B4: under the stop
+        self.ok(c.auth("C5.L6.judge", "jl6", "subscription", "claude-code", "opus", "macbook"))  # L6: exempt
+        # Without judge in reserve.roles the closing judge is under the stop too.
+        c2 = Cycle(self, "slots", mutate=closing_plan(judge_calls=3, closing_judge_calls=0, judge_role=False))
+        for n in (1, 2, 3):
+            self.ok(c2.judge(n, f"j{n}"))
+        self.refused(c2.auth("C5.L6.judge", "jl6", "subscription", "claude-code", "opus", "macbook"), "W-7")
+
+    def test_w7_closing_reserve_kept_from_other_judges(self):
+        c = Cycle(self, "slots", mutate=closing_plan(judge_calls=3, closing_judge_calls=1, judge_role=False))
+        self.ok(c.judge(1, "j1"))
+        self.ok(c.judge(2, "j2"))
+        res = c.judge(3, "j3")
         self.refused(res, "W-7")
-        self.assertIn("STOP", res[1])
-        self.assertTrue(c.status()["stop"])
+        self.assertIn("closing", res[1])
+        self.ok(c.auth("C5.L6.judge", "jl6", "subscription", "claude-code", "opus", "macbook"))
+
+    def test_w7_closing_reserve_keeps_session_minutes(self):
+        c = Cycle(self, "slots", mutate=closing_plan(session_minutes=330, closing_minutes=60))
+        self.ok(c.build(1, "b1"))
+        res = c.build(2, "b2")  # 150 + 150 passes 330 less the closing 60
+        self.refused(res, "W-7")
+        self.assertIn("closing", res[1])
+        self.ok(c.auth("C5.L7.build", "bl7", "subscription", "claude-code", "opus", "studio-sshlg",
+                       "--request", "r-7", "--thread", "t-1", "--tags", "#cycle-v2,#cv2-s1"))
 
     def test_w7_exempt_roles_run_after_stop(self):
         def m(p):
@@ -759,7 +979,8 @@ class W7(Base):
         c = Cycle(self, "two-roles", mutate=m)
         self.ok(c.spec("a1"))
         self.ok(c.rec("C1.D3.spec", "a1", "done", 100, 15, "--ref", "fable/spec.json@g1"))
-        self.refused(c.auth("C1.D3.judge-codex", "j1", "subscription", "codex", "default", "macbook"), "W-7")
+        self.assertTrue(c.status()["stop"])
+        self.ok(c.auth("C1.D3.judge-codex", "j1", "subscription", "codex", "default", "macbook"))  # zero USD
         self.ok(c.verdict("v1"))
 
     def test_w7_token_requests_stop(self):
@@ -878,6 +1099,14 @@ class W7(Base):
         self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0))
         self.assertEqual(c.status()["budget"]["session_minutes"]["used"], 10)
 
+    def test_w7_reserve_closing_shape_refused_by_plan(self):
+        def m(p):
+            p["reserve"]["closing"] = {"judge_calls": -1}
+        c = Cycle(self, "two-roles", mutate=m, freeze=False)
+        res = c.g("plan", "check")
+        self.refused(res, "W-7")
+        self.assertIn("reserve.closing", res[1])
+
     def test_w7_reserve_names_builder_refused_by_plan(self):
         def m(p):
             p["reserve"]["roles"].append("builder")
@@ -919,6 +1148,82 @@ class W8(Base):
         code, out, _ = c.g("audit")
         self.assertEqual(code, 4)
         self.assertIn("deviation: W-8", out)
+
+    # Codex judge round 1 on PR #200, finding 4: an authorize pairs with its own terminal call.
+    def test_w8_ghost_call_never_satisfies_gate(self):
+        c = Cycle(self, "gates")
+        self.ok(c.build(1, "b1"))
+        self.refused(c.rec("C2.B2.WP-1", "ghost", "done", 60, 0), "W-8")
+        res = c.g("gate", "--stage", "B2")
+        self.refused(res, "W-8")
+        self.assertIn("C2.B2.WP-1", res[1])
+        # b1's own call closes it.
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0))
+        with open(os.path.join(c.dir, "alarms.jsonl"), "a") as fh:
+            fh.write(json.dumps({"key": "W-8:gate.B2", "delivered": True}) + "\n")
+        self.ok(c.g("gate", "--stage", "B2"))
+
+    def test_w8_call_of_another_actor_does_not_pair(self):
+        c = Cycle(self, "gates")
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "queued", 1, 0))
+        self.ok(c.build(1, "b2"))
+        self.ok(c.rec("C2.B2.WP-1", "b2", "done", 600, 0))
+        self.refused(c.rec("C2.B2.WP-1", "ghost", "done", 600, 0), "W-8")
+        res = c.g("gate", "--stage", "B2")
+        self.refused(res, "W-8")
+
+    # Codex judge round 3 on PR #207, blocking 2 (W-8): an imported call carries what `record` demands, and only an
+    # explicit terminal outcome pairs. The judge's probe: {event, step, actor, reservation} matching an authorize,
+    # with no outcome, seconds or cost, closed B2.
+    def authorized_build(self):
+        c = Cycle(self, "gates")
+        self.ok(c.build(1, "b1"))
+        return c, c.journal("authorize")[-1]["reservation"]
+
+    def import_call(self, c, call):
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            fh.write(json.dumps({"event": "heartbeat-miss", "step": "C2.B2.WP-1", "actor": "watcher"}) + "\n")
+            fh.write(json.dumps(call) + "\n")
+        return c.g("record", "--import", w)
+
+    def test_w8_incomplete_imported_call_imports_nothing(self):
+        full = {"event": "call", "step": "C2.B2.WP-1", "actor": "b1", "outcome": "done", "seconds": 600,
+                "cost_usd": 0}
+        probe = {k: full[k] for k in ("event", "step", "actor")}
+        for name, call in (("probe", probe), ("no outcome", {k: v for k, v in full.items() if k != "outcome"}),
+                           ("unknown outcome", dict(full, outcome="maybe")),
+                           ("negative seconds", dict(full, seconds=-1)), ("text seconds", dict(full, seconds="60")),
+                           ("bad cost", dict(full, cost_usd="free")), ("no actor", dict(full, actor=""))):
+            with self.subTest(name):
+                c, rid = self.authorized_build()
+                code, out, err = self.import_call(c, dict(call, reservation=rid))
+                self.assertEqual(code, 2, out + err)
+                self.assertIn("line 2", err + out)
+                self.assertEqual([e for e in c.journal() if e.get("imported_from")], [])  # nothing imported
+                self.refused(c.g("gate", "--stage", "B2"), "W-8")
+
+    def test_w8_call_without_terminal_outcome_never_pairs(self):
+        # A journal line written past the guard (a hand edit) with no outcome still owes the authorized call.
+        c, rid = self.authorized_build()
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": "2026-11-29T22:00:00Z", "event": "call", "step": "C2.B2.WP-1", "actor": "b1",
+                                 "reservation": rid}) + "\n")
+        res = c.g("gate", "--stage", "B2")
+        self.refused(res, "W-8")
+        self.assertIn("C2.B2.WP-1", res[1])
+
+    def test_w8_complete_imported_call_closes_gate(self):
+        c, rid = self.authorized_build()
+        # The watcher's fallback line (fabric-workspace watch.py) carries no seconds and no cost: both count as the
+        # step's whole budget, as `record` counts an unknown cost.
+        self.ok(self.import_call(c, {"event": "call", "step": "C2.B2.WP-1", "actor": "b1", "reservation": rid,
+                                     "outcome": "done"}))
+        call = c.journal("call")[-1]
+        self.assertEqual((call["cost_usd"], call["cost_known"]), (0, False))
+        self.assertEqual((call["seconds"], call["seconds_known"]), (150 * 60, False))
+        self.ok(c.g("gate", "--stage", "B2"))
 
     def test_w8_sealed_journal_refuses(self):
         c = Cycle(self, "gates")
@@ -1080,8 +1385,15 @@ class W12(Base):
         self.refused(c.g("gate", "--stage", "B4"), "W-12")
 
     def test_w12_same_family_judge_refused(self):
-        c = self.built()
-        p = c.write("v.json", verdict_doc(family="anthropic"))
+        def m(p):
+            j = next(s for s in p["steps"] if s["id"] == "C2.B4.WP-1")
+            j.update(provider="claude-code", model="opus")
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0))
+        self.ok(c.auth("C2.B4.WP-1", "j1", "subscription", "claude-code", "opus", "macbook"))
+        p = c.write("v.json", dict(verdict_doc(family="anthropic"), judge={
+            "provider": "claude-code", "family": "anthropic", "model": "opus", "route": "subscription"}))
         self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p))
         res = c.g("gate", "--stage", "B4")
         self.refused(res, "W-12")
@@ -1100,6 +1412,132 @@ class W12(Base):
         p = c.write("v.json", verdict_doc(actor="b1"))
         self.ok(c.rec("C2.B4.WP-1", "b1", "done", 60, 0, "--ref", p))
         self.refused(c.g("gate", "--stage", "B4"), "W-12")
+
+    # Codex judge round 1 on PR #200, finding 5: the verdict binds to its iteration, its step and the journal's caller.
+    def test_w12_verdict_actor_cannot_override_journal(self):
+        c = self.built(judge_actor="b1")  # the builder ran the judge step
+        p = c.write("v.json", verdict_doc(actor="j1"))  # a file that names another actor
+        self.ok(c.rec("C2.B4.WP-1", "b1", "done", 60, 0, "--ref", p))
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("b1", res[1])
+
+    def test_w12_verdict_family_cannot_override_journal(self):
+        def m(p):
+            j = next(s for s in p["steps"] if s["id"] == "C2.B4.WP-1")
+            j.update(provider="claude-code", model="opus")
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0))
+        self.ok(c.auth("C2.B4.WP-1", "j1", "subscription", "claude-code", "opus", "macbook"))
+        p = c.write("v.json", verdict_doc(family="openai"))  # claims openai; the journal ran claude-code
+        self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p))
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("anthropic", res[1])
+
+    def test_w12_stale_verdict_refused(self):
+        for stale in ({"iteration": "cv2-g0"}, {"step": "C2.B4.WP-9"}, {"iteration": None}):
+            c = self.built()
+            doc = dict(verdict_doc(), **stale)
+            p = c.write("v.json", {k: v for k, v in doc.items() if v is not None})
+            self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p))
+            res = c.g("gate", "--stage", "B4")
+            self.refused(res, "W-12")
+            self.assertIn("bound", res[1])
+
+    def test_w12_ghost_judge_verdict_ignored(self):
+        c = self.built()
+        bad = c.write("bad.json", verdict_doc(verdict="fail", blocking=["no tests"]))
+        self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", bad))
+        good = c.write("good.json", verdict_doc(actor="j9"))
+        self.refused(c.rec("C2.B4.WP-1", "j9", "done", 60, 0, "--ref", good), "W-8")  # no authorize
+        with open(os.path.join(c.dir, "alarms.jsonl"), "a") as fh:
+            fh.write(json.dumps({"key": "W-8:C2.B4.WP-1", "delivered": True}) + "\n")
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("'fail'", res[1])
+
+    # Codex judge round 2 on PR #207, blocking 2 (W-12): a call's provenance is its authorization's. The judge's
+    # probe: a claude-code judge authorized for a Claude-built unit, then a call imported under its reservation and
+    # actor claiming codex, with a matching verdict, closed B4.
+    def same_family_judge(self):
+        def m(p):
+            j = next(s for s in p["steps"] if s["id"] == "C2.B4.WP-1")
+            j.update(provider="claude-code", model="opus")
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 600, 0))
+        self.ok(c.auth("C2.B4.WP-1", "j1", "subscription", "claude-code", "opus", "macbook"))
+        rid = c.journal("authorize")[-1]["reservation"]
+        return c, rid, c.write("v.json", verdict_doc())  # the probe's file: codex, family openai, as the call claims
+
+    def claude_verdict(self, c):
+        return c.write("v-claude.json", dict(verdict_doc(family="anthropic"), judge={
+            "provider": "claude-code", "family": "anthropic", "model": "opus", "route": "subscription"}))
+
+    def codex_call(self, rid, ref, **over):
+        return dict({"event": "call", "step": "C2.B4.WP-1", "actor": "j1", "reservation": rid,
+                     "route": "subscription", "provider": "codex", "model": "default", "machine": "macbook",
+                     "outcome": "done", "seconds": 60, "cost_usd": 0, "ref": ref}, **over)
+
+    def test_w12_imported_call_cannot_change_provenance(self):
+        c, rid, p = self.same_family_judge()
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            fh.write(json.dumps(self.codex_call(rid, p)) + "\n")
+        res = c.g("record", "--import", w)
+        self.refused(res, "W-12")
+        self.assertIn("provider", res[1])
+        self.assertEqual([e for e in c.journal() if e.get("imported_from")], [])  # nothing imported
+        self.gate_closed_nothing(c)
+
+    def test_w12_imported_call_with_authorized_provenance_imports(self):
+        c, rid, p = self.same_family_judge()
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            fh.write(json.dumps(self.codex_call(rid, self.claude_verdict(c), provider="claude-code",
+                                                model="opus")) + "\n")
+        self.ok(c.g("record", "--import", w))
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("same as builder", res[1])
+
+    def test_w12_recorded_call_cannot_change_provenance(self):
+        for flag, value in (("--provider", "codex"), ("--model", "default"), ("--route", "tokens"),
+                            ("--machine", "studio-sshlg")):
+            with self.subTest(flag=flag):
+                c, rid, p = self.same_family_judge()
+                res = c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p, flag, value)
+                self.refused(res, "W-12")
+                self.assertIn(flag[2:], res[1])
+                # The call is journaled and counted, paired with nothing; the reservation stays open.
+                call = c.journal("call")[-1]
+                self.assertNotIn("reservation", call)
+                self.assertEqual(call[flag[2:]], value)  # journaled as claimed
+                self.gate_closed_nothing(c)
+
+    def test_w12_recorded_call_with_authorized_provenance_records(self):
+        c, rid, p = self.same_family_judge()
+        self.ok(c.rec("C2.B4.WP-1", "j1", "done", 60, 0, "--ref", p, "--provider", "claude-code", "--model", "opus",
+                      "--route", "subscription", "--machine", "macbook"))
+        self.assertEqual(c.journal("call")[-1]["reservation"], rid)
+
+    def test_w12_gate_takes_judge_family_from_authorization(self):
+        # A journal line written past the guard (a hand edit) that claims codex still judges as its authorize.
+        c, rid, p = self.same_family_judge()
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict(self.codex_call(rid, p), at="2026-11-29T22:00:00Z")) + "\n")
+        res = c.g("gate", "--stage", "B4")
+        self.refused(res, "W-12")
+        self.assertIn("provider 'codex' where its authorize recorded 'claude-code'", res[1])
+
+    def gate_closed_nothing(self, c):
+        """B4 stays shut: the authorized judge call is still owed (W-8) or the one paired claims another (W-12)."""
+        code, out, err = c.g("gate", "--stage", "B4")
+        self.assertEqual(code, 3, out + err)
+        self.assertRegex(out, r"(?m)^refused: W-(8|12) ")
+        self.assertNotIn("B4", c.status()["gates"])
 
     def test_w12_cross_family_pass_closes_stage(self):
         c = self.built()
@@ -1213,6 +1651,18 @@ class W13(Base):
         self.ok(c.g("gate", "--stage", "L5"))
         self.assertEqual(c.status()["acceptance_blocked"], [])
 
+    def test_w13_ghost_receipt_never_closes_l5(self):
+        # The verdict's own call failed; a later token call with a receipt but no authorize closes nothing (W-8).
+        c = Cycle(self, "gates")
+        self.ok(c.verdict("v1"))
+        self.ok(c.rec("C5.L5.verdict", "v1", "failed", 30, 0))
+        p = c.write("verdict.json", {"role": "verdict", "generation": "gen-1", "finish": "stop"})
+        self.refused(c.rec("C5.L5.verdict", "ghost", "done", 300, 2.0, "--route", "tokens", "--ref", f"{p}@gen-1"),
+                     "W-8")
+        with open(os.path.join(c.dir, "alarms.jsonl"), "a") as fh:
+            fh.write(json.dumps({"key": "W-8:C5.L5.verdict", "delivered": True}) + "\n")
+        self.refused(c.g("gate", "--stage", "L5"), "W-13")
+
     def test_w13_final_verdict_without_receipt_refused(self):
         c = Cycle(self, "gates")
         self.ok(c.verdict("v1"))
@@ -1306,6 +1756,13 @@ class Plan(Base):
         bad = {"schema": "route-plan/1", "iteration": "x", "kind": "full", "budget": {"usd": 1}, "steps": [], "gates": {}}
         with self.assertRaises(jsonschema.ValidationError):
             jsonschema.validate(bad, schema)
+        with open(os.path.join(FIX, "slots", "route-plan.json"), encoding="utf-8") as fh:
+            p = json.load(fh)
+        closing_plan(judge_calls=3, closing_judge_calls=1, closing_minutes=60)(p)  # D-42's closing reserve
+        jsonschema.validate(p, schema)
+        p["hooks"] = {"registry": "reg/ex.json"}  # D-60: no registry override
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(p, schema)
 
     def test_plan_every_fixture_passes(self):
         for name in ("min", "two-roles", "slots", "gates", "envelope", "reserve"):
