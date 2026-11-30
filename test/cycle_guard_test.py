@@ -1231,6 +1231,121 @@ class W8(Base):
         self.refused(c.build(1, "b1"), "W-8")
 
 
+# ---- settling one named reservation: record and release --reservation, idempotent under the journal lock --------
+
+class Reservation(Base):
+    """waves.py close names the grant it settles, so two overlapping retries cannot both append (Codex, #203)."""
+
+    def rid(self, c, step):
+        return [e["reservation"] for e in c.journal("authorize") if e["step"] == step][-1]
+
+    def test_second_record_of_a_settled_reservation_is_a_noop(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+        out = self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+        self.assertIn("recorded: already", out)
+        self.assertEqual([e.get("reservation") for e in c.journal("call")], [rid])
+        self.assertEqual(c.journal("refuse"), [])
+
+    def test_concurrent_records_of_one_reservation_append_one_call(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        args = [sys.executable, GUARD, "record", "--dir", c.dir, "--step", "C2.B2.WP-1", "--actor", "b1",
+                "--outcome", "done", "--seconds", "60", "--cost-usd", "0", "--reservation", rid]
+        procs = [subprocess.Popen(args, cwd=c.tmp, env=c.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                 for _ in range(4)]
+        for p in procs:
+            p.communicate(timeout=60)
+        self.assertEqual([p.returncode for p in procs], [0, 0, 0, 0])
+        self.assertEqual(len(c.journal("call")), 1)
+        self.assertEqual(c.journal("refuse"), [])
+
+    def test_unknown_or_empty_reservation_writes_nothing(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        for rid in ("no-such-grant", ""):
+            code, out, err = c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid)
+            self.assertEqual(code, 2, out + err)
+            code, out, err = c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence",
+                                 "process-exit:1", "--reservation", rid)
+            self.assertEqual(code, 2, out + err)
+        self.assertEqual((c.journal("call"), c.journal("release")), ([], []))
+        self.assertEqual(len(c.status()["reservations"]), 1)
+
+    def test_another_actors_reservation_is_refused(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        code, out, err = c.rec("C2.B2.WP-1", "b2", "done", 60, 0, "--reservation", self.rid(c, "C2.B2.WP-1"))
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(c.journal("call"), [])
+
+    def test_release_of_a_freed_reservation_is_a_noop(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+        rel = ("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "process-exit:1",
+               "--reservation", rid)
+        self.ok(c.g(*rel))
+        out = self.ok(c.g(*rel))
+        self.assertIn("released: already", out)
+        self.assertEqual(len(c.journal("release")), 1)
+        self.assertEqual(c.status()["reservations"], [])
+
+    def test_release_frees_the_named_grant_not_the_oldest(self):
+        # B-311: without --reservation release frees the step's oldest grant; with it, exactly the named one.
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        self.ok(c.build(1, "b1"))
+        old, new = [e["reservation"] for e in c.journal("authorize")]
+        self.assertNotEqual(old, new)
+        rel = ("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "process-exit:1",
+               "--reservation", new)
+        self.ok(c.g(*rel))
+        self.ok(c.g(*rel))
+        self.assertEqual([e["reservation"] for e in c.journal("release")], [new])
+        self.assertEqual([r.get("id", r.get("reservation")) for r in c.status()["reservations"]], [old])
+
+    def test_a_foreign_call_on_the_reservation_does_not_settle_it(self):
+        # Codex series 1 round 3, item 1: record --reservation is idempotent only on a call settled() counts, the
+        # grant's own actor and step with an explicit terminal outcome. A call under the same reservation by
+        # another actor or step (journal import) or with no outcome (a hand-written line) settles nothing.
+        foreign = {"wrong actor": {"actor": "b2", "step": "C2.B2.WP-1", "outcome": "done"},
+                   "wrong step": {"actor": "b1", "step": "C2.B2.WP-9", "outcome": "done"},
+                   "no outcome": {"actor": "b1", "step": "C2.B2.WP-1"}}
+        for name, extra in foreign.items():
+            with self.subTest(name):
+                c = Cycle(self, "slots")
+                self.ok(c.build(1, "b1"))
+                rid = self.rid(c, "C2.B2.WP-1")
+                line = {"event": "call", "reservation": rid, "seconds": 1, "cost_usd": 0, **extra}
+                if "outcome" in extra:
+                    w = os.path.join(c.tmp, "journal.watcher.jsonl")
+                    with open(w, "w") as fh:
+                        fh.write(json.dumps(line) + "\n")
+                    self.ok(c.g("record", "--import", w))
+                else:
+                    with open(os.path.join(c.dir, "journal.jsonl"), "a") as fh:
+                        fh.write(json.dumps(line) + "\n")
+                out = self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+                self.assertNotIn("recorded: already", out)
+                own = [e for e in c.journal("call") if e.get("reservation") == rid and e.get("actor") == "b1"
+                       and e.get("step") == "C2.B2.WP-1" and e.get("outcome") == "done"]
+                self.assertEqual(len(own), 1, name)
+                again = self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+                self.assertIn("recorded: already", again, name)
+
+    def test_release_still_needs_termination_evidence(self):
+        c = Cycle(self, "slots")
+        self.ok(c.build(1, "b1"))
+        rid = self.rid(c, "C2.B2.WP-1")
+        self.refused(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "timeout:x",
+                         "--reservation", rid), "W-7")
+
+
 # ---- W-9 one alarm per deviation; an undelivered alarm shuts the gate ----------------------------------------------
 
 class W9(Base):
@@ -1770,6 +1885,70 @@ class Plan(Base):
             c = Cycle(self, name, freeze=False)
             code, out, err = c.g("plan", "check")
             self.assertEqual(code, 0, f"{name}: {out}{err}")
+
+
+
+# ---- the WP-13 E-1 fixtures, read through `authorize --dry-run` (D-41, D-60) ---------------------------------------
+
+E1_ARGS = ("--step", "C5.L5.verdict", "--actor", "acc-3", "--route", "tokens", "--provider", "openrouter",
+           "--model", SPEC_MODEL, "--machine", "macbook")
+
+
+class E1Fixtures(Base):
+    """Spec section 7 WP-13: each fixture is a plan and a journal holding cv2-i0's three spec requests, copied beside
+    a committed registry that holds E-1 for cv2-i0 only. A dry run writes nothing."""
+
+    def dry(self, fixture, *extra, step=None):
+        c = Cycle(self, fixture, freeze=False)
+        before = sorted(os.listdir(c.dir))
+        args = list(E1_ARGS)
+        if step:
+            args[1] = step
+        res = c.g("authorize", *args, "--dry-run", *extra)
+        self.assertEqual(sorted(os.listdir(c.dir)), before, "a dry run writes nothing")
+        return res
+
+    def test_e1_without_exception_refused_by_the_iteration_cap(self):
+        res = self.dry("e1")
+        self.refused(res, "W-3")
+        self.assertIn("the iteration already has 3 token requests", res[1])
+
+    def test_e1_named_allows_the_one_verdict(self):
+        self.ok(self.dry("e1", "--exception", "E-1"))
+
+    def test_e1_used_up(self):
+        res = self.dry("e1-used", "--exception", "E-1")
+        self.refused(res, "W-3")
+
+    def test_e1_covers_only_its_role(self):
+        res = self.dry("e1", "--exception", "E-1", step="C1.D3.spec")
+        self.refused(res, "W-3")
+        self.assertIn("exception E-1 is not a valid W-3 exception for role", res[1])
+
+    def test_e1_other_iteration_refused(self):
+        res = self.dry("e1-other-iteration", "--exception", "E-1")
+        self.refused(res, "W-3")
+
+    def test_e1_rebound_refused_by_the_registry(self):
+        # The plan's iteration and its E-1 entry both rewritten to cv2-i1: the plan agrees with itself, the committed
+        # registry (E-1 for cv2-i0) does not (D-60).
+        c = Cycle(self, "e1-rebound", freeze=False)
+        res = c.g("plan", "check")
+        self.refused(res, "W-3")
+        self.assertIn("differs from the registry's 'cv2-i0'", res[1])
+        res = self.dry("e1-rebound", "--exception", "E-1")
+        self.refused(res, "W-3")
+        self.assertIn("differs from the registry's 'cv2-i0'", res[1])
+
+    def test_e1_rebound_freeze_refused(self):
+        c = Cycle(self, "e1-rebound", freeze=False)
+        os.remove(os.path.join(c.dir, "journal.jsonl"))
+        self.refused(c.g("plan", "freeze"), "W-3")
+        self.assertEqual(c.journal("plan-frozen"), [])
+
+    def test_exception_not_in_plan_refused(self):
+        res = self.dry("e1", "--exception", "E-9")
+        self.refused(res, "W-3")
 
 
 # ---- the CLI: record, import, status, usage -----------------------------------------------------------------------

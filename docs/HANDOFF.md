@@ -1,3 +1,145 @@
+## Lane L7 fix on PR #203 after Codex series 1 round 3 (2026-11-30, #cycle-v2, request 4792b2a2)
+
+- **Objective.** Fix both blocking items of the PR comment "Cross-family judge (Codex gpt-6.1-sol ...), series 1
+  round 3" at `8bbd6ad` (fail 7/10), each with a regression test red before the fix, and sweep the class in
+  `waves.py`.
+- **Done.** (1) `cycle_guard.py record --reservation` is a no-op only when `settled()` holds the reservation;
+  `waves.py _settlement` reads the guard's `settled()` and `paired_calls()` (actor, step, terminal outcome).
+  (2) `waves.py claim` parses the reservation from its own `authorize` line and its `enqueue-failed` cleanup passes
+  `--reservation RID`; with no reservation printed it journals nothing and names the stop. Sweep: a close skips a
+  grant that ended as `enqueue-failed` and settles the newest live grant of the step and actor. Docstrings, CHANGELOG
+  v1.121.0 and verification updated.
+- **Checks run (Mac Studio).** Before the fix: the new guard test fails in 3 of 3 subtests, the 13 new waves checks
+  all fail. After: `python3 test/cycle_guard_test.py` OK (165 tests), `python3 test/waves_test.py` PASS (274 cases);
+  full `npm test` through the Studio slot queue: result in the PR's gate comment.
+- **Open.** The coordinator's next Codex round on the new head (D-90: merge after 2 clean rounds in a row and the
+  Studio merged-tree gate). B-312 items 2 and 4.
+- **Next task.** The coordinator's judge round on #203's new head; no judge wait in this lane.
+
+## Lane L7d on PR #203: merged with main after #207 (2026-11-30, #cycle-v2)
+
+- **Objective.** PR #207 (the guard's Codex round 1 fixes) landed on `main` as `6d8523c8`, a squash, so #203
+  (`feat/cycle-guard-waves`) conflicted with `main` in twelve files. Merge `origin/main` in without force-push,
+  keep both sides' intent, and keep L7c's round 2 fix (`waves.py close` settles through `cycle_guard.py record
+  --reservation RID` and `release --reservation RID`) on the merged guard's interfaces.
+- **Done.** A merge commit of `origin/main` into `feat/cycle-guard-waves`. Every conflicted file was resolved as a
+  three-way merge on the content base `19b1ca6` (the guard both branches started from), which applied cleanly:
+  `cycle_guard.py` is main's guard plus only L7c's `--reservation` delta; `test/cycle_guard_test.py` is main's suite
+  plus `E1Fixtures` and `Reservation`; `references/cycle-guard.md` and `templates/route-plan.schema.json` are main's;
+  version 1.121.0 kept (main is 1.120.0, no `v1.121.0` tag on origin). Only `docs/HANDOFF.md` needed a hand
+  resolution (both entries kept). `waves.py` passes no `--registry` (removed by #207). The PR's base moves from
+  `feat/cycle-guard` to `main`. CHANGELOG v1.121.0 no longer says D-60's origin check is missing; B-312 records
+  items 1 and 3 done by #207; verification has the L7d entry. Each side added two words of doctrine, so the
+  merged tree read 194903 against the prompt-lint baseline 194901; `references/cycle-guard.md` now says "found
+  afterwards" for "found in a report" (two words fewer), and the baseline stays.
+- **Checks run (Mac Studio).** `python3 test/cycle_guard_test.py`: OK, 164 tests. `python3 test/waves_test.py`:
+  `PASS: waves.py — 251 cases`. Full `npm test` through the Studio slot queue: result in the PR's local gate
+  comment.
+- **Re-merge.** While the gate ran on `14139e1` (EXIT 0), `main` moved by #211 (`fab674a`, `docs/HANDOFF.md` only:
+  lane L2f closed). A second merge of `origin/main` kept both: main's updated L2f entry, the branch's entries above it.
+- **Open.** Codex round 3 on the merged head (the coordinator runs it). B-312 items 2 and 4.
+- **Next task.** The coordinator's Codex round 3 on #203; on a pass, #203 merges into `main` under the hosted-CI
+  rule in `CONTRIBUTING.md` (local checks on the PR head, pinned SHA).
+
+## Lane L7c on PR #203: settlement atomic across overlapping retries (2026-11-30, #cycle-v2)
+
+- **Objective.** Fix the blocking finding of the cross-family judge (Codex, round 2 at d160eb1, FAIL 7/10, PR #203
+  comment "Cross-family judge ... round 2"): two overlapping `waves.py close` retries could both read the step as
+  unrecorded, so the second `record` appended another call and returned W-8. Also its non-blocking 1: an empty
+  `--cost-usd ""` read as absent before the close and forwarded after it.
+- **Done.** `scripts/cycle_guard.py`: `record --reservation RID` and `release --reservation RID` (new, optional;
+  `granted_reservation` checks an authorize of the step by the actor holds RID, else exit 2 with nothing written).
+  Under the journal lock, a record of a reservation that already has a settling call, or a release of one that holds
+  no slot, appends nothing and exits 0; otherwise exactly that grant is settled or freed (never the step's oldest,
+  B-311's first item). `scripts/waves.py`: `cmd_close` passes the grant's reservation to both calls; the earlier
+  refusal for an older reservation is removed (the targeted release makes it moot); `_close_checks` refuses any
+  empty supplied value before `graph.py close`; `_unguarded_refusal` counts an empty flag as given. The flags are
+  in `cycle_guard.py`'s docstring, where `references/cycle-guard.md` sends flags (its table is unchanged: the
+  prompt-lint word ratchet stays at 194901); CHANGELOG v1.121.0 and verification updated.
+- **Decisions.** (1) Idempotency lives in the guard, on the reservation id, decided under its own lock, rather than
+  waves holding the guard's lock across a child process: one lock owner, and every other caller of `record` gets the
+  same guarantee. (2) The no-op applies to settling outcomes only; an open outcome (`queued`) still journals.
+- **Checks run (Mac Studio).** `python3 test/cycle_guard_test.py`: 136 tests OK (7 new, `Reservation`, including four
+  concurrent records of one reservation journaling one call). `python3 test/waves_test.py`: PASS, 251 cases (30 new:
+  two interleaved closes journal exactly one call and no W-8; two interleaved releases journal one release; eight
+  empty-value refusals). Red first: on d160eb1 the overlap case fails (outer exit 3) and 5 of 7 `Reservation` tests
+  fail. The full `npm test` result on the final head is in the PR's local gate comment.
+- **Open.** B-311's other items stay open (the backlog row is not edited here). The integration with `main` after
+  PR #207 is recorded in the PR (retarget to `main`, merge with 19b1ca68 as the content base).
+- **Next task.** Codex judge round 3 on PR #203 (the coordinator runs it).
+
+## Lane L7b on PR #203: the Codex judge's two blocking findings (2026-11-29, #cycle-v2)
+
+- **Objective.** Fix the blocking findings of the cross-family judge (Codex, round 1, FAIL 6/10, PR #203 comment
+  "Cross-family judge"): (1) `waves.py close` stranded settlement when the node was already done (an invalid
+  `--seconds` refused only after `graph.py close`; a record timeout or a failed release with no way back); (2) the
+  base `feat/cycle-guard` now carries lane L2b's D-41 and D-60, conflicting with this branch's own.
+- **Done.** (1) `scripts/waves.py` `cmd_close`: `_close_checks` validates `--seconds`, `--cost-usd`, `--outcome`,
+  `--release-evidence`, the verdict's node, the plan and an authorize of the step by the actor before any mutation
+  (exit 2, nothing closed), with the guard's own constants (`_guard_mod`). `_settlement` reads the latest grant's
+  reservation, a journaled call for it and whether its slot is held; a retry skips `graph.py close` on a closed node,
+  records only an unrecorded grant, releases only a held slot, and refuses (3) when an older reservation of the same
+  step and actor would be released instead (B-311). A record that timed out after journaling counts as recorded.
+  (2) Merged `origin/feat/cycle-guard` (d84c270, then 19b1ca6 with v1.119.0 from main) without a force-push: `cycle_guard.py`, its tests,
+  `references/cycle-guard.md` and the backlog rows B-311 and B-312 are L2b's; the HANDOFF keeps both entries; this
+  branch's WP-13 fixtures stay, read through L2b's guard by `E1Fixtures` (8 tests); the unused
+  `test/fixtures/cycle_guard/registry/exceptions.json` is removed. CHANGELOG v1.121.0 and verification rewritten to
+  the integrated state. B-316 filed (node and step not linked).
+- **Decisions.** (1) Settlement truth is the guard's journal (a `call` carrying the grant's reservation id), not
+  exit codes, because a timed-out child may or may not have journaled. (2) A retry on a node already done settles it
+  rather than refusing: a claim on a node done before it is journaled `enqueue-failed`, so an open grant on a done
+  node is this step's work. (3) The `waves.md` pointer was shortened to keep the prompt-lint word ratchet at its
+  baseline (194901).
+- **Checks run (Mac Studio, light lane, targeted only).** `python3 test/cycle_guard_test.py`: 129 tests OK.
+  `python3 test/waves_test.py`: PASS, 221 cases (36 new). Red first: the new cases on the previous `waves.py`
+  (d072c64) fail 13 times and crash. `python3 test/prompt_lint.py`: PASS; `python3 test/validate.py`: PASS (the
+  v1.121.0 guard count set to 541 after v1.119.0 arrived). Not run (light lane): `npm test`.
+- **Open.** The worktree `_worktrees/tp-cycle-guard-waves` holds another session's uncommitted "blind round 3" edits
+  to this branch's old guard (a forged-object fix), left untouched; the guard is now L2b's, so they no longer apply,
+  and their finding 4 is B-316. D-60's origin check stays B-312. The coordinator re-runs the Codex judge on the
+  pushed head.
+- **Next task.** Codex judge round 2 on PR #203; on a clean pass, the train's `npm test` gate on the head, then the
+  merge order: PR #200 first, then this PR.
+
+## v1.121.0 candidate: the walking skeleton, a wave step asks the cycle guard first (2026-11-29, #cycle-v2, lane L7, WP-13)
+
+- **Objective.** Cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11,
+  section 7 WP-13, decisions D-41 and D-60): wire `scripts/cycle_guard.py` into the skill's waves so a wave step asks
+  the guard before it runs and records after it, and refuse the `e1-rebound` plan (an exception whose iteration was
+  rewritten together with the plan's). Stacked on PR #200 (branch `feat/cycle-guard`, v1.120.0).
+- **Done.** `waves.py claim` (authorize before `graph.py claim` when `run.cycle.routePlan` or `--route-plan` names the
+  cycle directory; a refusal stops the claim with the guard's line, exit 3; a lost claim journals `enqueue-failed`
+  and frees the reservation) and `waves.py close` (`graph.py close`, then `record`, and `release` with
+  `--release-evidence`, only when the node closed). `run.cycle.routePlan` in `pipeline.schema.json`. In the guard:
+  the D-60 registry binding in `plan check|freeze|amend` and `authorize --exception`; D-41 an exception used only
+  when named; `plan check` refuses an exception for a role other than verdict or more than one request. Fixtures
+  `test/fixtures/cycle_guard/e1/`, `e1-used/`, `e1-other-iteration/`, `e1-rebound/`, `registry/exceptions.json`.
+- **Decisions.** (1) PR #200's decision (3) (an exception applied by role without a flag) is reversed: FW
+  `fable_call.py` now forwards `--exception` (`fable_call.py:320-321` on FW main), and the spec's FW acceptance
+  refuses an unnamed E-1 request, so both doors agree. (2) The registry is read from Git (`HEAD:` blob and
+  `FETCH_HEAD:` blob after `git fetch origin <default>`, 10 s), never from an override; tests build a scratch checkout
+  with a local bare origin. (3) A lost claim spends the step's attempt (its authorize is journaled), and its
+  reservation is freed by `record --outcome enqueue-failed`. (4) `waves.py close` decides "closed" by reading the
+  graph after `graph.py close` (node `done` and not done before), not by exit code, since exit 1 means both a stop
+  after a close and a refusal.
+- **Checks run (Mac Studio).** `python3 -m unittest test/cycle_guard_test.py` OK (117 tests); `python3
+  test/waves_test.py` PASS (185 cases); `npm test` exit 0; the WP-13 command on `min/` prints `refused: W-1 step X is
+  not in the frozen plan`, exit 3. Probed both ways: 15 of 16 new guard tests fail on the v1.120.0 guard; the waves
+  suite fails with the guard call removed. IP gate on the added lines: pass. Blind round 1 (fresh Claude subagent, unit and seam): one blocking (the registry's
+  default branch read from the local `origin/HEAD`, bypassed by `git remote set-head`), fixed by `ls-remote --symref`
+  and a SHA read-back with a test; the base moved (PR #200 rounds 7 and 8), merged in without a force-push; three
+  non-blocking fixed. Round 2: one blocking (a local `git replace` of origin's tip), fixed with
+  `GIT_NO_REPLACE_OBJECTS=1` and a test; guard flags with no route plan found now refuse (exit 2). The
+  rewritten-origin-URL edge is B-312.
+- **Open.** The FW half of WP-13 (`fable_call.py` acceptance, `npm run test:cycle`) is fabric-workspace's lane. TP-6
+  (`graph.py claim` refusing a tokens route) still open, so `waves.py claim` does not refuse a tokens step by itself
+  (W-4 holds only at authorize). `waves.py` carries no `exception-used` event yet (the guard writes `exception` on the
+  `authorize` event). Merge order: PR #200 first, then this PR.
+- **PR.** https://github.com/ssheleg/task-pipeline/pull/203 (base `feat/cycle-guard`, retargets to `main` when
+  #200 merges), not merged.
+- **Next task.** After PR #200 and this PR merge: WP-1's remaining rules on the guard (W-14 lives in TP-12), or
+  WP-8 (`audit --observed`, W-11), whichever the cycle lead dispatches.
+
 ## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
 
 - **Closed (rerun, 2026-11-30).** The gate the entry below lists as open ran later on head `5538243`:

@@ -6,7 +6,7 @@ refusals in code (exit 3, `refused: W-<n> <reason>`), never warnings; `status --
 names what is not built. The owner, 2026-11-29: routes fixed in advance, tokens only
 for the spec and the final verdict, one request each; planned fallbacks; budgets
 with a stop; every call journaled; an alarm on any deviation. Without it a judge or
-retry pays by tokens, found in a report, not at the call.
+retry pays by tokens, found afterwards, not at the call.
 
 ## Contents
 

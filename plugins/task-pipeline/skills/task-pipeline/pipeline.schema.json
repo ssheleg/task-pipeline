@@ -252,6 +252,18 @@
               "description": "Sub-agents running at once in one round (since 1.100.0). Each round's ledger carries `agents: <round> — <n>`, the most that ran together; waves.py finish fails a round over it. Two is the energy-saving default the operator set on 2026-10-22."
             }
           }
+        },
+        "cycle": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Optional: the cycle this run is under (references/cycle-guard.md). routePlan names the cycle directory, docs/cycles/<iteration>, or its route-plan.json, relative to the project root. Named, every wave step goes through scripts/cycle_guard.py: waves.py claim runs authorize before graph.py claim and waves.py close runs record after graph.py close. Absent, the waves verbs are graph.py's.",
+          "properties": {
+            "routePlan": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The cycle directory or its route-plan.json, relative to the project root."
+            }
+          }
         }
       }
     },

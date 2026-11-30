@@ -1,3 +1,66 @@
+## v1.121.0: a wave step asks the cycle guard first, and a close settles its step exactly once (#cycle-v2)
+
+Guards: 541 → **541** (this version adds none).
+
+The cycle v2 spec (fabric-workspace main, `docs/plans/2026-11-29-cycle-v2/spec.md`, section 6 row TP-11 and section 7
+WP-13, the walking skeleton) wires the guard of v1.120.0 into the skill's own waves. Built on the guard as merged
+into `main` (PR #200, then #207 with its Codex round 1 fixes): D-41 (an exception used only when named with
+`--exception`) and D-60 (the committed registry, equal to origin's default branch); this release keeps that one guard
+and adds the waves half, merged onto `main` by lane L7d.
+
+- **`waves.py claim` and `waves.py close`** (new verbs). When the run names a route plan (`run.cycle.routePlan`, new
+  in `pipeline.schema.json`, or `--route-plan`), `claim` runs `cycle_guard.py authorize` with the claim's owner as
+  the actor before `graph.py claim`; a refusal stops the step before any claim, prints the guard's `refused: W-<n>`
+  line and exits 3. A grant whose claim then loses (5), finds the node not runnable (4) or meets no authority (1) is
+  journaled as `enqueue-failed`, which frees its reservation. `close` runs `graph.py close` and, only when the node
+  closed, `cycle_guard.py record` (and `release` with `--release-evidence`); a close that did not take records
+  nothing, so the stage's gate stays shut (W-8). No route plan: both verbs are exactly `graph.py`'s, and guard flags
+  given with no route plan found are refused (exit 2), never run unguarded.
+- **A close settles its step exactly once** (Codex judge round 1 on PR #203, blocking 1). Before, an invalid
+  `--seconds` was refused only after `graph.py close` had closed the node, and a retry with the value fixed saw the
+  node already done and never reached `record`: the authorization stayed open and W-8 stayed shut for good; a timed
+  out record or a failed release had no way back either. Now every argument (`--seconds`, `--cost-usd`, `--outcome`,
+  `--release-evidence`, the verdict's node, the plan, an authorize of the step by the actor) is checked before
+  anything is closed, with the guard's own outcomes, evidence kinds and number rule. Settlement is read from the
+  guard's journal and reservations: the same command run again does not close a closed node again, records only a
+  grant with no journaled call and releases only a slot still held.
+- **Settlement is atomic across overlapping retries** (Codex judge round 2 on PR #203, blocking 1). Two retries of
+  one close could both read the step as unrecorded before either recorded; the second `record` then appended another
+  call with no reservation left and returned W-8. Now `waves.py close` names the grant it settles: `cycle_guard.py
+  record --reservation RID` and `release --reservation RID` (new flags) re-check that reservation under the guard's
+  journal lock, and a record of a settled reservation or a release of a freed one appends nothing and exits 0. An
+  unknown, empty or another actor's reservation is usage (exit 2, nothing written). The targeted release frees the
+  named grant, never the step's oldest (B-311), so the earlier refusal for an older reservation is gone. An empty
+  supplied value (`--cost-usd ""`, `--session ""`, `--release-evidence ""` and the like) is refused before
+  `graph.py close`, with or without a route plan, instead of being read as absent and forwarded after the close.
+- **Settlement by the guard's own predicate; a lost claim frees its own grant** (Codex judge series 1 round 3 on PR
+  #203, blocking 1 and 2). `record --reservation` and `waves.py close` counted any non-queued call under the
+  reservation as its settlement, so a call by another actor or step (journal import) or with no outcome made both
+  exit 0 while the guard still reported the authorization unpaired. Both now use the guard's `settled()` and
+  `paired_calls()`: the grant's own actor and step with an explicit terminal outcome. A lost claim's
+  `enqueue-failed` cleanup named no reservation, so with two overlapping attempts of one step and actor it could
+  journal and free the attempt that won; it now passes the reservation its own `authorize` printed (no cleanup, and
+  the stop named, when none was printed). Swept across `waves.py`: a close never settles a grant that ended as
+  `enqueue-failed`, it settles the newest live grant.
+- **One guard** (blocking 2). The branch's own D-41 and D-60 implementation in `cycle_guard.py` is dropped for lane
+  L2b's on the base; its WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and `e1-rebound/` are kept and read
+  through the merged guard (`E1Fixtures`, 8 tests). D-60's origin check (the registry equal to origin's default
+  branch) came with #207 (`test_w3_exception_unmerged_registry_refused`), as did the removal of `--registry`; B-312
+  keeps its items 2 and 4.
+- **Tests.** `test/waves_test.py` (the happy path through the stage's gate, W-1, W-2 and W-6 stopping a claim, the
+  lost claim, the close that did not take, usage, a missing cycle directory, `run.cycle.routePlan`, no route plan;
+  and the settlement cases: six bad arguments refused before any close, then the fixed retry recording once; no
+  grant; a second close recording nothing; a record timeout resumed; a record that journaled before its timeout not
+  recorded again; a failed release resumed and not repeated; two interleaved closes journaling exactly one call; two
+  interleaved releases journaling exactly one release; seven empty values and one unguarded empty value refused
+  before any close). The settlement cases fail on the previous `waves.py` (13 failures and a crash); the overlap
+  case fails on d160eb1 (outer exit 3). `test/cycle_guard_test.py`: L2b's suite plus `E1Fixtures` and
+  `Reservation` (7 tests: a second record a no-op, four concurrent records one call, unknown or empty or another
+  actor's reservation writes nothing, a second release a no-op, the named grant freed rather than the oldest, W-7
+  evidence still required; 5 fail on d160eb1). Series 1 round 3: `Reservation` gains a foreign call on the
+  reservation (3 subtests, all failing on 8bbd6ad) and `waves_test.py` gains `strict_settlement_cases` (13 checks,
+  all failing on 8bbd6ad) plus the lost claim whose grant printed no reservation.
+
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
 Guards: 541 → **541** (1.119.0 brought 541; this version adds none).
