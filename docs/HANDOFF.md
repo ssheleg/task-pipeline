@@ -1,3 +1,27 @@
+## Lane L2f on PR #207: origin/main merged in, full gate queued and never granted (2026-11-30, #cycle-v2)
+
+- **Objective.** PR #207 (`fix/cycle-guard-codex-r1`, head `5409fdd`) passed Codex rounds 4 and 5 clean but
+  conflicted with main (2 commits behind: #210, #204). Merge origin/main without force, keep both sides, run the full
+  gate through the Studio slot queue. Light lane, Mac Studio, request 4792b2a2, step C2.B2.l2d-fix-207-op of bridge
+  cv2-b1.
+- **Done.** Merge commit `315df5d` (pushed; remote branch resolves to it). One conflict, `docs/evidence/retro.md`:
+  both sides declared `v1.120.0` without a stamp. Kept one declaration, main's text (it records how the tag was made:
+  from the Mac Studio on `fa142f13`, npm not published) plus the branch's pointers (judge rounds on PR #200 and PR
+  #207 in those PRs and this file; the spec in fabric-workspace `docs/plans/2026-11-29-cycle-v2/`). CHANGELOG,
+  HANDOFF and the version surfaces merged without conflict; main's CONTRIBUTING change (#204) came in whole.
+- **Checks run.** `python3 test/validate.py` on `315df5d`: `PASS: task-pipeline structure valid`. Review rounds
+  (D-90): round 1, `git diff --stat origin/main 315df5d` equals the PR's own delta on all 7 files except retro.md
+  (one line instead of two); round 2, no em dash in the changed line. Two clean rounds, stopped.
+- **Not run.** `studio slot build --space sshlg --agent cycle-v2-gate-207 --priority P1 --max-wait 7200 -- npm test`
+  queued from about 04:17 to 06:17 UTC and never got a slot: the heavy token stayed with Fabric release builds, the
+  studio-agent key answered "1 deploy call in flight" 30 times, the load governor kept the waiting client stopped
+  (SIGSTOP) for long stretches, and the queue expired its row as `client-gone` 4 times, each time dropping its place.
+  The session's 2 hour background limit then ended the client. `npm test` did not start; exit code: none.
+- **Open.** The full gate on `315df5d` (or on the head after any later merge). Studio-agent defect for its backlog: a
+  slot client the governor stops loses its queue row (`client-gone`) and its place.
+- **Next task.** Rerun the gate on the branch head through the slot with a longer wait, post the local gate comment
+  (head SHA, command, machine, exit code); merge only on exit 0 (D-90 rounds already clean).
+
 ## Lane l2d-fix-207 on PR #207: the two blocking findings of the Codex judge, round 3 at d0dd524 (2026-11-30, #cycle-v2)
 
 - **Objective.** Fix BLOCKING 1 (W-6/W-7) and 2 (W-8) of "Cross-family judge (Codex gpt-6.1-sol ...), round 3 at
