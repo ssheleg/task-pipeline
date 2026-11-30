@@ -1,4 +1,10 @@
-## Lane L2f on PR #207: origin/main merged in, full gate queued and never granted (2026-11-30, #cycle-v2)
+## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
+
+- **Closed (rerun, 2026-11-30).** The gate the entry below lists as open ran later on head `5538243`:
+  `studio slot build --space sshlg --agent cycle-v2-gate-207 --priority P0 -- npm test` on the Mac Studio, EXIT 0
+  (PR #207 comment, 07:07:20Z). Codex judge series 2 closed clean on `5538243` (3 passes). The coordinator merged
+  PR #207 at 07:07:37Z as `6d8523c` on main. Nothing of this lane is open; the studio-agent `client-gone` defect
+  below stays for studio-agent's backlog.
 
 - **Objective.** PR #207 (`fix/cycle-guard-codex-r1`, head `5409fdd`) passed Codex rounds 4 and 5 clean but
   conflicted with main (2 commits behind: #210, #204). Merge origin/main without force, keep both sides, run the full
@@ -17,10 +23,10 @@
   studio-agent key answered "1 deploy call in flight" 30 times, the load governor kept the waiting client stopped
   (SIGSTOP) for long stretches, and the queue expired its row as `client-gone` 4 times, each time dropping its place.
   The session's 2 hour background limit then ended the client. `npm test` did not start; exit code: none.
-- **Open.** The full gate on `315df5d` (or on the head after any later merge). Studio-agent defect for its backlog: a
+- **Open (at the time).** The full gate on `315df5d` (or on the head after any later merge). Studio-agent defect for its backlog: a
   slot client the governor stops loses its queue row (`client-gone`) and its place.
-- **Next task.** Rerun the gate on the branch head through the slot with a longer wait, post the local gate comment
-  (head SHA, command, machine, exit code); merge only on exit 0 (D-90 rounds already clean).
+- **Next task (done, see Closed above).** Rerun the gate on the branch head through the slot with a longer wait, post
+  the local gate comment (head SHA, command, machine, exit code); merge only on exit 0 (D-90 rounds already clean).
 
 ## Lane l2d-fix-207 on PR #207: the two blocking findings of the Codex judge, round 3 at d0dd524 (2026-11-30, #cycle-v2)
 
