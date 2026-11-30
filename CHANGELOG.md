@@ -27,7 +27,8 @@ the two refusals the strategy assigns to this repository.
   recorded. S-2, when the frozen plan carries `retries` (`backoff_minutes`, rising, at most three): a retry after a
   failed, cut, unfinished or enqueue-failed call names `--changed head|load|ground` and the guard checks it against
   the failed attempt (another `--head`, a lower `--load1`, another machine, route or listed fallback), waits its
-  turn, and is refused after the last wait. A failed attempt that recorded no head or load never holds its retry:
+  turn, runs one at a time (a retry beside another open attempt of the step is refused), and is refused after the
+  last wait. A failed attempt that recorded no head or load never holds its retry:
   the retry names its own value and is journaled `changed_unverified` (the ledger does the same). S-1 and S-2
   refusals are journaled but never escalated: the estate's hook takes W- rules only, so an S- alarm would stay
   undelivered and W-9 would shut every gate; the test hook now refuses non-W rules as the estate's does. A plan refusal with several problems is filed,
@@ -44,7 +45,7 @@ the two refusals the strategy assigns to this repository.
   mid-iteration. The ledger applies S-2 always. Turning it on by default is B-317.
 - **Rule ids `S-1` and `S-2`, not W-17 and W-18:** the W- series is the spec's, and these rules come from the
   strategy; `guard_client.py` reads any id after `refused:`.
-- Tests: `test/streams_test.py` (48 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 148 (`test_s1_*`,
+- Tests: `test/streams_test.py` (48 cases, in `npm test`), `test/cycle_guard_test.py` 121 → 149 (`test_s1_*`,
   `test_s2_*`, and the blind rounds' findings pinned). To hold the prompt-lint word ratchet, three script-mechanics passages move verbatim into their
   scripts' docstrings (`stage_checkpoint.py`: profile authority, ledger root and recovery, the retried offer's key;
   `waves.py`: the `validate`, `assign` and `sync-graph` refusals), and `cycle-guard.md`'s commands table becomes a

@@ -1637,6 +1637,19 @@ class S2(Base):
         self.refused(res, "S-1")
         self.assertIn("fewer heavy gates", res[1])
 
+    def test_s2_one_retry_at_a_time(self):
+        # Unit round 12: the cap counted failed calls, so six concurrent retries after one failure all passed as
+        # retry 1 after a single 2-minute wait.
+        c = Cycle(self, "slots", mutate=retries(attempts=10))
+        self.failed_first(c, "--head", "h0")
+        self.ok(c.build(1, "b2", "--changed", "head", "--head", "h2", env=at(3)))
+        res = c.build(1, "b3", "--changed", "head", "--head", "h3", env=at(3))
+        self.refused(res, "S-2")
+        self.assertIn("one retry at a time", res[1])
+        self.ok(c.rec("C2.B2.WP-1", "b2", "failed", 60, 0, env=at(4)))
+        self.refused(c.build(1, "b3", "--changed", "head", "--head", "h3", env=at(5)), "S-2")  # waits 8 now
+        self.ok(c.build(1, "b3", "--changed", "head", "--head", "h3", env=at(13)))
+
     def test_s2_retry_waits_its_turn(self):
         c = Cycle(self, "slots", mutate=retries())
         self.failed_first(c, "--head", "aaa")

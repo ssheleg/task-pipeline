@@ -1193,7 +1193,7 @@ def heavy_checks(cy, a, step, res):
     return a.heavy_token
 
 
-def retry_checks(cy, a, step, evs, mine, fb_index):
+def retry_checks(cy, a, step, evs, mine, fb_index, res=None):
     """S-2, when the frozen plan carries `retries`: a retry after a failed attempt names what changed, the change is
     checked against that attempt, and it waits its turn; after the last wait the step goes to its judge."""
     if a.changed and a.changed not in CHANGES:
@@ -1208,6 +1208,12 @@ def retry_checks(cy, a, step, evs, mine, fb_index):
     if not settled or settled[-1].get("outcome") not in FAILING:
         return a.changed
     calls = settled
+    # One retry at a time: the cap and the waits count failures, so a retry beside another open attempt of the step
+    # (an unrecorded or queued reservation) would pass as the same retry again.
+    busy = next((rid for rid, r in (res or {}).items() if r.get("step") == a.step and not r.get("recorded")), None)
+    if busy:
+        raise Refused("S-2", f"retry of {a.step} while its attempt {busy} is open: one retry at a time, after its "
+                             "result is recorded")
     last = next((e for e in reversed(mine) if e.get("reservation") == settled[-1].get("reservation")), mine[-1])
     waits = rt.get("backoff_minutes") or [2, 8, 30]
     failed_rids = {e.get("reservation") for e in evs if e.get("event") == "call" and e.get("step") == a.step
@@ -1370,7 +1376,7 @@ def authorize_checks(cy, a, evs, res):
     if len(tried) >= attempts:
         raise Refused("W-6", f"step {a.step} used {len(tried)} of {attempts} attempts")
     heavy_token = heavy_checks(cy, a, step, res)
-    changed = retry_checks(cy, a, step, evs, mine, fb_index)
+    changed = retry_checks(cy, a, step, evs, mine, fb_index, res)
     spent_step = sum(e.get("cost_usd", 0) for e in evs if e.get("event") == "call" and e.get("step") == a.step
                      and num(e.get("cost_usd")))
     if fb_index is not None and chosen["route"] == "subscription" and not isinstance(chosen.get("budget"), dict):
