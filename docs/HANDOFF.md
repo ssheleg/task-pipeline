@@ -27,8 +27,8 @@
   fix probed against the commit before it (its new test fails there); IP gate on the added lines: pass (attempt 1).
   Blind rounds 1 to 3 (attempt 1) and 4 to 10 (attempt 2, 2026-11-30, a fresh unit and a fresh seam reader each, on
   the subscription): round 6 clean on both tiers and round 9's unit tier clean; rounds 4, 5, 7, 8, 9 (seam) and 10 (unit) found blocking items, all fixed with tests
-  (`docs/evidence/verification.md`, v1.123.0 section). `npm test` on the final head through `studio slot build`: the
-  exit line is in a comment on PR #208 (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
+  (`docs/evidence/verification.md`, v1.123.0 section). `npm test` on the final head through `studio slot build`: its
+  exit line goes in a comment on PR #208 once the run ends (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
   order is the train's, and hosted CI is blocked by the GitHub billing lock.
 - **Attempt 2 (2026-11-30).** Resumed after the Studio kernel panic of 22:27 UTC. Found PR #208 at fc87278 with no
   `npm test` run. Commits 81ed51f, d3bb594, faa8831, b47e09c, bd82a7e, 4db53af, 439e115, 083e3d1, 299f8a3 and the round-10 commit.

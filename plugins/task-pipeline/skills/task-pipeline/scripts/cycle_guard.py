@@ -1243,7 +1243,7 @@ def retry_checks(cy, a, step, evs, mine, fb_index):
 
 
 def authorize_checks(cy, a, evs, res):
-    """Every refusal of W-1 to W-7 and W-10 for this request. Returns the reservation to write."""
+    """Every refusal of W-1 to W-7, W-10, S-1 and S-2 for this request. Returns the reservation to write."""
     plan = cy.plan
     if cy.sealed(evs):
         raise Refused("W-8", "the journal is sealed (seal-final): nothing more runs in this iteration")

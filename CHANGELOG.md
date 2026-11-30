@@ -33,7 +33,7 @@ the two refusals the strategy assigns to this repository.
   undelivered and W-9 would shut every gate; the test hook now refuses non-W rules as the estate's does. A plan refusal with several problems is filed,
   and printed first, under the first W- one, so an S- problem never hides a W- alarm. An amend may change a heavy
   gate's command, never its class or the stage's count of heavy gates, and never leaves a stage fewer heavy steps
-  (a renamed heavy step stays heavy). A frozen plan that breaks an S- rule is refused under W-1, so it alarms, and its amend
+  (a renamed heavy step stays heavy). A frozen plan that breaks an S- rule is refused under W-1 at `authorize` (W-13 at `gate`), so it alarms, and its amend
   is the repair: each S- amend check holds only where its own frozen setting was valid. `plan check` refuses an unknown class, a class on a non-mechanical gate,
   a malformed `heavy_tokens` and falling or too many waits. `route-plan/1` gains `class`, `heavy_tokens` and
   `retries`.
