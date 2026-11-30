@@ -154,7 +154,7 @@ def build_stage_id():
     except Exception:
         pass
     for l in stage_lines:
-        m = re.match(r"stage:\s*(\S+)\s+([^—]*)", l)
+        m = re.match(r"stage:\s*(\S+)\s+(.*?)(?=\s+[—-]\s|$)", l)
         if m and re.search(r"build|dev\b", m.group(2), re.I):
             return m.group(1)
     return None
@@ -171,7 +171,7 @@ if entered:
     raise SystemExit(0)
 
 last = stage_lines[-1]
-m = re.match(r"stage:\s*(\S+)\s+([^—]*)", last)
+m = re.match(r"stage:\s*(\S+)\s+(.*?)(?=\s+[—-]\s|$)", last)
 now = "%s %s" % (m.group(1), m.group(2).strip()) if m else "an early stage"
 
 print(json.dumps({"hookSpecificOutput": {

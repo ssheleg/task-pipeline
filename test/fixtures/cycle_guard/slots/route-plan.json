@@ -1,0 +1,396 @@
+{
+ "schema": "route-plan/1",
+ "iteration": "cv2-s1",
+ "tags": [
+  "#cycle-v2",
+  "#cv2-s1"
+ ],
+ "kind": "full",
+ "pools": {
+  "agents": [
+   "studio-sshlg"
+  ],
+  "passioncode": [
+   "local",
+   "studio-sshlg"
+  ]
+ },
+ "hooks": {
+  "escalate": "python3 tools/cycle/alarm.py",
+  "plan_item": "python3 tools/cycle/big_plan.py set"
+ },
+ "budget": {
+  "usd": 10,
+  "token_roles": 0,
+  "token_requests": 0,
+  "slots": 4,
+  "session_minutes": 2400,
+  "judge_calls": 3
+ },
+ "reserve": {
+  "roles": [
+   "report",
+   "watcher"
+  ]
+ },
+ "steps": [
+  {
+   "id": "C2.B2.WP-1",
+   "stage": "B2",
+   "role": "builder",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "pool": "agents",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "account": "other"
+    },
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "pool": "passioncode"
+    },
+    {
+     "route": "subscription",
+     "provider": "codex",
+     "machine": "macbook",
+     "pool": "passioncode"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 4,
+    "minutes": 150
+   },
+   "judges": [
+    "C2.B4.WP-1"
+   ],
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B2.WP-2",
+   "stage": "B2",
+   "role": "builder",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "pool": "agents",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "account": "other"
+    },
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "pool": "passioncode"
+    },
+    {
+     "route": "subscription",
+     "provider": "codex",
+     "machine": "macbook",
+     "pool": "passioncode"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 4,
+    "minutes": 150
+   },
+   "judges": [
+    "C2.B4.WP-2"
+   ],
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B2.WP-3",
+   "stage": "B2",
+   "role": "builder",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "pool": "agents",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "account": "other"
+    },
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "pool": "passioncode"
+    },
+    {
+     "route": "subscription",
+     "provider": "codex",
+     "machine": "macbook",
+     "pool": "passioncode"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 4,
+    "minutes": 150
+   },
+   "judges": [
+    "C2.B4.WP-3"
+   ],
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B2.WP-4",
+   "stage": "B2",
+   "role": "builder",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "pool": "agents",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "account": "other"
+    },
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "pool": "passioncode"
+    },
+    {
+     "route": "subscription",
+     "provider": "codex",
+     "machine": "macbook",
+     "pool": "passioncode"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 4,
+    "minutes": 150
+   },
+   "judges": [
+    "C2.B4.WP-4"
+   ],
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B2.WP-5",
+   "stage": "B2",
+   "role": "builder",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "pool": "agents",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "account": "other"
+    },
+    {
+     "route": "subscription",
+     "provider": "claude-code",
+     "model": "opus",
+     "machine": "macbook",
+     "pool": "passioncode"
+    },
+    {
+     "route": "subscription",
+     "provider": "codex",
+     "machine": "macbook",
+     "pool": "passioncode"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 4,
+    "minutes": 150
+   },
+   "judges": [
+    "C2.B4.WP-5"
+   ],
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B4.WP-1",
+   "stage": "B4",
+   "role": "judge",
+   "route": "subscription",
+   "provider": "codex",
+   "model": "default",
+   "machine": "macbook",
+   "cross_family_of": "C2.B2.WP-1",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "kimi-code"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 3,
+    "minutes": 20
+   },
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B4.WP-2",
+   "stage": "B4",
+   "role": "judge",
+   "route": "subscription",
+   "provider": "codex",
+   "model": "default",
+   "machine": "macbook",
+   "cross_family_of": "C2.B2.WP-2",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "kimi-code"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 3,
+    "minutes": 20
+   },
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B4.WP-3",
+   "stage": "B4",
+   "role": "judge",
+   "route": "subscription",
+   "provider": "codex",
+   "model": "default",
+   "machine": "macbook",
+   "cross_family_of": "C2.B2.WP-3",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "kimi-code"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 3,
+    "minutes": 20
+   },
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B4.WP-4",
+   "stage": "B4",
+   "role": "judge",
+   "route": "subscription",
+   "provider": "codex",
+   "model": "default",
+   "machine": "macbook",
+   "cross_family_of": "C2.B2.WP-4",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "kimi-code"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 3,
+    "minutes": 20
+   },
+   "plan_item": "P1"
+  },
+  {
+   "id": "C2.B4.WP-5",
+   "stage": "B4",
+   "role": "judge",
+   "route": "subscription",
+   "provider": "codex",
+   "model": "default",
+   "machine": "macbook",
+   "cross_family_of": "C2.B2.WP-5",
+   "fallback": [
+    {
+     "route": "subscription",
+     "provider": "kimi-code"
+    }
+   ],
+   "budget": {
+    "usd": 0,
+    "attempts": 3,
+    "minutes": 20
+   },
+   "plan_item": "P1"
+  },
+  {
+   "id": "C5.L7.report",
+   "stage": "L7",
+   "role": "report",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "budget": {
+    "usd": 0,
+    "attempts": 2,
+    "minutes": 30
+   },
+   "plan_item": "P1"
+  }
+ ],
+ "gates": {
+  "B2": [
+   {
+    "type": "mechanical",
+    "repo": "TP",
+    "command": [
+     "python3",
+     "-c",
+     "raise SystemExit(0)"
+    ],
+    "expect_exit": 0
+   }
+  ],
+  "B4": [
+   {
+    "type": "judge",
+    "judges": [
+     "C2.B4.WP-1",
+     "C2.B4.WP-2",
+     "C2.B4.WP-3",
+     "C2.B4.WP-4",
+     "C2.B4.WP-5"
+    ]
+   }
+  ],
+  "L7": [
+   {
+    "type": "mechanical",
+    "repo": "TP",
+    "command": [
+     "python3",
+     "-c",
+     "raise SystemExit(0)"
+    ],
+    "expect_exit": 0
+   }
+  ]
+ }
+}
