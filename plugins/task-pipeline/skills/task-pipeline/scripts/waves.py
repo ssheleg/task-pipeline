@@ -63,8 +63,9 @@ reviewed; a table and a re-run can. This script is that re-run:
         that loses (5), finds the node not runnable (4) or meets no authority (1) is journaled as
         `record --outcome enqueue-failed --reservation RID` with the reservation this claim's own
         authorize printed, which frees that grant only (never an overlapping one of the same step
-        and actor), and exits with graph.py's code. No route plan: exactly `graph.py claim`; guard flags with no route plan found are refused
-        (exit 2), never run unguarded (`references/cycle-guard.md`).
+        and actor), and exits with graph.py's code. No route plan: exactly `graph.py claim`; guard
+        flags with no route plan found are refused (exit 2), never run unguarded
+        (`references/cycle-guard.md`).
     waves.py close --graph FILE --verdict FILE [--route-plan DIR | --pipeline FILE]
                    [--step S --actor A --seconds N [--cost-usd X --outcome O --session --account
                     --ref --finish --release-evidence KIND:REF]]
@@ -78,9 +79,10 @@ reviewed; a table and a re-run can. This script is that re-run:
         out record or release resumes it: a node already closed is not closed again, a recorded
         call is never recorded twice, a released slot never released twice. "Recorded" is the
         guard's own predicate (`settled()`, `paired_calls()`): a call of the grant's actor and step
-        with a terminal outcome; a grant that ended as enqueue-failed is never the one settled. Exit: graph.py's code,
-        or the guard's when `record` or `release` refuses (3) or finds a deviation (4), or the
-        failing child's code (124 on a timeout) while settlement is left to resume.
+        with a terminal outcome; a grant that ended as enqueue-failed is never the one settled.
+        Exit: graph.py's code, or the guard's when `record` or `release` refuses (3) or finds a
+        deviation (4), or the failing child's code (124 on a timeout) while settlement is left to
+        resume.
 
 **The plan** is any JSON whose `nodes` list `{id, wave, closes}` — a work graph that carries
 `closes` on its nodes is one, and so is a short hand-written table. A node may carry
@@ -1000,10 +1002,10 @@ def _close_checks(a, d: pathlib.Path):
 
 def _settlement(d: pathlib.Path, step: str, actor: str) -> dict:
     """Where the latest live grant of step to actor stands, read from the guard's own files: its reservation id,
-    whether a call that settles it is journaled (the guard's settled()), and whether its reservation is still held. A retry decides from this, so a
-    record or a release is never made twice and a half-settled close can be resumed. This read only decides what
-    to ask for: the guard re-checks the same reservation under its journal lock (record and release --reservation),
-    so a retry that overlaps another one appends nothing."""
+    whether a call that settles it is journaled (the guard's settled()), and whether its reservation is still held.
+    A retry decides from this, so a record or a release is never made twice and a half-settled close can be
+    resumed. This read only decides what to ask for: the guard re-checks the same reservation under its journal lock
+    (record and release --reservation), so a retry that overlaps another one appends nothing."""
     evs = []
     jp = d / "journal.jsonl"
     try:
