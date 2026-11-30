@@ -31,7 +31,9 @@ the two refusals the strategy assigns to this repository.
   the retry names its own value and is journaled `changed_unverified` (the ledger does the same). S-1 and S-2
   refusals are journaled but never escalated: the estate's hook takes W- rules only, so an S- alarm would stay
   undelivered and W-9 would shut every gate; the test hook now refuses non-W rules as the estate's does. A plan refusal with several problems is filed,
-  and printed first, under the first W- one, so an S- problem never hides a W- alarm. An amend may change a heavy
+  and printed first, under the first W- one among the problems of that pass. When a pass finds only S- problems, the
+  later W- checks of `freeze` and `amend` (W-1 refreeze, W-3 and W-7) wait for the next attempt: the plan is still
+  refused, and their alarm comes once the S- problem is fixed (B-321). An amend may change a heavy
   gate's command, never its class or the stage's count of heavy gates, and never leaves a stage fewer heavy steps
   (a renamed heavy step stays heavy). A frozen plan that breaks an S- rule is refused under W-1 at `authorize` (W-13 at `gate`), so it alarms, and its amend
   is the repair: each S- amend check holds only where its own frozen setting was valid. `plan check` refuses an unknown class, a class on a non-mechanical gate,
