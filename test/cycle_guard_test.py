@@ -256,6 +256,67 @@ class W2(Base):
         self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--pool", "agents"))
         self.ok(c.g("audit"))
 
+    # W-26 (cycle v2 spec D-105; the owner, 2026-11-30 ~16:02 UTC via the Fabric CEO): after a change to the system or
+    # the harness the previous task runs again on the new version, at least 3 runs, the last 2 clean.
+    @staticmethod
+    def _w26(reruns=3):
+        def m(p):
+            by = {s["id"]: s for s in p["steps"]}
+            by["C2.B2.WP-1"]["harness_change"] = True
+            for n in range(2, 2 + reruns):
+                by[f"C2.B2.WP-{n}"]["rerun_of"] = "C2.B2.WP-1"
+                by[f"C2.B2.WP-{n}"]["rerun_task"] = "board request r-0: the previous task, same input"
+        return m
+
+    def test_w26_plan_with_fewer_than_three_reruns_refused(self):
+        c = Cycle(self, "slots", mutate=self._w26(2), freeze=False)
+        res = c.g("plan", "check")
+        self.refused(res, "W-26")
+        self.assertIn("fewer than 3", res[1])
+
+    def test_w26_rerun_without_its_task_refused(self):
+        def m(p):
+            self._w26(3)(p)
+            next(s for s in p["steps"] if s["id"] == "C2.B2.WP-3").pop("rerun_task")
+        c = Cycle(self, "slots", mutate=m, freeze=False)
+        self.refused(c.g("plan", "check"), "W-26")
+
+    def _w26_runs(self, findings):
+        c = Cycle(self, "slots", mutate=self._w26(3))
+        self.ok(c.build(1, "b1"))
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0))
+        for i, f in enumerate(findings):
+            n = 2 + i
+            self.ok(c.build(n, f"r{n}"))
+            extra = [] if f is None else ["--findings", str(f)]
+            self.ok(c.rec(f"C2.B2.WP-{n}", f"r{n}", "done", 60, 0, *extra))
+        return c
+
+    def test_w26_three_runs_last_two_clean_pass(self):
+        self.ok(self._w26_runs([2, 0, 0]).g("audit"))
+
+    def test_w26_two_runs_is_a_deviation(self):
+        code, out, _ = self._w26_runs([0, 0]).g("audit")
+        self.assertEqual(code, 4, out)
+        self.assertIn("deviation: W-26", out)
+        self.assertIn("2 reruns", out)
+
+    def test_w26_last_two_not_clean_is_a_deviation(self):
+        code, out, _ = self._w26_runs([0, 0, 1]).g("audit")
+        self.assertEqual(code, 4, out)
+        self.assertIn("deviation: W-26", out)
+
+    def test_w26_a_rerun_without_findings_is_not_clean(self):
+        code, out, _ = self._w26_runs([1, 0, None]).g("audit")
+        self.assertEqual(code, 4, out)
+        self.assertIn("deviation: W-26", out)
+
+    def test_w26_findings_must_be_a_count(self):
+        c = Cycle(self, "slots", mutate=self._w26(3))
+        self.ok(c.build(2, "r2"))
+        code, _, err = c.rec("C2.B2.WP-2", "r2", "done", 60, 0, "--findings", "-1")
+        self.assertEqual(code, 2, err)
+
     def test_audit_observed_is_not_a_silent_pass(self):
         c = Cycle(self, "slots")
         code, _, err = c.g("audit", "--observed", "x.json")

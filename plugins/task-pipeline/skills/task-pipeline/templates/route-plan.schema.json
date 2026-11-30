@@ -103,6 +103,9 @@
         "pool": {"type": "string"},
         "slot": {"type": "boolean", "description": "default: a subscription step on a studio machine, judges excepted"},
         "single_use": {"type": "boolean"},
+        "harness_change": {"type": "boolean", "description": "W-26: the step changes the system or the harness; the plan holds at least 3 reruns of the previous task (rerun_of)"},
+        "rerun_of": {"type": "string", "description": "W-26: the harness change step after which this step reruns the previous task"},
+        "rerun_task": {"type": "string", "minLength": 1, "description": "W-26: the previous task and its input, run again unchanged on the new version"},
         "fallback": {"type": "array", "items": {"$ref": "#/$defs/route"}, "description": "in order; a missing field is the step's"},
         "budget": {
           "type": "object",
