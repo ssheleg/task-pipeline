@@ -15,21 +15,22 @@ stricter, never looser.
 
 1. A blind panel: each panelist reads only the artefact and the brief, through its own lens, and answers a verdict,
    a score and findings with the exact change.
-2. The judge, the strongest model of the host's map, reads the panel anonymised; accepts or rejects every finding
+2. The judge, the strongest model of the host's map (role `adjudicate`), reads the panel anonymised; accepts or rejects every finding
    with a reason and adds what all missed. A reason binds, a majority does not. A pass leaves no accepted blocker or
    major finding.
 3. The author applies the ruling and records each accepted finding in the decision table.
 
-`scripts/consilium.py review|decide` runs a round and writes `round-N/` (each verdict, `judge.json`, `ledger.json`,
-`summary.md`); `consilium.py check DIR --round N` is the gate: at least three verdicts of three families, a parsable
-ruling, spend within the cap.
+`scripts/consilium.py review|decide` runs a round and writes `round-N/`; `consilium.py check DIR --round N` is the
+gate: at least three verdicts of three families, a parsable ruling, spend within the cap.
 
 ## Panel, judge, money
 
 Configuration, never code ([`model-tiering.md`](model-tiering.md), *Roles and money*): `--config`,
 `$TASK_PIPELINE_CONSILIUM`, the host file `~/.config/task-pipeline/consilium.json`, else the shipped template
 ([`assets/consilium.example.json`](../assets/consilium.example.json)), whose placeholders the script refuses to call.
-Validators answer by tokens, one call each, never retried; a panelist with `"route": "subscription"` is an agent of
+`$TASK_PIPELINE_CONSILIUM_OVERRIDE` or `~/.config/task-pipeline/consilium.override` may name a host's own council,
+run in its place under the same contract (`consilium.py --help`).
+Validators answer by tokens, one call each (a lost reply retried once); a panelist with `"route": "subscription"` is an agent of
 the session whose verdict comes in by `--import ID=FILE`. The judge is the strongest model of the map, by tokens.
 Inside a cycle the panel is on the subscription and the judge has no allowed route yet ([`cycle-guard.md`](cycle-guard.md)).
 The author never sits on its own panel. People's text goes only to models the map allows. Each round has a cap

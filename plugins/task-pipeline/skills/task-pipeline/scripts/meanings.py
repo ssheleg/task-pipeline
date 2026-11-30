@@ -157,6 +157,11 @@ def write(a):
     out.write_text(f"# Meanings\n\nThinker: {t['model']}\nTask: {task}\n\n{body}\n", encoding="utf-8")
     pathlib.Path(str(out) + ".meta.json").write_text(json.dumps(dict(meta, model=t["model"], task=task,
                                                                      at=consilium.now()), indent=1), encoding="utf-8")
+    if os.path.isfile(a.ledger):  # the run ledger books the model the API says it served
+        import model_policy
+        model_policy.append(a.ledger, {"step": "spec.meanings", "role": "spec",
+                                       "model": res.get("served_by") or t["model"],
+                                       "source": "api" if res.get("served_by") else "declared"})
     r = check(out)
     print(json.dumps({"out": str(out), "cost_usd": res.get("cost"), "cost_source": res.get("cost_source"),
                       "check": r}, indent=1))
@@ -226,6 +231,8 @@ def main(argv=None):
     w.add_argument("--endpoint", default=consilium.DEFAULT_ENDPOINT)
     w.add_argument("--timeout", type=int, default=900)
     w.add_argument("--dry-run", action="store_true")
+    w.add_argument("--ledger", default=os.path.join(".task-pipeline", "run.md"),
+                   help="the run ledger that gets the served model's `model:` line, when it exists")
     c = sub.add_parser("check")
     c.add_argument("file")
     c.add_argument("--max-words", type=int, default=2500)

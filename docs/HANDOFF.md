@@ -1,3 +1,52 @@
+## Release train #192 to #198 renumbered to 1.124.0 to 1.127.0, each PR up to date with main (2026-11-30)
+
+- **Objective.** Release lead message 707e5dbe (thread 622586f6, row G-19), Studio item tp-train-192-198, attempts 2
+  and 3 (attempt 1 died in the Studio kernel panic of 2026-11-29 22:27 UTC before pushing): in order #192 to #198, merge the
+  current `main` and the previous PR of the chain into each PR branch, run the repository checks through the Studio
+  build slot, push without force. No merge, tag or publish here: the lead merges.
+- **Decision: the versions.** `main` took #199 (1.119.0) and #200 (1.120.0) on 2026-11-29 and `v1.120.0` was tagged on
+  2026-11-30 00:06 UTC, while #192 to #198 still claimed 1.115.0 to 1.118.0; 1.121.0 to 1.123.0 are claimed by open
+  #203, #205 and #208. A version below a shipped tag cannot ship after it, so the train takes the next free numbers:
+  #192 1.124.0, #193 1.124.1, #194 1.125.0, #195 and #196 carry 1.125.0 (no version of their own), #197 1.126.0,
+  #198 1.127.0. Each CHANGELOG and verification heading says which number it had. Reason: CLAUDE.md, *Allocating a
+  version*: the remote tag list and the open claims decide, never the local checkout.
+- **Done.** Each PR branch is the previous PR's new head merged in (the first takes `origin/main` at fa142f1), conflicts
+  resolved: version surfaces, `npm test` and `test:all` lists (spec_judge, ledger, cycle_guard, model_policy,
+  placement_reread tests), CHANGELOG and verification newest first, this HANDOFF newest first, counts of the merged
+  tree (64 reference files, 543 negative self-tests, `MIN_EXPECTED` 543), `consilium.md` with main's judge and
+  cycle-guard lines, #193's one retry and #194's override, `model-tiering.md` with main's spend paragraph and #197's
+  spec-only tier, the ledger template with main's hyphen grammar plus #198's `order:` and `reread:` lines as its
+  script writes them, the prompt-lint baseline at the merged totals. git rerere holds the resolutions.
+- **Attempt 3 (2026-11-30).** Attempt 2 added the fw07 barrier fix (0ca597b: the child-lifetime test waits for the
+  file's bytes, not only its existence; it failed under Studio load) and then stopped before its gate got a slot. Main
+  had moved to bbb4dd3 (#210, the same `v1.120.0` line in `retro.md`), so attempt 3 merged it into #192 (main's
+  `v1.120.0` entry kept, the train's entry after it) and walked the chain. The gate ran `npm test` on each head in one
+  Studio slot: #192 d59b2aa, #193 40a115e, #194 7b4da3e, #195 839b018, #196 37d8907, #197 5cbcd47 exit 0, pushed
+  fast-forward. Main then took #204 (9765441, CONTRIBUTING only), #207 (6d8523c, cycle guard, version unchanged) and
+  #211 (fab674a, this file); all three merge cleanly into #192 to #197, which keep their gated heads, so each merge
+  stays pinned to the SHA that passed (CONTRIBUTING, *Merging while hosted CI is unavailable*). Only #198 conflicted
+  (this file), so #198 merged main at 6d8523c. #211 then conflicted again before that head got a slot, so the
+  restarted attempt 2 (item tp-train-192-198-a2-w1) stopped the queued gate, merged fab674a into #198 and gated the
+  new head instead. 62fa6ee would have failed that gate: #207 added 3 words to `cycle-guard.md` and the train's
+  prompt-lint baseline predated it, so the merge sets the baseline to the merged total (words 194838). Each PR carries
+  its command, exit code and SHA in a comment. A slot request on the shared `studio-agent` key churned for 2 h 45 min
+  (`busy`, the row expired as `client-gone`, requeued at the back); with the build's own load key, priority P1 and a
+  fixed idempotency key it got the slot in 9 minutes.
+- **Checks run.** On every head, before its push: `python3 test/validate.py` PASS and `python3 test/prompt_lint.py`
+  PASS; `npm test` through `studio slot build` per head (logs on the Studio, `~/DATA/_worktrees/tp-train-logs/a2/`;
+  the exits are in the board report and the PR comments). Not run here: `npm run test:all` (the nightly hosted suite
+  runs it, CI policy of 2026-09-25) and hosted CI (GitHub Actions is billing-locked, question f7680f80).
+- **Open.** (1) Closed on #198's head: the gate on 5a3fe2d failed `ledger_test.py` (TP-3, no em dash in
+  `templates/run.md`), so `placement_reread.py` now writes ` - ` and reads both separators, the template follows, and
+  the validator's `order|reread` exemption is gone; `placement_reread_test.py` plants an em dash ledger. (2) `B-024`
+  appears twice in the backlog on `main` (before this train). (3) The superseded `release/train-115-118` branch can be
+  deleted once the lead merges this train.
+- **Next task.** The lead: merge #192 to #198 in order, each pinned to its gated head
+  (`gh pr merge <n> --match-head-commit <sha>`, the SHA in the PR's gate comment), tag `v1.124.0`,
+  `v1.124.1`, `v1.125.0`, `v1.126.0`, `v1.127.0` on their merges per the release policy, then the family pin in
+  sshlg-skills and `npx --yes sshlg-skills@latest update`. If `main` moves again first, merge it into #192 and walk the
+  chain the same way (rerere replays the resolutions).
+
 ## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
 
 - **Closed (rerun, 2026-11-30).** The gate the entry below lists as open ran later on head `5538243`:
@@ -360,6 +409,105 @@
 - **Next task.** (Unchanged by r3.) When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
   resolve `templates/run.md` and the version surfaces, re-run `npm test` and `npm run test:hooks`, push, and leave the
   merge and the v1.119.0 tag to the train. Then B-213 and B-214 by priority.
+
+## Row G-19: the placement re-read at every stage entry (2026-11-28, v1.127.0 candidate, numbered v1.118.0 until main shipped v1.120.0)
+
+- **Objective.** Row G-19 of the Fabric major release (queue item rel-g19): the pipeline's stage entry runs the
+  placement re-read and returns drift to the designer; three returns signal the CEO (statements V-G5.3, V-G5.5).
+  Authority: fabric-workspace `main`, `docs/programs/2026-11-28-fabric-major-release/vision/g-watchers-and-intake.md`
+  sections 12 to 15 and 35. Engine: the placement tool of row G-17 (fabric-workspace `tools/placement/placement.py`).
+- **Done.** `scripts/placement_reread.py` (`declare`, `enter`), `references/placement.md`, ledger shapes in
+  `templates/run.md`, `test/placement_reread_test.py` with the stand-in checker `test/fixtures/placement/checker_stub.py`
+  (in `npm test`). TDD: the suite failed 32 of 37 before the script existed. Checker verdicts:
+  [docs/reviews/2026-11-28-g19-placement-reread/](reviews/2026-11-28-g19-placement-reread/README.md).
+- **Decisions.** One engine (G-17 is called, never re-implemented); repository and paths read from git, paths only
+  from the build stage on; `placement-missing` is the intake's declared wait and `checker-unavailable` fails closed,
+  neither a return; returns counted per order over the whole ledger; an errand touching a system path (its evidence
+  names a store, concept or door, or a path matches `docs/placements/system-paths.txt`) is returned for a placement.
+  Prompt-lint words held at 195,100 by cutting three incident narrations to their rule.
+- **Open.** The handoff tier at spec and acceptance is named in the output; the cross-family reading itself is the
+  run's act. A project declares its system paths in `docs/placements/system-paths.txt`; none does yet. The PR is not
+  merged (the queue item's rule), and v1.118.0 is not tagged.
+- **Headroom fix (2026-11-29, Studio session).** `npm run test:all` on eb3bde9 failed one check: SKILL.md at 16709
+  bytes, past the 16650 bound (`test/audit_regressions/diet_proportional.py`). The branch's one SKILL.md addition, the
+  `placement.md` trigger row, moved to `references/doctrine-map.md`; `stages.md` keeps the stage-entry pointer.
+  SKILL.md is 16641 bytes, README figure 215 lines, prompt-lint words 195,099. Gate result on the new head: the PR
+  comment of that date.
+- **Next task.** The release lead merges the PR (version re-checked against the remote tags first: open PRs claim
+  1.115.0 to 1.117.0), then the tag, the release run and npm `task-pipeline-skill@1.118.0`.
+
+## v1.117.0: the spec-only tier for one step, the session on the main tier (2026-11-28)
+
+- **Objective.** The owner's order of 2026-11-28 (~21:05 UTC, the Fabric CEO window): a step done "with Fable" runs
+  as a subagent or one API call, the session stays on Opus; each step books the model it ran on; a check refuses
+  Fable on any step but a spec step, and on the session; a warning at the build stage.
+- **Done.** `scripts/model_policy.py` (record, stage-entry, check); `graph.py certify` refuses an off-policy ledger
+  before writing; `plan_audit.py --models` refuses a stage map on the spec-only tier; `meanings.py write` books the
+  served model; doctrine in `model-tiering.md`, `SKILL.md`, stages 2 to 5, `spec-protocol.md`, `consilium.md`. PR #197.
+  A blind unit review found no blocker; six of its seven risks are fixed, the seventh (steps with no record are not
+  named) is a board row.
+- **Decisions.** Version 1.117.0: 1.115.0, 1.115.1 and 1.116.0 are claimed by open PRs #191 to #194. The tier word
+  `fable` is built in (a tier name, not a vendor id); a host renames it in `~/.config/task-pipeline/models.json`.
+- **Checks run.** `npm test` exit 0 on the branch head (model_policy 19 cases, graph 188, spend 36, plan_audit
+  self-test 13, prompt-lint ratchet 195,098). Re-run 2026-11-29 ~20:05 UTC on `ce7dc93` (after the IP-gate wording
+  and the `certify_mutations` fixture count): `npm test` exit 0.
+- **Prerequisite, the owner's.** GitHub's billing hold: the default-branch ruleset requires CI, which cannot run (open
+  board question f7680f80); the merge is not forced with admin rights. Still on at 2026-11-29 19:30 UTC: run
+  46301284414 annotates every job "account is locked due to a billing issue"; PR #197 reads `BLOCKED`, `MERGEABLE`.
+- **Next task.** When CI runs: PR #197 checks green, squash-merge, tag `v1.117.0` on the merge commit, watch the
+  release run, `npm view task-pipeline-skill version`, move the family pin in sshlg-skills, `npx --yes
+  sshlg-skills@latest update`, record the shipped state in `docs/evidence/verification.md`.
+
+## v1.116.0: a host's own council; the judges-by-complexity work kept private (2026-11-27)
+
+- **Objective.** Task 1878a280 (judges by task complexity, the owner's order of 2026-11-24) after the owner's answer
+  to Fabric question 19b148bf (2026-11-27 20:29 UTC): «Держать закрыто». The mechanics go to a private repository;
+  this public skill gets only an interface without the algorithm, parameters or schema names; the leak is recorded;
+  pushes to public repositories pass the IP gate.
+- **Done.** Private repository `ssheleg/task-pipeline-private` (clone `~/DATA/task-pipeline-private`, branch
+  `feat/judges-by-complexity-v1.116`, the full work, plus the 2026-11-24 archive branch). Here, branch
+  `feat/consilium-host-override` (stacked on `fix/consilium-incomplete-read`): `consilium.py` runs a host's own
+  council named by `$TASK_PIPELINE_CONSILIUM_OVERRIDE` or `~/.config/task-pipeline/consilium.override`; 6 test cases.
+  IP gate hooks (`ip_gate.py install-hooks --org ssheleg`) on every local clone of a public `ssheleg` repository; the
+  hook refuses the private commit towards this origin (checked). Observatory lesson `gate-before-push-to-public-remote`.
+- **Decisions.** A separate private clone, never a second remote of this public clone: the gate's pre-push range skips
+  commits already on any remote (board request 5a00ffcd to fabric-workspace). No GitHub support purge of the leaked
+  commit (the owner's answer, precedent of 2026-11-25).
+- **Checks run.** `python3 test/consilium_test.py` 49 cases; `npm test`; `ip_gate.py scan` on this branch's diff
+  (see the commit).
+- **Next task.** Ship order: v1.115.0, v1.115.1, then this v1.116.0 (all wait on GitHub billing, question f7680f80).
+  Private side: bring the private branch onto this seam (its `consilium.py` as the host script, the judges rule into
+  the agents base through fabric-agents-database), then write the host file on this Mac.
+
+## v1.115.0 S0 spec judge and v1.115.1 consilium fix: built, released on GitHub billing (2026-11-27)
+
+- **Objective.** Fabric's spec protocol S0, task-pipeline's share (board request `7b8d571f`, due 2026-11-30): the
+  final-state template, the clarity judge, the deny hook, seeds, spec-gate CI. Then board request `fb909e59`: one cut
+  reply must not take a council round down.
+- **Done.** v1.115.0 on `feat/spec-judge-s0` (0b34c76, PR #192): `references/spec-template.md`, `judge-rubric.md`,
+  `judge-models.json`, `scripts/spec_judge.py`, `hooks/build-gate.sh` deny, stage 3 without the operator review,
+  `tests/judge-seeds/`, `ci/spec-gate.yml`, `.github/workflows/spec-gate.yml`; DEC-0008. v1.115.1 on
+  `fix/consilium-incomplete-read`, stacked on it: retry once on a lost reply, `status: failed`, balanced-brace
+  `parse_json`. Live calibration 10 of 10, clean control pass ([evidence](evidence/s0-spec-judge/)).
+- **Checks run.** `npm test` green on both branches; `npm run test:all` green on 0b34c76's tree (2026-11-27 20:00 UTC);
+  IP gate over the S0 diff: pass after the S0 text fixtures were replaced by a synthetic one.
+- **Blocked, a human gate.** GitHub Actions: «account is locked due to a billing issue» (run 46060408709), so the
+  required checks and the release workflow cannot start. Asked the owner through Fabric (question f7680f80); no
+  `--admin` bypass. Billing page: https://github.com/settings/billing/summary .
+- **Fallback tried (Fabric CEO, 2026-11-27).** Merge on local checks: refused by the branch rule (required statuses,
+  no bypass actor; repository auto-merge off). Release without Actions: no self-hosted runner, no npm token in the
+  vault, npm signed in neither here nor on the Studio; a local publish needs an npm sign-in by the owner.
+- **Next task.** When billing is fixed: `gh pr ready 192 --undo && gh pr ready 192` (the checks run on
+  `ready_for_review`), squash-merge #192, annotated tag `v1.115.0` on main, watch the release run, `npm view
+  task-pipeline-skill version`; rebase this branch with `git rebase --onto origin/main feat/spec-judge-s0`, PR, same
+  for `v1.115.1`; then the family pin in sshlg-skills, and a release message on the S0 thread
+  (d14cc786) and the consilium thread (8d66e37d); clear Fabric wait `14a9c742`.
+- **When the owner signs in to npm** (Fabric CEO, 2026-11-27): create at once a granular publish token limited to the
+  family's packages, store it with `vault.py put` (value on stdin, never printed) and as the repository secret
+  `NPM_TOKEN`, so no sign-in is needed again; then publish v1.115.0 and v1.115.1, check `npm view`, run
+  `npx --yes sshlg-skills@latest update`, tag after the merges.
+- **Also open.** B-189 (Monday calibration trigger), B-190 (escalation filed by the script), B-191 (the archived
+  judges-by-complexity work renumbers to 1.116.0 or later).
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 

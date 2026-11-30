@@ -80,13 +80,9 @@ because the name matched would write a run's paperwork into somebody else's fold
 the default lands on a directory like that, the resolver says so and the caller asks
 rather than writing.
 
-**`docs/superpowers/` is the name this pipeline used until 2026-08-13, and it is
-supported, not deprecated.** A project already on it keeps it — forever, with no
-warning on any run. The name was inherited from an unrelated pack whose own tests walk
-the same path; it was never a dependency on that pack, and renaming the default is what
-finally says so. Nothing migrates on its own: `npx task-pipeline migrate-artifacts`
-moves a project that wants to move, `--dry-run` first, and a project that never runs it
-is not behind.
+`docs/superpowers/`, the old default, stays supported: a project on it keeps it with
+no warning. Nothing migrates on its own; `npx task-pipeline migrate-artifacts`
+(`--dry-run` first) moves a project that wants to.
 
 Implementations: `bin/lib/artifact-root.js` (shipped) and `test/artifact_root.py` (the
 validator). `test/artifact_root_test.py` runs both against one case table and fails when
@@ -110,6 +106,8 @@ Stage 5 also creates a **git-ignored** scratch workspace per plan at
 `.task-pipeline/build/<plan-basename>/` — ledger, task briefs, implementer reports,
 review packages. It is deleted when the final review is clean; git history is the
 record (see `build.md`).
+
+Placement evidence: `.task-pipeline/placement-*.json` ([`placement.md`](placement.md)).
 
 ## Stage → input map — where each stage's information comes from
 

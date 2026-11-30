@@ -1621,7 +1621,7 @@ def cmd_producer(graph, args):
 def cmd_doctrine(graph, args):
     """Which doctrine this run actually read — B-061.
 
-    The bundle is 61 reference files. A run reads some subset and nothing recorded which,
+    The bundle is 64 reference files. A run reads some subset and nothing recorded which,
     so **a skipped file and a read one were indistinguishable** — the class every guard in
     this repository exists to catch, left standing over the doctrine itself.
 
@@ -1729,6 +1729,16 @@ def cmd_certify(graph, args):
         die("%s waits on %s, which %s not closed: certifying work that could not have "
             "run certifies nothing" % (nid, ", ".join(open_blockers),
                                        "is" if len(open_blockers) == 1 else "are"))
+
+    # The model policy is a precondition, like an open blocker: a step that ran on the
+    # spec-only tier outside its roles, or a main session on it, refuses before anything is
+    # written (references/model-tiering.md, *One step on the spec-only tier*).
+    ledger = args.ledger or os.path.join(os.path.dirname(os.path.abspath(args.graph)), "run.md")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import model_policy
+    if model_policy.check(ledger, model_policy.config(), out=sys.stderr):
+        die("%s: the run ledger shows a step off the model policy (above): re-run it on the "
+            "main tier and record it under the same step name; nothing was written" % nid)
 
     reports, bad = {}, []
     for path in args.tier:
@@ -2215,6 +2225,9 @@ def main(argv=None):
     p_cert.add_argument("--kind", choices=ROUND_KINDS, default="blind",
                         help="the round's kind; R3 owes one `adversarial` round "
                              "(references/certification.md → *Rounds owed by risk class*)")
+    p_cert.add_argument("--ledger", default=None,
+                        help="the run ledger whose `model:` lines the model policy reads "
+                             "(default: run.md beside the graph)")
     p_cert.add_argument("--ceiling", type=int, default=3,
                         help="failing rounds after which certify STOPS: the node is parked "
                              "with the evidence and the run records a blocker row and moves "

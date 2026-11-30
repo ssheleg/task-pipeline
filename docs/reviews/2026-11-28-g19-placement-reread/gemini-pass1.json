@@ -1,0 +1,33 @@
+{
+ "judge": "gemini",
+ "model": "google/gemini-4-argon",
+ "at": "2026-11-28T23:52:49Z",
+ "generation": "gen-1795909970-fy3vBYNRZVFbV55Zx4m9",
+ "finish": "stop",
+ "verdict": "VERDICT: pass-with-fixes\nSCORE: 8/10\n\nSTATEMENTS:\nV-G5.3 (A fixture task whose change writes a store absent from where.stores is refused at its next stage entry with placement-drift, and the placement's rereads holds one line per stage entered) : met : `test/placement_reread_test.py` cases 2 and 3 test that writing an unlisted store (`audit-journal`) is refused with `placement-drift` on `where.stores`, and entering multiple stages records one line per stage in `rereads` of `docs/placements/<orderId>.json` and in the run ledger.\nV-G5.5 (An order returned three times produces exactly one signal to the CEO and none to the owner) : met : `test/placement_reread_test.py` case 4 runs four stage entries that return `placement-drift` and verifies that `signal` (`to: \"ceo\"`, `returns: 3`) is emitted once on the third return, guarded by `event: placement` in the ledger, with nothing addressed to the owner.\nAcceptance check (the pipeline refuses a stage entry on the drift fixture; enters today) : met : `test/placement_reread_test.py` cases 1 and 2 verify that a run with no order line enters `spec` with exit 0 and writes nothing to the ledger, while the drift fixture exits 1 with `entered: false` and `placement-drift`.\n\nBLOCKING:\n1. `plugins/task-pipeline/skills/task-pipeline/scripts/placement_reread.py` (`enter`, lines 236-247) and `test/placement_reread_test.py` (case 6): Section 12 of the authority states: \"An errand whose work later touches a system path is caught at the next stage entry (section 15) and returned for a placement.\" In `placement_reread.py`, `if order[\"class\"] == \"errand\": return 0, {\"entered\": True, \"stage\": stage, \"verdict\": \"not-applicable\", \"reason\": \"an errand is not placed\"}` unconditionally lets every errand through at every stage without checking whether the changed paths touch a system path. Fix: check changed paths for errands at stage entry (or from the build stage onward if paths are only checked then) and if any changed path touches a system path, refuse entry and return the task to the designer for a placement, and add a test case in `test/placement_reread_test.py`.\n\nNON-BLOCKING:\n1. `plugins/task-pipeline/skills/task-pipeline/scripts/placement_reread.py` (`HANDOFF_TIER`, line 81): The script checks `if stage in HANDOFF_TIER:` where `HANDOFF_TIER = (\"spec\", \"acceptance\")`, and in `test/placement_reread_test.py` case 3 it only tests that `spec` has `handoffTier` among `(\"brainstorm\", \"spec\", \"plan\")`. Adding an explicit assertion for the `acceptance` stage in `test/placement_reread_test.py` would make the test coverage of the handoff tier complete.\n2. `test/fixtures/placement/checker_stub.py`: The stand-in stub only checks `state`, `version`, `where.repos`, `where.paths`, and `where.stores`, omitting checks 4b (single writer / map check), 5 (concepts ratchet and setting gate), 6 (memory pointers), and 7 (interactions) of G-17. While the real G-17 tool is supported via `TASK_PIPELINE_PLACEMENT_CHECKER`, adding `structure-break` simulation to the stub and test suite would directly test `structure-break` handling in standalone `npm test` runs.\n\nREPORT VERSUS DIFF:\nnone\n\nOPEN POINTS FOR THE LEAD:\n1. Errand system-path check (Section 12 vs Section 15): Section 12 says \"An errand whose work later touches a system path is caught at the next stage entry (section 15) and returned for a placement\", whereas the G-17 contract (`tools/placement/README.md`) and Section 15's 7-point list assume a `placement.json` already exists. The coder chose to make all `errand` orders return `not-applicable` (exit 0) at every stage entry. Ruling: if G-19 is responsible for all stage-entry gating in `task-pipeline`, `placement_reread.py` (or a companion check) must catch errands that touch system paths; if that belongs to another row, the lead should confirm and waive Blocking #1.\n2. `placement-missing` and `checker-unavailable` return counting: The coder chose not to count `placement-missing` (Section 14 declared wait) or `checker-unavailable` (missing tool fail-closed) toward the 3 returns that signal the CEO. Ruling: agree with the coder's choice. Section 14 explicitly states the declared wait `placement` is not a stall, and Section 15 defines returns specifically on `placement-drift` and `structure-break` refusals.\n3. Scope of return counting across runs: The coder chose to read `order:` from `_current_run` (after the last `Run:` header), while `_returns` and `_signalled` scan the entire `run.md` file for the given `orderId`. Ruling: agree with the coder's choice, since Section 15 specifies \"Three returns of one order give one signal to the CEO\", which is per order rather than per run attempt.",
+ "usage": {
+  "prompt_tokens": 25830,
+  "completion_tokens": 1257,
+  "total_tokens": 27087,
+  "cost": 0.06423,
+  "is_byok": false,
+  "prompt_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0,
+   "audio_tokens": 0,
+   "video_tokens": 0
+  },
+  "cost_details": {
+   "upstream_inference_cost": 0.06423,
+   "upstream_inference_prompt_cost": 0.05166,
+   "upstream_inference_completions_cost": 0.01257
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 0,
+   "image_tokens": 0,
+   "audio_tokens": 0
+  }
+ },
+ "error": null,
+ "seconds": 23.9
+}

@@ -1,5 +1,46 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.127.0 (candidate 2026-11-28, numbered v1.118.0 until main shipped v1.120.0: row G-19, the placement re-read at every stage entry; not tagged; tag, run and npm version are added once shipped)
+
+`scripts/placement_reread.py` with `test/placement_reread_test.py`: the stand-in checker run and the real placement tool
+(fabric-workspace `tools/placement/placement.py` at `origin/main`) run through `TASK_PIPELINE_PLACEMENT_CHECKER`.
+The gate numbers of this candidate are in its pull request.
+
+## Shipped state — v1.126.0 (candidate 2026-11-28, numbered v1.117.0 until main shipped v1.120.0: tag, run and npm version are added once shipped)
+
+`scripts/model_policy.py` (record, stage-entry, check) with `test/model_policy_test.py` (19 cases over fixture
+transcripts and API answers); `graph.py certify` refuses an off-policy ledger before writing (three new cases in
+`test/graph_test.py`); `plan_audit.py --models` refuses a stage map on the spec-only tier (its self-test); `meanings.py
+write` books the served model (`test/spend_test.py`). `npm test` green on the branch.
+
+## Shipped state — v1.125.0 (candidate 2026-11-27, numbered v1.116.0 until main shipped v1.120.0: a host may run its own council; tag, run and npm version are added once shipped)
+
+`test/consilium_test.py` 49 cases: a probe script named by the variable and by the host file receives the arguments and
+returns its exit code; `off`, a missing path, a run already inside the host's script and the shipped script itself keep
+the shipped council. Stacked on v1.124.1, so it ships after v1.124.0 and v1.124.1 (GitHub billing, see below).
+
+## Shipped state — v1.124.1 (candidate 2026-11-27, numbered v1.115.1 until main shipped v1.120.0: consilium survives a cut reply; tag, run and npm version are added once shipped)
+
+`test/consilium_test.py` 43 cases against a local fake endpoint that cuts a reply mid-body; the old parser returns `{}`
+on the new parser case and the new one the outer object (checked against origin/main's `consilium.py`).
+
+## Shipped state — v1.124.0 (candidate 2026-11-27, numbered v1.115.0 until main shipped v1.120.0: S0, the final-state template and the clarity judge; tag, run and npm version are added once shipped)
+
+**Hosted CI did not run.** GitHub Actions refused every job of run 46060408709 (PR #192, head 0b34c76, 2026-11-27
+19:58 UTC): «The job was not started because your account is locked due to a billing issue». The checks ran locally on
+the operator's Mac instead: `npm test` exit 0 on 0b34c76, `npm run test:all` exit 0 (18:52 to 19:58 UTC, the release
+suite with its 541 negatives), output attached to PR #192 (issuecomment-7227223489). The branch rule's required
+statuses (validate, House skill audit, Negative self-tests) are still owed on the same SHA once billing is fixed; the
+rule has no bypass actor, so #192 is not merged and nothing is tagged or on npm yet. A local npm publish was the
+fallback the Fabric CEO named (2026-11-27): no npm token is in Observatory's vault, CI publishes by OIDC, and npm is
+signed in neither here nor on the Studio (`npm whoami` E401, ENEEDAUTH), so it waits on an npm sign-in, the owner's.
+
+`scripts/spec_judge.py` with `test/spec_judge_test.py` (23 cases against a local stub judge); `spec_protocol.py check`
+on the template passes a whole spec and fails it cut at its prose mention of the heading (`test/fixtures/spec-judge/`; the S0 round-2 text itself, kept out of this public repository, passed on 2026-11-27); the hook's
+deny and the first-occurrence strip are each watched failing (negatives 560, 561). Live on this host 2026-11-27 with the
+task-pipeline OpenRouter key through Observatory: `spec_judge.py calibrate` caught 10 of 10 seeds (USD 0.0686, rubric sha256 7ba4c124,
+`docs/evidence/s0-spec-judge/calibration-2026-11-27.json`); the clean control passed, every score 2 (USD 0.0033,
+`docs/evidence/s0-spec-judge/control/`).
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,

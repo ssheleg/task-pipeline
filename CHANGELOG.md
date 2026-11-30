@@ -1,3 +1,167 @@
+## v1.127.0: the placement re-read at every stage entry (row G-19)
+
+Guards: 543 → **543**.
+
+Numbered 1.118.0 on PR #198 until main shipped 1.120.0; see 1.124.0 below.
+
+A run that builds an improvement order now re-reads its placement (`placement/1`) before every stage after intake,
+and enters the stage only when the work still fits. Before this release the pipeline entered every stage on its own
+gate alone, so work that drifted from where its designer placed it (a store nobody listed, a path outside the
+placement, a door nobody named) was found at acceptance, after the whole build stood on it. Row G-19 of the Fabric
+major release (vision part G, section 15; statements V-G5.3 and V-G5.5).
+
+- **`scripts/placement_reread.py`** (new): `declare` writes the run's `order:` line (class, placement path, base
+  commit) at intake; `enter --stage` calls the placement tool's `stage-check` (one engine, never re-implemented here)
+  with a change record whose repository and paths it reads from git itself, from the build stage on. `fits` enters;
+  `placement-drift` or `structure-break` refuses and returns the task to the designer, writes the checker's `rereads`
+  into the placement file and a `reread:` line into the ledger; the third return of one order prints exactly one
+  signal to the CEO and none to the person who gave the order. `placement-missing` is the intake's declared wait and
+  `checker-unavailable` fails closed; neither counts as a return. A run with no order, an errand and intake enter
+  exactly as before.
+  At the spec and acceptance entries a `fits` also names the handoff tier (one reading by a model of another family on
+  whether the stage's text keeps the placement's expected behaviour), and every `fits` says where the newest version
+  came from (the order's ledger through the evidence file, or the placement file itself).
+  An errand is not placed, but an errand whose work touches a system path is returned for a placement (section 12):
+  its evidence names a store, a concept or a door, or, from the build stage on, a changed path matches the project's
+  `docs/placements/system-paths.txt`.
+- **`references/placement.md`** (new): the two commands and what each verdict asks of the run; the full contract is the
+  script's docstring, outside the prompt corpus. Routed from `SKILL.md`, `references/stages.md` and `loop-guard.md`.
+- The prompt-lint word ratchet holds at 195,100: three incident narrations were cut to their rule (`loop-guard.md`
+  on the seeded ledger and the review cap, `artifacts.md` on `docs/superpowers/`), paying for the new doctrine.
+- The `order:`, `reread:` and `event: placement` lines split their fields with ` - `, like every other ledger line
+  since 1.119.0 (TP-3); the script also reads a ledger an older build wrote with the spaced em dash (its order line,
+  its returns, its signal), and `test/placement_reread_test.py` plants such a ledger.
+- `templates/run.md` declares the `order:`, `reread:` and `event: placement` line shapes; `references/artifacts.md`
+  names the two git-ignored evidence files and the tracked placement.
+- **`test/placement_reread_test.py`** (new, in `npm test`): the drift fixture refused, one reread per stage entered,
+  paths compared only from the build stage on, three returns giving one signal, the wait and the closed failure not
+  counted. It runs a stand-in of the checker's command line always (`test/fixtures/placement/checker_stub.py`) and the
+  real placement tool as well when `TASK_PIPELINE_PLACEMENT_CHECKER` names it, and prints which ran.
+
+## v1.126.0: the spec-only tier for one step, the session on the main tier, and the check that holds it
+
+Guards: 543 → **543**.
+
+Numbered 1.117.0 on PR #197 until main shipped 1.120.0; see 1.124.0 below.
+
+The owner's order of 2026-11-28, relayed by the Fabric CEO: every session runs on Opus; Fable writes specs, analyses
+and checks final specs, adjudicates judges and runs an audit the owner ordered. A step the owner asks to do with Fable
+uses Fable for that step alone, the session returns to Opus, and the pipelines must enforce and check it. Until now the
+pipeline recorded one model at preflight and nothing about which model a step really ran on, so a session left on the
+expensive tier for the whole run passed every gate.
+
+- **`scripts/model_policy.py`** (new, standard library): `record` books one `model:` line per step in the run ledger,
+  read from what ran (a subagent's transcript, every assistant message's model; an API answer's `served_by`), a
+  `--model` declaration booked as `source=declared`; `stage-entry` books the session's own model at each boundary
+  (found by `$CLAUDE_CODE_SESSION_ID`) and warns from stage 5 when the session sits on the spec-only tier; `check`
+  exits 1 when the last record of a step puts that tier on a role other than `spec`, `spec-review`, `adjudicate`,
+  `audit`, or on the session at all. No `model:` line is reported as unmeasured, never as a pass. A re-run under the
+  same step name replaces the verdict; the ledger keeps both lines. A host renames the tier in
+  `~/.config/task-pipeline/models.json`; the built-in tier word is `fable` (a tier name, not a vendor id).
+- **`graph.py certify`** runs the same check first and refuses before anything is written (`--ledger`, default the
+  `run.md` beside the graph).
+- **`plan_audit.py --models`** refuses a stage map naming the spec-only tier: a stage map moves the session.
+- **`meanings.py write`** books the served model in the run ledger when one exists (`--ledger`).
+- Doctrine: `references/model-tiering.md` *One step on the spec-only tier*; the default is the main tier, not "the
+  most capable model"; the plan-then-execute profile never names the spec-only tier. `SKILL.md` *Model*, stages 2 to 5,
+  `spec-protocol.md` (steps 2 and 5) and `consilium.md` (the judge's role) follow. The prompt-lint word ratchet fell
+  from 195,100 to 195,098.
+- Tests: `test/model_policy_test.py` (19 cases), `test/graph_test.py` three certify cases, `test/spend_test.py` the
+  ledger line of `meanings.py write`, `plan_audit.py --self-test` the stage-map case.
+
+## v1.125.0: a host may run its own council in place of the shipped one
+
+Guards: 543 → **543**.
+
+Numbered 1.116.0 on PR #194 until main shipped 1.120.0; see 1.124.0 below.
+
+On 2026-11-27 the owner decided (Fabric question `19b148bf`, task `1878a280`) that the judges-by-complexity work
+stays private on the operator's machines; this public skill gets only the place where a host plugs in its own council,
+and this release is that place.
+
+- **`scripts/consilium.py`**: when `$TASK_PIPELINE_CONSILIUM_OVERRIDE` or `~/.config/task-pipeline/consilium.override`
+  names a script, the command runs that script with the same arguments and returns its exit code; `off`, a run already
+  inside the host's script, or the shipped script itself keep the shipped council, and a path that does not exist is
+  reported on stderr before the shipped council runs. Library callers (`meanings.py`) are unchanged.
+- **`references/consilium.md`**, *Panel, judge, money*: one sentence names the two places and the contract; two
+  repeated phrases cut so the prompt-lint word ratchet holds.
+- Tests: `test/consilium_test.py` 43 → 49 cases; its runs set the override `off`, so a host file on the test machine
+  never takes them over.
+
+## v1.124.1: one cut reply no longer takes a council round down
+
+Guards: 543 → **543**.
+
+Numbered 1.115.1 on PR #193 until main shipped 1.120.0; see 1.124.0 below.
+
+Board request `fb909e59` (fabric-workspace, 2026-11-24): in `consilium.py review` one panelist's reply arrived cut
+(`http.client.IncompleteRead`), the exception rose out of the thread pool and the round lost its summary, the judge's
+ruling and four paid answers.
+
+- **`scripts/consilium.py`**: a lost reply (a cut or undecodable body, a reset, a timeout, HTTP 429, 502, 503 or 504) is
+  retried once after a pause (`CONSILIUM_RETRY_PAUSE`, default 5 s); a second loss is that panelist `status: failed` in
+  its file and the ledger, and the round goes on to the judge with the others (`check` still decides by its minimums).
+  A verdict is never asked twice: a reply that parsed but holds no JSON is not retried. Any other exception of one
+  panelist is that panelist's failure, never the round's.
+- **`parse_json`** reads the last balanced top-level object, braces inside JSON strings ignored, instead of a fence
+  regex that returned an inner object (`{}`) for a reply with a fence inside a string and a stray closing fence (the
+  memory-healing handoff of 2026-11-23).
+- Tests: `test/consilium_test.py` 33 → 43 cases (a reply cut once and retried, cut twice and failed, the round reaching
+  its judge, the parser cases). Doctrine: `references/consilium.md` says one retry for a lost reply.
+
+## v1.124.0: every spec is the final state, judged cold by another model family before anything is built (S0)
+
+Guards: 541 → **543**.
+
+Numbered 1.115.0 on PR #192 until main shipped 1.120.0 (tag v1.120.0, 2026-11-30); 1.121.0 to 1.123.0 are
+claimed by open PRs #203, #205 and #208, so the release train takes 1.124.0 onward.
+
+The owner, 2026-11-27 16:31 UTC (Telegram, relayed by the Fabric CEO, board message `4b1cb756`): «мы всегда строим
+финальный вариант ... Когда пишем любые спеки, это на уровне протокола фабрика надо ... И на каждую спеку ещё нужен
+судья, который скажет, все ли там понятно». Fabric's spec protocol S0 (fabric-workspace
+`docs/plans/2026-11-28-fabric-refactor/spec-protocol.md`, board request `7b8d571f`) gives task-pipeline the template,
+the judge and the gate; this release is that share (delivery order item 1, due 2026-11-30).
+
+- **`references/spec-template.md`** (new): one template at every size, in the order header, outcome, users, final
+  behaviour, data and contracts, boundaries, acceptance, delivery order, waits and gates, estimate, question ledger,
+  glossary, judge record. Final behaviour is the finished product in the present tense; every numbered fact owes an
+  acceptance row. `spec_protocol.py check` reads a spec with a `## Header` table in this template (sections present and
+  in order, header values from their lists, a row per fact, no placeholder or open decision left); the size tiers stay
+  for specs written before it.
+- **`scripts/spec_judge.py`** (new): `check` sends the spec, the canon glossary and the rubric to ONE judge of another
+  family, one call, never retried; the verdict (`pass`, `pass-with-fixes`, `fail`) is computed from the scores, the
+  blocking questions and the automatic fails, never taken from the judge's word. Rounds 2 and 3 get the previous
+  questions and the diff; a third round only for one open blocker; after it the spec stays `draft` and
+  `judge/escalation.json` holds the task «спека не прошла судью». `check --verify` calls nothing and binds the verdict to
+  SHA-256 of `spec.md` without its `## Judge record` section, a heading matched at a line start and outside code fences
+  (S0's own spec was cut at fact 7 by a first-occurrence search in fabric-workspace 42ed5bc; the test plants that cut over a fixture whose prose mentions the heading).
+  Also `init`, `validate` (a design validator of another family), `hash`, `gate` (CI) and `calibrate`. Exit codes 0
+  pass or allowed `judged-degraded`, 1 not passed, 2 unreadable, 3 no judge model. Every call is booked to the spend
+  ledger (route `spec.judge`) with its cost and generation id.
+  A reply cut mid-body (`http.client.IncompleteRead`, the class of board request `fb909e59`) is a failed
+  call with no round on file, never a traceback.
+- **`references/judge-rubric.md`** (new, `judge-rubric/1`, YAML front matter): five core dimensions, `extra_dimensions`
+  for an organisation, `require_cross_family` (false here; the PassionCode estate sets true in its copy). A copy without
+  a core dimension is refused. **`references/judge-models.json`** (new, `judge-models/1`) names roles only, as the house
+  rule on model ids requires; the host's `~/.config/task-pipeline/judge-models.json` holds the models.
+- **One provider**: a same-family judge gives `judged-degraded`, enough for S and M; L stays `draft`. **Design review is
+  kept**: M owes one validator of another family and a council ruling on file, L two validators of two families and the
+  council; `--verify` reads them.
+- **`hooks/build-gate.sh`**: `deny` (it was `ask`) for a product edit while the run's `spec:` does not verify, and for any
+  run started from 2026-11-28 that names no spec; the old question stays for a judged spec before the build stage and for
+  runs started earlier. Root `*.md` files join the pipeline's own artefacts.
+- **Stage 3**: the operator-review branch is removed (`stages.md`, `spec.md`, `stage-03-spec.md`, `SKILL.md`,
+  `pipeline.example.json`, README); the gate is `spec_protocol.py check` and `spec_judge.py check --verify`.
+- **`tests/judge-seeds/`** (new): ten specs, one known defect each, with `expect.json`. Live calibration on this host,
+  2026-11-27: 10 of 10 caught by the configured judge, USD 0.0686; the clean control they were cut from passed with every
+  score 2, USD 0.0033 (`docs/evidence/s0-spec-judge/`).
+- **`ci/spec-gate.yml`** (caller template) and **`.github/workflows/spec-gate.yml`** (reusable, no trigger of its own here):
+  a pull request body carries `Spec: <spec id>@<commit>`; the spec directory whose `spec.json` has that id at that commit
+  is verified offline.
+- Prompt lint: the seeds are data the judge reads, kept out of it on purpose (`test/prompt_lint.py`
+  `NOT_PROMPTS`); stage 3's doctrine was tightened so the word ratchet fell from 195,100 to 195,018 (bold 3,273 to 3,264).
+- Tests: `test/spec_judge_test.py` (23 cases, a local stub judge), negatives 560 (the judge record cut at its first
+  mention) and 561 (the spec gate asking instead of denying). Doctrine: `spec-protocol.md` section 5, *The clarity judge*.
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
 Guards: 541 → **541** (1.119.0 brought 541; this version adds none).
