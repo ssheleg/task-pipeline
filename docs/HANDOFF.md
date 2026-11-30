@@ -21,13 +21,17 @@
   file's bytes, not only its existence; it failed under Studio load) and then stopped before its gate got a slot. Main
   had moved to bbb4dd3 (#210, the same `v1.120.0` line in `retro.md`), so attempt 3 merged it into #192 (main's
   `v1.120.0` entry kept, the train's entry after it) and walked the chain. The gate ran `npm test` on each head in one
-  Studio slot: #192 d59b2aa, #193 40a115e, #194 7b4da3e, #195 839b018 exit 0, pushed fast-forward. Main then took
-  #204 (9765441, CONTRIBUTING only) and #207 (6d8523c, cycle guard, version unchanged); both merge cleanly into #192 to
-  #197, which keep their gated heads, so each merge stays pinned to the SHA that passed (CONTRIBUTING, *Merging while
-  hosted CI is unavailable*). Only #198 conflicted (this file), so #198 merged main at 6d8523c and was gated again on
-  its new head. Each PR carries its command, exit code and SHA in a comment. A slot request on the shared
-  `studio-agent` key churned for 2 h 45 min (`busy`, the row expired as `client-gone`, requeued at the back); with
-  the build's own load key, priority P1 and a fixed idempotency key it got the slot in 9 minutes.
+  Studio slot: #192 d59b2aa, #193 40a115e, #194 7b4da3e, #195 839b018, #196 37d8907, #197 5cbcd47 exit 0, pushed
+  fast-forward. Main then took #204 (9765441, CONTRIBUTING only), #207 (6d8523c, cycle guard, version unchanged) and
+  #211 (fab674a, this file); all three merge cleanly into #192 to #197, which keep their gated heads, so each merge
+  stays pinned to the SHA that passed (CONTRIBUTING, *Merging while hosted CI is unavailable*). Only #198 conflicted
+  (this file), so #198 merged main at 6d8523c. #211 then conflicted again before that head got a slot, so the
+  restarted attempt 2 (item tp-train-192-198-a2-w1) stopped the queued gate, merged fab674a into #198 and gated the
+  new head instead. 62fa6ee would have failed that gate: #207 added 3 words to `cycle-guard.md` and the train's
+  prompt-lint baseline predated it, so the merge sets the baseline to the merged total (words 194838). Each PR carries
+  its command, exit code and SHA in a comment. A slot request on the shared `studio-agent` key churned for 2 h 45 min
+  (`busy`, the row expired as `client-gone`, requeued at the back); with the build's own load key, priority P1 and a
+  fixed idempotency key it got the slot in 9 minutes.
 - **Checks run.** On every head, before its push: `python3 test/validate.py` PASS and `python3 test/prompt_lint.py`
   PASS; `npm test` through `studio slot build` per head (logs on the Studio, `~/DATA/_worktrees/tp-train-logs/a2/`;
   the exits are in the board report and the PR comments). Not run here: `npm run test:all` (the nightly hosted suite
@@ -43,7 +47,13 @@
   sshlg-skills and `npx --yes sshlg-skills@latest update`. If `main` moves again first, merge it into #192 and walk the
   chain the same way (rerere replays the resolutions).
 
-## Lane L2f on PR #207: origin/main merged in, full gate queued and never granted (2026-11-30, #cycle-v2)
+## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
+
+- **Closed (rerun, 2026-11-30).** The gate the entry below lists as open ran later on head `5538243`:
+  `studio slot build --space sshlg --agent cycle-v2-gate-207 --priority P0 -- npm test` on the Mac Studio, EXIT 0
+  (PR #207 comment, 07:07:20Z). Codex judge series 2 closed clean on `5538243` (3 passes). The coordinator merged
+  PR #207 at 07:07:37Z as `6d8523c` on main. Nothing of this lane is open; the studio-agent `client-gone` defect
+  below stays for studio-agent's backlog.
 
 - **Objective.** PR #207 (`fix/cycle-guard-codex-r1`, head `5409fdd`) passed Codex rounds 4 and 5 clean but
   conflicted with main (2 commits behind: #210, #204). Merge origin/main without force, keep both sides, run the full
@@ -62,10 +72,10 @@
   studio-agent key answered "1 deploy call in flight" 30 times, the load governor kept the waiting client stopped
   (SIGSTOP) for long stretches, and the queue expired its row as `client-gone` 4 times, each time dropping its place.
   The session's 2 hour background limit then ended the client. `npm test` did not start; exit code: none.
-- **Open.** The full gate on `315df5d` (or on the head after any later merge). Studio-agent defect for its backlog: a
+- **Open (at the time).** The full gate on `315df5d` (or on the head after any later merge). Studio-agent defect for its backlog: a
   slot client the governor stops loses its queue row (`client-gone`) and its place.
-- **Next task.** Rerun the gate on the branch head through the slot with a longer wait, post the local gate comment
-  (head SHA, command, machine, exit code); merge only on exit 0 (D-90 rounds already clean).
+- **Next task (done, see Closed above).** Rerun the gate on the branch head through the slot with a longer wait, post
+  the local gate comment (head SHA, command, machine, exit code); merge only on exit 0 (D-90 rounds already clean).
 
 ## Lane l2d-fix-207 on PR #207: the two blocking findings of the Codex judge, round 3 at d0dd524 (2026-11-30, #cycle-v2)
 

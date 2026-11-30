@@ -350,7 +350,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 860
+   "words": 863
   },
   "plugins/task-pipeline/skills/task-pipeline/references/decomposition.md": {
    "bold": 21,
@@ -895,6 +895,6 @@
   "em_dash": 2238,
   "unwanted_stop": 14,
   "version_history": 9,
-  "words": 194835
+  "words": 194838
  }
 }
