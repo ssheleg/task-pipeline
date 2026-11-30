@@ -1,3 +1,12 @@
+## Unreleased: W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
+
+The owner, 2026-11-30 ~16:02 UTC, relayed by the Fabric CEO: «когда мы работаем проектами и улучшаем какую-то систему
+или харнесс, мы сразу же применяем и пробуем по новой предыдущую задачу, проверяя, как она работает ... как можно
+меньше прогонов, но не меньше трёх». `cycle_guard.py`: `plan check` refuses a step with `harness_change` that plans
+fewer than 3 reruns (`rerun_of`, each naming its `rerun_task`); `record --findings N` stores what a run left; `audit`
+finds a harness change that ran with fewer than 3 reruns or its last 2 not clean (W-26). Schema: the three step fields.
+Doctrine: `references/cycle-guard.md`. Tests: 8 in `test/cycle_guard_test.py` (W-26). Cycle v2 spec D-105.
+
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
 Guards: 541 → **541** (1.119.0 brought 541; this version adds none).

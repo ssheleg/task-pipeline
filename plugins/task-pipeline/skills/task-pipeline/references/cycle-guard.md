@@ -44,7 +44,7 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | `record` | the call after (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` a watcher's observation, no plan step; `--import` a watcher journal, each line once; W-12 refuses a call unlike its authorize |
 | `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`) |
 | `gate --stage` | every gate the frozen plan declares for the stage, by type |
-| `audit` | the journal against the plan: wrong route, pool or machine, an unauthorized call |
+| `audit` | the journal against the plan: wrong route, pool or machine, an unauthorized call; a harness change without 3 reruns, the last 2 clean (W-26) |
 | `status --json` | budgets used and held, stop reasons, token requests, alarms, gates |
 
 ## The rules
@@ -63,6 +63,7 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | W-10 | a Studio dispatch without request id, thread id, `#cycle-v2` and the iteration's tags; a restart inherits them |
 | W-12 | a judge gate without a `judge-verdict/1` pass for this iteration and step, with blocking points, by the builder or its family under `cross_family_of` (its authorize names the judge) |
 | W-13 | a stage that runs steps without a gate; a mechanical command off its expected exit or edited after the freeze; an L5 gate with neither the verdict receipt nor the `not-final` ruling after a fallback |
+| W-26 | a step with `harness_change` that plans fewer than 3 reruns of the previous task (`rerun_of`, each naming its `rerun_task`, the same input), and in `audit`, a harness change that ran with fewer than 3 reruns or its last 2 not clean (`record --findings 0`; a rerun with no count is not clean). The owner, 30.11: improve the system, then rerun the previous task on the new version, as few runs as possible but never under three |
 
 A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
 `--dry-run` and `plan check` journals `refuse` and runs the escalate hook once per

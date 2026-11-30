@@ -17,13 +17,13 @@ reservations.json, alarms.jsonl (the alarm hook's file, read for W-9), lessons-r
               --thread --tags a,b] [--usd X] [--exception E] [--pulse-dir D] [--dry-run]
                                    W-1 to W-7 and W-10 before a step runs; reserves its budget atomically
     record --step --actor --outcome done|cut|failed|unfinished|queued|enqueue-failed --seconds N --cost-usd X [--session
-           --account --pool --ref --finish --tokens-in --tokens-out]
+           --account --pool --ref --finish --tokens-in --tokens-out --findings N]
                                    the call after the step; settles its USD, token and judge reservation
     record --event E --step S --actor A [--outcome --session --ref]   a watcher event (no plan step needed)
     record --import FILE           a watcher journal (journal.watcher.jsonl), each line once
     release --step --actor --evidence <kind>:<ref>   frees a slot and its minutes, verified termination only
     gate --stage S [--repo NAME=PATH]   every gate the frozen plan declares for S, by type (W-8, W-9, W-12, W-13)
-    audit [--stage S]              the journal against the plan after the fact (W-2, W-8); exit 4 per finding
+    audit [--stage S]              the journal against the plan after the fact (W-2, W-8, W-26); exit 4 per finding
     status [--json]                budgets, reservations, token requests, alarms, gates, STOP reasons
 
 Exit codes: 0 ok, 2 schema or usage, 3 refused (stdout `refused: W-<n> <reason>`), 4 deviation found.
@@ -545,6 +545,22 @@ def rule_problems(p):
     if len(token_roles) > cap_roles:
         bad("W-3", f"{len(token_roles)} token roles ({', '.join(sorted(token_roles))}) outnumber "
                    f"budget.token_roles {budget.get('token_roles')}")
+
+    # W-26 (cycle v2 spec D-105; the owner, 2026-11-30 ~16:02 UTC via the Fabric CEO: «когда мы ... улучшаем
+    # какую-то систему или харнесс, мы сразу же применяем и пробуем по новой предыдущую задачу ... как можно меньше
+    # прогонов, но не меньше трёх»): a step that changes the system or the harness plans at least 3 reruns of the
+    # previous task on the new version, each naming that task (the same input).
+    for s in steps:
+        if s.get("harness_change"):
+            reruns = [r for r in steps if r.get("rerun_of") == s["id"]]
+            if len(reruns) < 3:
+                bad("W-26", f"harness change {s['id']} plans {len(reruns)} reruns of the previous task, fewer than 3")
+    for r in steps:
+        if r.get("rerun_of") is not None:
+            if not (by_id.get(r["rerun_of"]) or {}).get("harness_change"):
+                bad("W-26", f"rerun {r['id']} names {r['rerun_of']}, not a harness change step of the plan")
+            if not str(r.get("rerun_task") or "").strip():
+                bad("W-26", f"rerun {r['id']} names no rerun_task (the previous task and its input)")
 
     # Gates (D-33, W-13).
     for stage, gl in gates.items():
@@ -1495,6 +1511,8 @@ def cmd_record(a):
         raise Usage(f"--outcome must be one of {', '.join(OUTCOMES)}")
     if a.seconds is None or not num(a.seconds):
         raise Usage("--seconds must be a finite, non-negative number")
+    if a.findings is not None and a.findings < 0:
+        raise Usage("--findings must be a count, 0 or more (W-26: a rerun is clean only with --findings 0)")
     cost_known = a.cost_usd is not None and num(a.cost_usd)
     with cy.lock():
         evs = cy.events()
@@ -1525,7 +1543,7 @@ def cmd_record(a):
               "account": hashed_account(a.account),
               "session": a.session, "seconds": a.seconds, "cost_usd": cost, "cost_known": cost_known,
               "tokens_in": a.tokens_in, "tokens_out": a.tokens_out, "outcome": a.outcome, "ref": a.ref,
-              "finish": a.finish}
+              "finish": a.finish, "findings": a.findings}
         if a.pool:
             ev["pool"] = a.pool
         if rid and not moved:
@@ -1943,6 +1961,21 @@ def audit_findings(cy, evs, stage=None):
         if not any(x.get("event") == "authorize" and x.get("step") == e.get("step") and x.get("actor") == e.get("actor")
                    for x in evs):
             out.append(("W-8", f"call of {e.get('step')} by {e.get('actor')} has no authorize"))
+    # W-26: a harness change that ran is followed by at least 3 reruns of the previous task, the last 2 clean
+    # (`--findings 0`; a rerun that recorded no findings count is not clean). Stage-scoped like the calls above.
+    for st in plan.get("steps", []):
+        if not st.get("harness_change") or (stage and st.get("stage") != stage):
+            continue
+        if not any(e.get("event") == "call" and e.get("step") == st["id"] and e.get("outcome") == "done" for e in evs):
+            continue
+        ids = {r["id"] for r in plan.get("steps", []) if r.get("rerun_of") == st["id"]}
+        runs = [e for e in evs if e.get("event") == "call" and e.get("step") in ids and e.get("outcome") == "done"]
+        runs.sort(key=lambda e: e.get("at") or "")
+        if len(runs) < 3:
+            out.append(("W-26", f"harness change {st['id']} has {len(runs)} reruns of the previous task, fewer than 3"))
+        elif not all(r.get("findings") == 0 for r in runs[-2:]):
+            last = ", ".join(str(r.get("findings", "none")) for r in runs[-2:])
+            out.append(("W-26", f"harness change {st['id']}: the last 2 reruns are not clean (findings {last})"))
     return out
 
 
@@ -2048,6 +2081,7 @@ def parser():
     rc.add_argument("--cost-usd", type=float)
     rc.add_argument("--tokens-in", type=int)
     rc.add_argument("--tokens-out", type=int)
+    rc.add_argument("--findings", type=int, help="W-26: the findings this run left; a rerun is clean only with 0")
     rl = sub.add_parser("release", allow_abbrev=False)
     common(rl)
     for k in ("step", "actor", "evidence"):
