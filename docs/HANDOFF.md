@@ -33,6 +33,9 @@
 - **Attempt 2 (2026-11-30).** Resumed after the Studio kernel panic of 22:27 UTC. Found PR #208 at fc87278 with no
   `npm test` run. Commits 81ed51f, d3bb594, faa8831, b47e09c, bd82a7e, 4db53af, 439e115, 083e3d1, 299f8a3, 9442a43, 4a1b670, 62f0160, 1306e2d, 0b4b3ac, 400f1aa, 2ba7601 and the round-14 docs commit.
   Decision: the operator's finish line (two clean rounds in a row) overrides the skill's three-round cap.
+  A duplicate session (q1-w1, restarted by the big-plan watcher while this one held the lease) ran its own round 8
+  on 4db53af without touching the branch; its findings are fixed (the rename count, 439e115) or filed (B-318 (2),
+  B-321 (1), (18), (19)). Its verdict, "not clean, past five passes", predates rounds 9 to 14.
 - **Open.** B-317 (S-2 default-on and `--heavy-token` once FW's adapters pass them; `watch.py` restarts of a heavy
   step), B-318 (load breaker without `--load1`; the gate's token hold; the hold per file; a non-slot token that never
   expires), B-319 (the non-blocking risks of rounds 4 to 6), B-320 (a retry back to an earlier failed head; abandoned

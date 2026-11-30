@@ -36,7 +36,7 @@ the two refusals the strategy assigns to this repository.
   later W- checks of `freeze` and `amend` (W-1 refreeze, W-3 and W-7) wait for the next attempt: the plan is still
   refused, and their alarm comes once the S- problem is fixed (B-321). An amend may change a heavy
   gate's command, never its class or the stage's count of heavy gates, and never leaves a stage fewer heavy steps
-  (a renamed heavy step stays heavy). A frozen plan that breaks an S- rule is refused under W-1 at `authorize` (W-13 at `gate`), so it alarms, and its amend
+  (a heavy step renamed light is refused unless another step of its stage becomes heavy, B-321). A frozen plan that breaks an S- rule is refused under W-1 at `authorize` (W-13 at `gate`), so it alarms, and its amend
   is the repair: each S- amend check holds only where its own frozen setting was valid. `plan check` refuses an unknown class, a class on a non-mechanical gate,
   a malformed `heavy_tokens` and falling or too many waits. `route-plan/1` gains `class`, `heavy_tokens` and
   `retries`.
