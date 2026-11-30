@@ -1423,6 +1423,33 @@ class S1(Base):
         with open(os.path.join(c.dir, "hook.log"), encoding="utf-8") as fh:
             self.assertIn("W-1:", fh.read())
 
+    def test_s1_s2_a_legacy_frozen_plan_with_a_broken_s_setting_can_be_repaired_by_amend(self):
+        # Seam round 9: such a plan is refused W-1 at authorize, and amend compared the repair against the invalid
+        # frozen value, so every repair was refused and the cycle locked.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cycle_guard_mod", GUARD)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        shapes = [lambda p: p["gates"]["B4"][0].__setitem__("class", "heavy"),
+                  lambda p: p.__setitem__("heavy_tokens", []),
+                  lambda p: p.__setitem__("retries", {"backoff_minutes": []})]
+        for shape in shapes:
+            c = Cycle(self, "slots")
+            good = c.plan()
+            bad = json.loads(json.dumps(good))
+            shape(bad)
+            c.write_plan(bad)
+            h = mod.plan_hash(bad)
+            with open(os.path.join(c.dir, "frozen", h + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(bad, fh)  # what the older guard's freeze kept
+            with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"at": "2026-11-29T00:00:00Z", "iteration": bad["iteration"],
+                                     "event": "plan-amend", "plan_sha256": h, "by": "legacy"}) + "\n")
+            self.refused(c.build(1, "b1"), "W-1")
+            c.write_plan(good)
+            self.ok(c.g("plan", "amend", "--reason", "repair", "--by", "lead"))
+            self.ok(c.build(1, "b1"))
+
     def test_s1_amend_never_renames_a_heavy_step_light(self):
         # Unit round 8: the light check matched steps by id, so renaming a heavy step to a new id with class light
         # was amended and the step then authorized with no token.

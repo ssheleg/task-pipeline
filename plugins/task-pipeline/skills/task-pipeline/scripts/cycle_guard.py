@@ -627,43 +627,46 @@ def amend_problems(old, new):
             b = (n or {}).get(dim) if isinstance(n, dict) else None
             if num(a) and (not num(b) or b < a):
                 out.append(("W-7", f"amend lowers reserve {k}.{dim} from {a} to {b}"))
-    # S-1 and S-2 once frozen: an amend never makes a heavy step light, drops or shortens the retry waits, or widens
-    # the heavy tokens.
-    for s in new.get("steps") or []:
-        o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
-        if o and o.get("class") == "heavy" and s.get("class") != "heavy":
-            out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
-    # A renamed or removed heavy step is caught by count: a stage never holds fewer heavy steps than when frozen.
-    def heavy_steps(plan):
-        n = {}
-        for s in plan.get("steps") or []:
-            if isinstance(s, dict) and s.get("class") == "heavy":
-                n[s.get("stage")] = n.get(s.get("stage"), 0) + 1
-        return n
-    now_heavy = heavy_steps(new)
-    for st, n in sorted(heavy_steps(old).items(), key=lambda kv: str(kv[0])):
-        if now_heavy.get(st, 0) < n and not any(p[0] == "S-1" and "heavy step" in p[1] for p in out):
-            out.append(("S-1", f"amend leaves stage {st} fewer heavy steps than {n}"))
-    # A heavy gate keeps its class (matched by repo and command) and a stage never holds fewer heavy gates; its
-    # command may change, since amend is the only way to fix one (W-13).
-    def gates_of(gl):
-        return [g for g in (gl if isinstance(gl, list) else []) if isinstance(g, dict)]
-    for g_stage, gl in (old.get("gates") or {}).items():
-        was = [g for g in gates_of(gl) if g.get("class") == "heavy"]
-        now = gates_of((new.get("gates") or {}).get(g_stage))
-        ids = {json.dumps([g.get("repo"), g.get("command")]) for g in was}
-        if any(g.get("class") != "heavy" and json.dumps([g.get("repo"), g.get("command")]) in ids for g in now):
-            out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
-        elif sum(1 for g in now if g.get("class") == "heavy") < len(was):
-            out.append(("S-1", f"amend leaves {g_stage} fewer heavy gates than {len(was)}"))
-    ot, nt = old.get("heavy_tokens"), new.get("heavy_tokens")
-    if isinstance(ot, list) and (not isinstance(nt, list) or set(nt) - set(ot)):
-        out.append(("S-1", "amend widens heavy_tokens"))
-    ow = (old.get("retries") or {}).get("backoff_minutes") if isinstance(old.get("retries"), dict) else None
-    nw = (new.get("retries") or {}).get("backoff_minutes") if isinstance(new.get("retries"), dict) else None
-    if isinstance(ow, list) and (not isinstance(nw, list) or len(nw) > len(ow)
-                                 or any(num(x) and num(y) and y < x for x, y in zip(ow, nw))):
-        out.append(("S-2", "amend drops, shortens or adds retry waits"))
+    # The S- checks hold only where the frozen S- settings were themselves valid: a plan frozen by an older guard that
+    # ignored `class`, `retries` or `heavy_tokens` is refused under W-1 until amended, and the amend is its repair.
+    if not any(r.startswith("S-") for r, _ in rule_problems(old)):
+        # S-1 and S-2 once frozen: an amend never makes a heavy step light, drops or shortens the retry waits, or widens
+        # the heavy tokens.
+        for s in new.get("steps") or []:
+            o = oldsteps.get(s.get("id")) if isinstance(s, dict) else None
+            if o and o.get("class") == "heavy" and s.get("class") != "heavy":
+                out.append(("S-1", f"amend makes heavy step {s['id']} {s.get('class') or 'light'}"))
+        # A renamed or removed heavy step is caught by count: a stage never holds fewer heavy steps than when frozen.
+        def heavy_steps(plan):
+            n = {}
+            for s in plan.get("steps") or []:
+                if isinstance(s, dict) and s.get("class") == "heavy":
+                    n[s.get("stage")] = n.get(s.get("stage"), 0) + 1
+            return n
+        now_heavy = heavy_steps(new)
+        for st, n in sorted(heavy_steps(old).items(), key=lambda kv: str(kv[0])):
+            if now_heavy.get(st, 0) < n and not any(p[0] == "S-1" and "heavy step" in p[1] for p in out):
+                out.append(("S-1", f"amend leaves stage {st} fewer heavy steps than {n}"))
+        # A heavy gate keeps its class (matched by repo and command) and a stage never holds fewer heavy gates; its
+        # command may change, since amend is the only way to fix one (W-13).
+        def gates_of(gl):
+            return [g for g in (gl if isinstance(gl, list) else []) if isinstance(g, dict)]
+        for g_stage, gl in (old.get("gates") or {}).items():
+            was = [g for g in gates_of(gl) if g.get("class") == "heavy"]
+            now = gates_of((new.get("gates") or {}).get(g_stage))
+            ids = {json.dumps([g.get("repo"), g.get("command")]) for g in was}
+            if any(g.get("class") != "heavy" and json.dumps([g.get("repo"), g.get("command")]) in ids for g in now):
+                out.append(("S-1", f"amend makes a heavy gate of {g_stage} light"))
+            elif sum(1 for g in now if g.get("class") == "heavy") < len(was):
+                out.append(("S-1", f"amend leaves {g_stage} fewer heavy gates than {len(was)}"))
+        ot, nt = old.get("heavy_tokens"), new.get("heavy_tokens")
+        if isinstance(ot, list) and (not isinstance(nt, list) or set(nt) - set(ot)):
+            out.append(("S-1", "amend widens heavy_tokens"))
+        ow = (old.get("retries") or {}).get("backoff_minutes") if isinstance(old.get("retries"), dict) else None
+        nw = (new.get("retries") or {}).get("backoff_minutes") if isinstance(new.get("retries"), dict) else None
+        if isinstance(ow, list) and (not isinstance(nw, list) or len(nw) > len(ow)
+                                     or any(num(x) and num(y) and y < x for x, y in zip(ow, nw))):
+            out.append(("S-2", "amend drops, shortens or adds retry waits"))
     oe = {e.get("id"): e for e in old.get("exceptions") or [] if isinstance(e, dict)}
     for e in new.get("exceptions") or []:
         if not isinstance(e, dict):
