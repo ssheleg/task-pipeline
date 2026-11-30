@@ -813,6 +813,51 @@ class W6(Base):
         self.refused(c.build(1, "b3"), "W-6")
         self.ok(c.build(1, "b4", "--usd", "3"))
 
+    # Codex judge round 3 on PR #207, blocking 1 (W-6/W-7): only a call paired with its authorize (same reservation,
+    # actor and step, a terminal outcome) replaces what a release before its call keeps counted. The judge's probe:
+    # a $5 step authorized and released before its call, then a zero-cost call imported under its reservation by
+    # actor `ghost`, dropped the retained $5 to $0 and let a second $5 authorization through.
+    def released_step(self):
+        def m(p):
+            p["budget"]["usd"] = 20
+            p["steps"][0]["budget"]["usd"] = 5
+        c = Cycle(self, "gates", mutate=m)
+        self.ok(c.build(1, "b1"))
+        rid = c.journal("authorize")[-1]["reservation"]
+        self.ok(c.g("release", "--step", "C2.B2.WP-1", "--actor", "b1", "--evidence", "studio-absent:l-1"))
+        self.assertEqual(c.status()["budget"]["usd"]["used"], 5)
+        return c, rid
+
+    def import_lines(self, c, *lines):
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            for x in lines:
+                fh.write(json.dumps(x) + "\n")
+        return c.g("record", "--import", w)
+
+    def test_w6_wrong_actor_import_keeps_release_charge(self):
+        for over in ({"actor": "ghost"}, {"step": "C2.B4.WP-1"}):
+            with self.subTest(**over):
+                c, rid = self.released_step()
+                call = dict({"event": "call", "step": "C2.B2.WP-1", "actor": "b1", "reservation": rid,
+                             "outcome": "done", "seconds": 60, "cost_usd": 0}, **over)
+                self.ok(self.import_lines(c, call))
+                self.assertEqual(c.status()["budget"]["usd"]["used"], 5)  # the release still counts
+                res = c.build(1, "b2")
+                self.refused(res, "W-6")
+                self.assertEqual(len(c.journal("authorize")), 1)
+
+    def test_w6_paired_late_call_replaces_release_charge(self):
+        c, rid = self.released_step()
+        self.ok(self.import_lines(c, {"event": "call", "step": "C2.B2.WP-1", "actor": "ghost", "reservation": rid,
+                                      "outcome": "done", "seconds": 60, "cost_usd": 0}))
+        # b1's own late call still finds its release and replaces the $5 with what it cost.
+        self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 2))
+        self.assertEqual(c.journal("call")[-1].get("reservation"), rid)
+        self.assertEqual(c.status()["budget"]["usd"]["used"], 2)
+        self.refused(c.build(1, "b3"), "W-6")
+        self.ok(c.build(1, "b4", "--usd", "3"))
+
     def test_w6_record_over_budget_is_a_deviation(self):
         c = Cycle(self, "two-roles")
         self.ok(c.spec("a1"))
@@ -1127,6 +1172,58 @@ class W8(Base):
         self.refused(c.rec("C2.B2.WP-1", "ghost", "done", 600, 0), "W-8")
         res = c.g("gate", "--stage", "B2")
         self.refused(res, "W-8")
+
+    # Codex judge round 3 on PR #207, blocking 2 (W-8): an imported call carries what `record` demands, and only an
+    # explicit terminal outcome pairs. The judge's probe: {event, step, actor, reservation} matching an authorize,
+    # with no outcome, seconds or cost, closed B2.
+    def authorized_build(self):
+        c = Cycle(self, "gates")
+        self.ok(c.build(1, "b1"))
+        return c, c.journal("authorize")[-1]["reservation"]
+
+    def import_call(self, c, call):
+        w = os.path.join(c.tmp, "journal.watcher.jsonl")
+        with open(w, "w") as fh:
+            fh.write(json.dumps({"event": "heartbeat-miss", "step": "C2.B2.WP-1", "actor": "watcher"}) + "\n")
+            fh.write(json.dumps(call) + "\n")
+        return c.g("record", "--import", w)
+
+    def test_w8_incomplete_imported_call_imports_nothing(self):
+        full = {"event": "call", "step": "C2.B2.WP-1", "actor": "b1", "outcome": "done", "seconds": 600,
+                "cost_usd": 0}
+        probe = {k: full[k] for k in ("event", "step", "actor")}
+        for name, call in (("probe", probe), ("no outcome", {k: v for k, v in full.items() if k != "outcome"}),
+                           ("unknown outcome", dict(full, outcome="maybe")),
+                           ("negative seconds", dict(full, seconds=-1)), ("text seconds", dict(full, seconds="60")),
+                           ("bad cost", dict(full, cost_usd="free")), ("no actor", dict(full, actor=""))):
+            with self.subTest(name):
+                c, rid = self.authorized_build()
+                code, out, err = self.import_call(c, dict(call, reservation=rid))
+                self.assertEqual(code, 2, out + err)
+                self.assertIn("line 2", err + out)
+                self.assertEqual([e for e in c.journal() if e.get("imported_from")], [])  # nothing imported
+                self.refused(c.g("gate", "--stage", "B2"), "W-8")
+
+    def test_w8_call_without_terminal_outcome_never_pairs(self):
+        # A journal line written past the guard (a hand edit) with no outcome still owes the authorized call.
+        c, rid = self.authorized_build()
+        with open(os.path.join(c.dir, "journal.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": "2026-11-29T22:00:00Z", "event": "call", "step": "C2.B2.WP-1", "actor": "b1",
+                                 "reservation": rid}) + "\n")
+        res = c.g("gate", "--stage", "B2")
+        self.refused(res, "W-8")
+        self.assertIn("C2.B2.WP-1", res[1])
+
+    def test_w8_complete_imported_call_closes_gate(self):
+        c, rid = self.authorized_build()
+        # The watcher's fallback line (fabric-workspace watch.py) carries no seconds and no cost: both count as the
+        # step's whole budget, as `record` counts an unknown cost.
+        self.ok(self.import_call(c, {"event": "call", "step": "C2.B2.WP-1", "actor": "b1", "reservation": rid,
+                                     "outcome": "done"}))
+        call = c.journal("call")[-1]
+        self.assertEqual((call["cost_usd"], call["cost_known"]), (0, False))
+        self.assertEqual((call["seconds"], call["seconds_known"]), (150 * 60, False))
+        self.ok(c.g("gate", "--stage", "B2"))
 
     def test_w8_sealed_journal_refuses(self):
         c = Cycle(self, "gates")

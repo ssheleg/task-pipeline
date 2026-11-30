@@ -41,8 +41,8 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | `plan freeze [--check-only]` | needs `lessons-read.json`; journals `plan-frozen` with the plan's SHA-256 |
 | `plan amend --reason --by` | re-checks; refuses a lowered reserve, a raised token limit, a new exception |
 | `authorize ... [--dry-run]` | W-1 to W-7 and W-10 before a step; reserves its budget under the lock |
-| `record` | the call after (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` a watcher's observation, no plan step; `--import` a watcher journal, each line once; W-12 refuses a call unlike its authorize |
-| `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`) |
+| `record` | the call after (`--ref <receipt>@<generation>`; `--outcome queued` keeps the reservation open); `--event` a watcher's observation, no plan step; `--import` a watcher journal, each line once, a call only with an actor and an explicit outcome (missing seconds or cost count as the step's whole budget); W-12 refuses a call unlike its authorize |
+| `release --evidence <kind>:<ref>` | frees a slot only on verified termination (`studio-absent`, `idle-stop`, `dispatch-ended`, `process-exit`); USD and minutes stay counted until the authorize's own call |
 | `gate --stage` | every gate the frozen plan declares for the stage, by type |
 | `audit` | the journal against the plan: wrong route, pool or machine, an unauthorized call |
 | `status --json` | budgets used and held, stop reasons, token requests, alarms, gates |
@@ -58,7 +58,7 @@ Every command takes `--dir docs/cycles/<iteration>`; exit 0 ok, 2 usage, 3 refus
 | W-5 | a fallback that is not the next listed entry, any tokens fallback, a builder's move to another machine without a pool |
 | W-6 | the step's attempts are used, or its spent, held and worst-case USD pass its budget |
 | W-7 | a dimension the step draws on would pass its cap (D-42); reserve roles and closing judges run; expiry never frees a slot |
-| W-8 | a stage where an `authorize` lacks its own `call` (same reservation, actor); a ghost call closes nothing |
+| W-8 | a stage where an `authorize` lacks its own `call` (same reservation, actor, an explicit terminal outcome); a ghost call closes nothing |
 | W-9 | `gate` while `alarms.jsonl` holds an undelivered alarm; one alarm per key `W-<n>:<step>` |
 | W-10 | a Studio dispatch without request id, thread id, `#cycle-v2` and the iteration's tags; a restart inherits them |
 | W-12 | a judge gate without a `judge-verdict/1` pass for this iteration and step, with blocking points, by the builder or its family under `cross_family_of` (its authorize names the judge) |

@@ -77,6 +77,8 @@ OUTCOMES = ("done", "cut", "failed", "unfinished", "queued", "enqueue-failed")
 # `queued` (the dispatcher's record after `studio idle queue --add`) journals the call and keeps the reservation
 # open for the session's own close; `enqueue-failed` journals it and frees it, since no session started.
 OPEN_OUTCOMES = ("queued",)
+# A call settles its authorize only with one of these, named explicitly (W-8): a call with no outcome settles nothing.
+TERMINAL_OUTCOMES = tuple(o for o in OUTCOMES if o not in OPEN_OUTCOMES)
 EVIDENCE = ("studio-absent", "idle-stop", "dispatch-ended", "process-exit")
 # Events a caller may journal with `record --event` or `--import`: observations, never grants.
 OBSERVED_EVENTS = ("heartbeat-miss", "repair", "alarm", "refuse", "wait", "drill", "fallback", "degraded",
@@ -841,11 +843,21 @@ def exempt_step(plan, step):
     return step.get("role") in roles and step.get("role") not in NEVER_EXEMPT
 
 
+def settled(evs):
+    """Reservation ids whose authorize has its own terminal call: the same reservation, actor and step, with an
+    explicit terminal outcome (W-8). Only such a call replaces what a release before it keeps counted (W-6, W-7); a
+    call under another actor or step, or with no outcome, leaves the release's minutes and USD counted."""
+    owner = {e["reservation"]: (e.get("step"), e.get("actor")) for e in evs
+             if e.get("event") == "authorize" and e.get("reservation")}
+    return {e["reservation"] for e in evs if e.get("event") == "call" and e.get("reservation")
+            and e.get("outcome") in TERMINAL_OUTCOMES
+            and owner.get(e["reservation"]) == (e.get("step"), e.get("actor"))}
+
+
 def step_usd(cy, evs, res, sid):
     """What step sid has spent or holds in USD: its calls, its open reservations, and what a release before its
     call keeps counted (W-6: two reservations together never pass the step's budget)."""
-    recorded = {e.get("reservation") for e in evs if e.get("event") == "call" and e.get("outcome") not in
-                OPEN_OUTCOMES}
+    recorded = settled(evs)
     out = sum(e["cost_usd"] for e in evs if e.get("event") == "call" and e.get("step") == sid and num(e.get("cost_usd")))
     out += sum(r.get("usd_open", 0) for r in res.values() if r.get("step") == sid and num(r.get("usd_open")))
     out += sum(e["usd_counted"] for e in evs if e.get("event") == "release" and e.get("step") == sid
@@ -874,6 +886,7 @@ def usage(cy, evs, res):
     exempt_roles = set((plan.get("reserve") or {}).get("roles") or [])
     used = {"usd": 0.0, "token_requests": 0, "slots": 0, "session_minutes": 0.0, "judge_calls": 0}
     held = {"usd": 0.0, "token_requests": 0, "slots": 0, "session_minutes": 0.0, "judge_calls": 0}
+    recorded = settled(evs)
     for e in evs:
         if e.get("event") == "call":
             c = e.get("cost_usd")
@@ -883,9 +896,7 @@ def usage(cy, evs, res):
                 used["session_minutes"] += e["seconds"] / 60.0
         elif e.get("event") == "authorize" and e.get("role") == "judge":
             used["judge_calls"] += 1
-        elif e.get("event") == "release" and not any(
-                x.get("event") == "call" and x.get("reservation") == e.get("reservation")
-                and x.get("outcome") not in OPEN_OUTCOMES for x in evs):
+        elif e.get("event") == "release" and e.get("reservation") not in recorded:
             # Released before its call was recorded: the elapsed minutes and the reserved USD stay counted
             # until a late `record` replaces them.
             if num(e.get("minutes_counted")):
@@ -922,8 +933,7 @@ def usage(cy, evs, res):
 def closing_minutes(cy, evs, res, on_closing):
     """Session minutes the closing stages have used or hold, counted as usage() counts them."""
     out = 0.0
-    recorded = {x.get("reservation") for x in evs if x.get("event") == "call" and x.get("outcome") not in
-                OPEN_OUTCOMES}
+    recorded = settled(evs)
     for e in evs:
         if not on_closing(e.get("step")):
             continue
@@ -1500,8 +1510,7 @@ def cmd_record(a):
         late = None
         if r is None:
             # A session released before its call was recorded: the authorize stands, nothing is left to settle.
-            calls = {e.get("reservation") for e in evs if e.get("event") == "call"
-                     and e.get("outcome") not in OPEN_OUTCOMES}
+            calls = settled(evs)
             late = next((e for e in reversed(evs) if e.get("event") == "release" and e.get("step") == a.step
                          and e.get("actor") == a.actor and e.get("reservation") not in calls), None)
             if late:
@@ -1572,6 +1581,20 @@ def moved_text(moved):
     return "; ".join(f"{k} {have!r} where its authorize recorded {want!r}" for k, have, want in moved)
 
 
+def call_problem(x):
+    """Why an imported call is not one `record` would journal, or None (W-8): an actor, an explicit outcome of
+    OUTCOMES and, when given, seconds and cost_usd, each a finite non-negative number, never a string. A watcher's
+    fallback line leaves both numbers out; record_import counts them as the step's whole budget."""
+    if not (isinstance(x.get("actor"), str) and x["actor"].strip()):
+        return "actor"
+    if x.get("outcome") not in OUTCOMES:
+        return "outcome"
+    for k in ("seconds", "cost_usd"):
+        if x.get(k) is not None and not num(x[k]):
+            return k
+    return None
+
+
 def record_import(cy, a):
     try:
         with open(a.import_file, encoding="utf-8") as fh:
@@ -1586,13 +1609,16 @@ def record_import(cy, a):
             x = json.loads(raw)
         except ValueError:
             x = None
-        if not (isinstance(x, dict) and x.get("event") in IMPORT_EVENTS and isinstance(x.get("step"), str)):
+        if not (isinstance(x, dict) and x.get("event") in IMPORT_EVENTS and isinstance(x.get("step"), str)) \
+                or (x.get("event") == "call" and call_problem(x)):
             bad.append(n)
             continue
         recs.append((hashlib.sha256(canon(x).encode("utf-8")).hexdigest()[:24], x))
     if bad:
-        raise Usage(f"--import {a.import_file}: lines {', '.join(map(str, bad))} are not watcher events; nothing "
-                    "imported")
+        raise Usage(f"--import {a.import_file}: line{'s' if len(bad) > 1 else ''} {', '.join(map(str, bad))} "
+                    f"{'are no watcher events' if len(bad) > 1 else 'is no watcher event'} (a call needs an actor "
+                    f"and an outcome of {', '.join(OUTCOMES)}; seconds and cost_usd, when given, are numbers); "
+                    "nothing imported")
     src = os.path.basename(a.import_file)
     with cy.lock():
         evs = cy.events()
@@ -1622,6 +1648,14 @@ def record_import(cy, a):
             seen.add(iid)
             ev = {k: v for k, v in x.items() if k not in ("at", "iteration")}
             ev.update(fill.get(iid, {}))
+            if ev.get("event") == "call":
+                # As `record` does for cost: an unknown cost or duration counts as its step's whole budget.
+                sb = ((cy.step(ev["step"]) if not cy.plan_error else None) or {}).get("budget") or {}
+                if ev.get("cost_usd") is None:
+                    ev.update(cost_usd=sb.get("usd", 0) if num(sb.get("usd")) else 0, cost_known=False)
+                if ev.get("seconds") is None:
+                    ev.update(seconds=sb.get("minutes", 0) * 60 if num(sb.get("minutes")) else 0,
+                              seconds_known=False)
             ev.update({"import_id": iid, "imported_from": src, "source_at": x.get("at")})
             if "account" in ev:
                 ev["account"] = hashed_account(ev["account"])
@@ -1696,7 +1730,7 @@ def paired_calls(evs, sid):
     calls = {}
     for e in evs:
         if (e.get("event") == "call" and e.get("step") == sid and e.get("reservation")
-                and e.get("outcome") not in OPEN_OUTCOMES):
+                and e.get("outcome") in TERMINAL_OUTCOMES):
             calls[(e["reservation"], e.get("actor"))] = e  # the newest terminal call of a reservation
     return auths, [calls.get((x.get("reservation"), x.get("actor"))) if x.get("reservation") else None
                    for x in auths]

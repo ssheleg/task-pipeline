@@ -33,9 +33,15 @@ CLI (`plan-check`, `check-step`, `claim`, `cycle-route/1`) and was replaced befo
   holding a slot, so a zero-USD subscription judge still runs; reserve roles exempt from the stop, `judge` among them
   only for the closing stages L4a to L8, which draw on `reserve.closing`, the judge calls and session minutes kept
   from the other stages; a slot freed only by `release --evidence` with verified termination, expiry alarms and never
-  frees; a release before the record keeps the reserved USD counted; the dispatcher's `queued` record keeps the
+  frees; a release before the record keeps the reserved USD and minutes counted until a call paired with that
+  authorize replaces them, since round 3 on PR #207 imported a zero-cost call under the released reservation by
+  another actor, dropped the retained USD to zero and let a second authorization pass the step's budget; the
+  dispatcher's `queued` record keeps the
   reservation open and closes no stage), the gate half of W-8 (each `authorize` closed by its own terminal call, the
-  same reservation id and actor; a call with no authorize closes no gate, L5's final-verdict gate included), W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
+  same reservation id and actor, with an explicit terminal outcome; a call with no authorize closes no gate, L5's
+  final-verdict gate included; `record --import` refuses a file whose call lacks an actor or an outcome of the set,
+  or gives seconds or cost that are not numbers, and counts missing ones as the step's whole budget, since round 3
+  on PR #207 imported a call with no outcome and closed B2), W-9 (one alarm per key through `hooks.escalate`, every record in alarm.py's shape appended first in one write, never waiting on alarm.py's lock, then the
   hooks started in their own session after the journal lock is released, at most 10 s waited; a journaled alarm with
   no record counts as undelivered; an undelivered alarm in
   `alarms.jsonl` shuts every gate), W-10 (a Studio dispatch carries request id, thread id and tags; a restart inherits
