@@ -1491,6 +1491,8 @@ three quarters of the work on this run.
 
 ## Releases that carry no stamp — stated, not stamped
 
+**`v1.120.0` carries no stamp, declared after its tag.** It is the cycle guard (`scripts/cycle_guard.py`, the cycle watcher's rules W-1 to W-13 refused in code, #cycle-v2), tagged on fa142f1; its release run 46326871881 did not start (the account was locked for a billing issue), so it never reached npm, and every checkout holding the tag failed this check until this declaration landed with PR #207's round 3 fix lane. The run's spec and ledger live in fabric-workspace (`docs/plans/2026-11-29-cycle-v2/`); what diverged (the cross-family judge rounds on PR #200 and PR #207, each with blocking findings) is recorded on those PRs and in `docs/HANDOFF.md`.
+
 **`v1.119.0` carries no stamp, declared before its tag.** It keeps one run ledger per run, owned by one session (cycle v2 lane L1, #cycle-v2: `scripts/ledger.py`, the lifecycle hook writes only for the owning session, acceptance read in the spellings hosts write). What diverged in the run (seven blind review rounds, five with blocking findings) is recorded where it was measured, `docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md` *Review rounds*.
 
 **`v1.114.0` carries no stamp, declared before its tag.** It routes models by role and books every token call (the owner's order of 2026-11-23 18:58 UTC: the spec's meanings by tokens, its text on the subscription, validators one call each, `scripts/spend.py`, `scripts/meanings.py`). What diverged in the run is recorded where it was measured, `docs/research/2026-11-23-model-budget-ab/` (the first writer's task lost the blind comparison and was rewritten before release).
