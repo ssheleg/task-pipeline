@@ -298,16 +298,16 @@ The owner's rule of 2026-11-29 (agents base R57, D-121), for a graph with
 `"verification": {"policy": "verify-behind"}` ([`work-graph.md`](work-graph.md)); older
 graphs keep the count above.
 
-- A pass is one `certify` round over the owed tiers; clean means every tier passes with
-  no finding, a `risk` one included.
+- A pass is one `certify` round over the owed tiers; clean: every tier passes, no
+  finding, `risk` included.
 - Done: 3 passes or more, the last 2 clean on one committed tree (`HEAD^{tree}`); a
   tree change, another lane's too, restarts the pair, so commit a fix first.
-  No checkout, no pair. R3 and flagships still owe an adversarial pass.
+  No checkout or uncommitted edits, no pair. R3 and flagships owe an adversarial pass.
 - Stuck: no clean pair in the last five passes parks the node (`certification.stuck`,
   exit 7, replaces `--ceiling`); the next pass is refused: re-plan it as a new node
-  (`waive` records a decision; `close` still refuses).
-- Families alternate: each pass names its reader (`--family anthropic`), never one
-  twice in a row (`claude-<model>` folds to `anthropic`).
+  (`waive` closes a short node as an exception, never a stuck one).
+- Families alternate: each pass names its reader (`--family anthropic`);
+  `claude-<model>` folds to `anthropic`.
 - Each finding is fixed (a new tree) or recorded ahead as a row with evidence, named by
   the next pass on its tree (`--ahead <row>`).
 - Fix-behind lanes, when forward work cannot widen: [`waves.md`](waves.md) → *The wave loop*.

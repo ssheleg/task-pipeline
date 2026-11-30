@@ -791,6 +791,38 @@ def same_tree(a, b):
     return bool(a) and a != UNKNOWN_TREE and a == b
 
 
+def dirty_tracked(exclude):
+    """Tracked files whose working copy differs from HEAD, outside `exclude` (real paths).
+
+    `HEAD^{tree}` names the committed tree only: two passes over different uncommitted
+    edits would read as one tree, so under verify-behind a dirty pass pairs with nothing.
+    The graph's own files (the graph, its tier reports, the verdict, and the graph's folder
+    when it is not the repository's top) change on every pass and are left out."""
+    import subprocess
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True)
+        st = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "-z"],
+                            capture_output=True, text=True)
+    except OSError:
+        return []
+    if top.returncode or st.returncode:
+        return []
+    root = top.stdout.strip()
+    entries, out, i = st.stdout.split("\0"), [], 0
+    while i < len(entries):
+        e = entries[i]
+        i += 1
+        if len(e) < 4:
+            continue
+        if e[0] in "RC":
+            i += 1  # a rename or copy carries its source as the next entry
+        path = os.path.realpath(os.path.join(root, e[3:]))
+        if not any(path == x or path.startswith(x + os.sep) for x in exclude):
+            out.append(e[3:])
+    return out
+
+
 def verify_policy(graph):
     """The graph's verification policy: `verify-behind`, or `risk-class` when unset."""
     v = (graph or {}).get("verification") or {}
@@ -1953,6 +1985,21 @@ def cmd_certify(graph, args):
         tree = ""
     prior_kinds = list(prior.get("kinds") or [])
     behind = verify_policy(graph) == VERIFY_BEHIND
+    dirty = []
+    if behind and tree:
+        own = [args.graph] + list(args.tier or []) + ([args.verdict_out] if args.verdict_out else [])
+        own = [os.path.realpath(x) for x in own]
+        gdir = os.path.realpath(os.path.dirname(args.graph) or ".")
+        try:
+            _top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                                  capture_output=True, text=True).stdout.strip()
+        except OSError:
+            _top = ""
+        if _top and gdir != os.path.realpath(_top):
+            own.append(gdir)
+        dirty = dirty_tracked(own)
+        if dirty:
+            tree = ""  # recorded as unknown below: it pairs with no other pass
     family = family_slug(args.family)
     prior_families = list(prior.get("families") or [])
     if behind:
@@ -2017,7 +2064,11 @@ def cmd_certify(graph, args):
                  "clean" if cert["clean"][-1] else
                  "%d finding(s)" % len(findings_now) if findings_now else "failed",
                  streak, CLEAN_STREAK), file=sys.stderr)
-        if not tree:
+        if dirty:
+            print("  uncommitted changes to tracked files (%s): HEAD's tree is not what this "
+                  "pass read, so it is recorded on an unknown tree and pairs with no other; "
+                  "commit first" % ", ".join(dirty[:5]), file=sys.stderr)
+        elif not tree:
             print("  no git tree here: this pass is recorded on an unknown tree and pairs "
                   "with no other, so two clean in a row need a checkout", file=sys.stderr)
         for x in tiers:

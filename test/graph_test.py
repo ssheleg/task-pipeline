@@ -2473,6 +2473,25 @@ def _():
     assert code == 0 and "ahead" not in _cert(d2)["certification"], out
 
 
+@case("verify-behind: a pass over uncommitted edits is on an unknown tree and pairs with nothing")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    assert code == 0, out
+    # An edit to a tracked file, not committed: HEAD's tree is unchanged, the code is not.
+    src = pathlib.Path(d) / "src.txt"
+    src.write_text(src.read_text() + "uncommitted\n")
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d, same_tree=True)
+    assert code == 0 and "uncommitted" in out, out
+    cert = _cert(d)["certification"]
+    assert cert["trees"][-1] == "unavailable", cert
+    c, o = close_in(d)
+    assert c != 0 and "1 of 2 consecutive clean" in o, "a pass over uncommitted edits paired: " + o
+    # The graph's own files are not the code under review: rewriting them is not dirt.
+    _git(d, "commit", "-qam", "the edit, committed")
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "uncommitted" not in out, out
+
+
 @case("verify-behind: a STUCK node never closes, an authorized exception included")
 def _():
     code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)

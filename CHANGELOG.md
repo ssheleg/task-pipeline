@@ -52,6 +52,14 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   each shown to fail with its fix reverted. The merge with `main` also brought the prompt lint back under its word
   ratchet: `main` measured 194,989 words against a baseline of 194,901 after W-26; this release trims the W-26 row and
   its own sections to 194,901.
+- **Re-planned after the fourth pass:** passes 1 to 4 all carried findings, so the original node could not reach a clean
+  pair within five; per the doctrine it is re-planned as a new node on the fixed tree, counted from its first pass. Its
+  first pass (Gemini 4 Argon over OpenRouter) found that `HEAD^{tree}` names the committed tree only, so two passes over
+  different uncommitted edits read as one tree; under verify-behind a pass over uncommitted edits to tracked files (the
+  graph's own files left out) is now recorded on an unknown tree and pairs with nothing. One new case, shown to fail
+  with the fix reverted. Two of its claims were judged by design and the doctrine says so: an operator's `waive` closes
+  a short node as an exception, never as certified and never a stuck one; stuck reads the last five passes, so a node
+  that once held a clean pair is stuck only after five more passes without one.
 
 ### Also in this release (merged on main after v1.120.0): W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 

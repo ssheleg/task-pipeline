@@ -310,7 +310,7 @@
    "em_dash": 35,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 3208
+   "words": 3205
   },
   "plugins/task-pipeline/skills/task-pipeline/references/companion-skills.md": {
    "bold": 102,
@@ -871,6 +871,6 @@
   "em_dash": 2260,
   "unwanted_stop": 14,
   "version_history": 11,
-  "words": 194901
+  "words": 194898
  }
 }
