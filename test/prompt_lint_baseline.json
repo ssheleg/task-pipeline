@@ -326,7 +326,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 435
+   "words": 447
   },
   "plugins/task-pipeline/skills/task-pipeline/references/continuity.md": {
    "bold": 72,
@@ -887,6 +887,6 @@
   "em_dash": 2246,
   "unwanted_stop": 14,
   "version_history": 9,
-  "words": 194819
+  "words": 194831
  }
 }
