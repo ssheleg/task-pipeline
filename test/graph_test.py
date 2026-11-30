@@ -1761,6 +1761,40 @@ def _():
         r.stdout + r.stderr
 
 
+def _ledger(d, *lines):
+    (pathlib.Path(d) / "run.md").write_text("".join("model: " + l + "\n" for l in lines))
+
+
+@case("certify: a build step on the spec-only tier is refused before anything is written")
+def _():
+    d = residue.workspace("graph")
+    _ledger(d, "step=meanings role=spec model=claude-fable-5-2 source=api",
+            "step=build role=build model=claude-fable-5-2 source=transcript")
+    code, out, _ = certify(ONE, three(), workdir=d)
+    assert code == 1 and "spec-only tier" in out and "nothing was written" in out, out
+    assert not (pathlib.Path(d) / "verdict-N-001.json").exists(), "a verdict was written"
+
+
+@case("certify: the main session on the spec-only tier is refused")
+def _():
+    d = residue.workspace("graph")
+    _ledger(d, "step=main@stage-5 role=main model=claude-fable-5-2 source=transcript")
+    code, out, _ = certify(ONE, three(), workdir=d)
+    assert code == 1 and "main session" in out, out
+
+
+@case("certify: spec steps on the spec-only tier and a re-run on the main tier pass")
+def _():
+    d = residue.workspace("graph")
+    _ledger(d, "step=meanings role=spec model=claude-fable-5-2 source=api",
+            "step=final-review role=spec-review model=claude-fable-5-2 source=transcript",
+            "step=build role=build model=claude-fable-5-2 source=transcript",
+            "step=build role=build model=claude-opus-5-5 source=transcript")
+    code, out, _ = certify(ONE, three(), workdir=d)
+    assert code == 0, out
+    assert "models: 3 steps, 0 off-policy" in out, out
+
+
 @case("certify: not_examined becomes not_verified, a risk becomes a survivable blocker")
 def _():
     reports = three()

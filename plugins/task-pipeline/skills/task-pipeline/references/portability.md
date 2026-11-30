@@ -106,11 +106,14 @@ a row pointing outside the bundle is the defect this file exists to catch.
 | Which companions exist, what is required, self-currency | `references/companion-skills.md` |
 | Documentation as a graph: starter pack, self-healing, hidden refactoring | `references/doc-graph.md` |
 | The spec protocol: size, classed questions, research by other models, spec then board then build | `references/spec-protocol.md` |
+| The spec template | `references/spec-template.md` |
+| The judge's rubric | `references/judge-rubric.md` |
 | The code graph: queries, refresh, the graph↔docs divergence | `references/knowledge-graph.md` |
 | How the graph's staleness is measured and stated in the ledger | `references/knowledge-graph.md` |
 | How a CI run's verdict is established, and its three states | `references/conventions.md` |
 | Model policy — tier not id, recorded once at preflight | `references/model-tiering.md` |
 | The consilium — a blind council of models of different vendors judges, the strongest model rules last | `references/consilium.md` |
+| The cycle guard: planned routes, refusals in code | `references/cycle-guard.md` |
 | This boundary | `references/portability.md` |
 
 **The routing rule is the row worth watching.** A skill's `description` raises the

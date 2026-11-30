@@ -222,7 +222,20 @@ def audit(graph, packets, orphans=(), model_map=None):
                         "model", "-",
                         f"stage {stage} maps to {model_map[stage]!r}: an entry with no "
                         "model is silence wearing a record's clothes"))
+                elif _spec_only(model_map[stage]):
+                    findings.append((
+                        "model", "-",
+                        f"stage {stage} maps to {model_map[stage]!r}, the spec-only tier: a "
+                        "stage map moves the main session, which keeps the main tier; a spec "
+                        "step alone runs on that tier, as a subagent or one API call "
+                        "(references/model-tiering.md)"))
     return findings
+
+
+def _spec_only(model):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import model_policy
+    return model_policy.spec_only(str(model), model_policy.config())
 
 
 def report(graph, packets, findings, stream=sys.stdout):
@@ -324,7 +337,12 @@ def _self_test():
 
     def t_a_real_model_map_passes():
         g = graph([{"id": "N-001", "status": "done"}])
-        assert not audit(g, {}, model_map={"4": "fable", "5": "opus"})
+        assert not audit(g, {}, model_map={"4": "opus", "5": "opus"})
+
+    def t_a_stage_map_on_the_spec_only_tier_fails():
+        g = graph([{"id": "N-001", "status": "done"}])
+        f = audit(g, {}, model_map={"3": "fable", "5": "opus"})
+        assert any(k == "model" and "spec-only" in m for k, _, m in f), f
 
     def t_an_orphan_packet_is_reported_not_guessed():
         g = graph([{"id": "N-001", "status": "done"}])
@@ -345,6 +363,7 @@ def _self_test():
     case("a model map naming a stage this pipeline lacks is refused",
          t_model_map_naming_a_stage_that_does_not_exist)
     case("a model map over real stages passes", t_a_real_model_map_passes)
+    case("a stage map on the spec-only tier fails", t_a_stage_map_on_the_spec_only_tier_fails)
     case("a packet attached to no node is reported, never guessed",
          t_an_orphan_packet_is_reported_not_guessed)
     case("an empty graph is a finding, not a pass", t_an_empty_graph_is_a_finding)

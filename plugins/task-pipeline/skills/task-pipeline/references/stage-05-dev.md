@@ -3,6 +3,7 @@
 The full gate and freedom level remain in [stages.md](stages.md).
 
 ## 5 — Dev
+- Entering, `model_policy.py stage-entry --stage 5` warns a session on the spec-only tier.
 - **How it runs: [`build.md`](build.md)** — built into this skill: isolate the
   workspace (native worktree tool first, git fallback, baseline tests), keep a
   ledger under `.task-pipeline/build/<plan>/` so a compacted context can resume,
