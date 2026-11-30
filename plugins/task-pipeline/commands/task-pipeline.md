@@ -8,7 +8,8 @@ it. This page points into the skill; it is not a second copy of the run order.
 Task: $ARGUMENTS
 
 - Resume, never restart blindly. If `.task-pipeline/run.md` or a pipeline task
-  list exists for this task, continue from the first incomplete stage.
+  list exists for this task, continue from the first incomplete stage; a run another
+  session started is claimed first (`scripts/ledger.py own`).
 - No task given? Ask for it in one line. That is the only stop this page adds;
   every other stop, and what is not one, is in `SKILL.md`.
 - Proportional. Stage 0's gap check decides: a small change takes the short path

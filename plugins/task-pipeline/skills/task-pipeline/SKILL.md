@@ -1,8 +1,8 @@
 ---
 name: task-pipeline
-description: "Use when work changes the repository: feature, fix, refactor, migration, integration, audit fixes; фича, баг, интеграция, фикс по аудиту. Runs a substantial task via gated stages to acceptance; 'waves'/'волнами' closes the board. Not for questions or one-line edits; 'без пайплайна' opts out."
+description: "Use when work changes the repository: feature, fix, refactor, migration, integration, audit fixes; «фича, баг, интеграция, фикс по аудиту». Runs a substantial task via gated stages to acceptance; 'waves'/«волнами» closes the board. Not for questions or one-line edits; «без пайплайна» opts out."
 license: MIT
-compatibility: "Doctrine runs on any agent. The bundled scripts need python3; the run needs git. Missing either degrades, never blocks — the graph verbs and seeded gates go unused, and the run says so."
+compatibility: "Doctrine runs on any agent. The bundled scripts need python3; the run needs git. Missing either degrades, never blocks: the graph verbs and seeded gates go unused, and the run says so."
 ---
 
 # task-pipeline
@@ -166,7 +166,7 @@ All stages run on the **one model recorded at preflight**.
 | 0 | Intake grill — **mandatory** | source ledger written with its `Contradictions:` line; board found, every ask but the kept one filed; `docs/DOCMAP.md` answered and intent reconciled against as-built; the retro floor read in full, its bytes printed; autonomy sweep covered; actor branch answered; `surface_class` per human surface; brief locked and confirmed | auto |
 | 1 | Docs study | contracts grounded on fetched docs | auto |
 | 2 | Brainstorm + decompose | design approved; UI verdict recorded; every REQ answered; **the queue is an artifact** — a work graph validates and its coverage names no unserved REQ; platform: module map approved | auto |
-| 3 | Spec | committed + reviewed; UI: chain validated, linter green, scenarios and `SCR-` traced; COPY and VISUAL are a parallel layer after UX, and where both ran their convergence check is recorded; VISUAL is checked by its director record | auto |
+| 3 | Spec | judged by another model family (`spec_judge.py check --verify`); UI: chain validated, linter green, `SCR-` traced; COPY and VISUAL after UX, their convergence recorded; VISUAL checked by its director record | auto |
 | 4 | Plan | parallel-ready, DoD per task; **every edge names what it carries** — the fake-edge test run and its `Edges:` count computed; **`scripts/plan_audit.py` clean** — every live node's packet survives a cold reader, and no two unordered nodes edit one file | auto |
 | 5 | Dev | tasks DONE, TDD green per task, branch integrated per the brief; a fanned-out group gets **one convergence check over all its diffs together** before the first worktree lands | auto |
 | 6 | Tests | full suite green, new and changed code covered, every new check probed both ways and asserted on its exit code; **a web surface is checked in a browser, not in the diff** — where a browser channel is connected; absent, the weaker claim is recorded; a gated surface's contact sheet passes | auto |
@@ -209,7 +209,6 @@ map blocks the compile.
 The description is the short form and all a host's skill selection reads. The full list
 below is the source the family hub's route table is curated from; keep it verbatim:
 
-"Use when work changes the repository — feature, fix, bug, refactor, migration, integration, rewrite, adoption or hardening; фича, фикс, баг, рефактор, миграция, интеграция, доработать, починить, внедрить, перевести — or a finding that lands in it: audit/аудит, bug hunt/проверь ошибки, production check/проверь прод, PR review/ревью PR — or on 'run this through the pipeline'/'прогони по конвейеру', 'the full cycle'/'полный цикл', /task-pipeline. Runs a substantial task through gated stages: intake grill, docs, brainstorm, spec, plan, build, tests, deploy, post-deploy, docs/wiki, acceptance. 'waves'/'волнами'/'release iteration'/'итерация релиза' closes the board; 'checkup'/'чекап' lists unconfirmed releases; 'setup' audits docs. Not for: answering a question, explaining, a typo, a one-line edit, a rename, recon that lands nothing — say 'no pipeline'/'без пайплайна' to opt out."
+>"Use when work changes the repository — feature, fix, bug, refactor, migration, integration, rewrite, adoption or hardening; фича, фикс, баг, рефактор, миграция, интеграция, доработать, починить, внедрить, перевести — or a finding that lands in it: audit/аудит, bug hunt/проверь ошибки, production check/проверь прод, PR review/ревью PR — or on 'run this through the pipeline'/'прогони по конвейеру', 'the full cycle'/'полный цикл', /task-pipeline. Runs a substantial task through gated stages: intake grill, docs, brainstorm, spec, plan, build, tests, deploy, post-deploy, docs/wiki, acceptance. 'waves'/'волнами'/'release iteration'/'итерация релиза' closes the board; 'checkup'/'чекап' lists unconfirmed releases; 'setup' audits docs. Not for: answering a question, explaining, a typo, a one-line edit, a rename, recon that lands nothing — say 'no pipeline'/'без пайплайна' to opt out."
 
-Also triggers, each a repository change: 'write tests'/'напиши тесты', 'cut a release'/'зарелизь'/'выпусти релиз',
-'remove dead code'/'удали мёртвый код'.
+>Also triggers, each a repository change: 'write tests'/'напиши тесты', 'cut a release'/'зарелизь'/'выпусти релиз', 'remove dead code'/'удали мёртвый код'.

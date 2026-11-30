@@ -1,6 +1,6 @@
 ---
 name: project-audit
-description: "Use when someone asks what is true of a whole project ('project audit', 'аудит проекта'): finished, broken, unexplored. Probes it, reads production evidence, leaves a JSON sidecar. Read-only. Not for: one deliverable in a run, a diff review, a skill's construction; 'без диагностики' opts out."
+description: "Use when someone asks what is true of a whole project ('project audit', «аудит проекта»): finished, broken, unexplored. Probes it, reads production evidence, leaves a JSON sidecar. Read-only. Not for: one deliverable in a run, a diff review, a skill's construction; «без диагностики» opts out."
 license: MIT
 compatibility: "The collector (scripts/audit.py) needs python3 and reads committed state, so it needs git. Probes needing gh, npm, network or a browser declare it and report blind when it is absent: degraded, never silent."
 ---
@@ -13,8 +13,8 @@ is the only question an operator has when they open a repository they have not
 touched for a month.
 
 This skill answers it from a cold start (no brief, no REQ table, no module map
-required) and leaves a sidecar the next audit reads, plus a page a person reads
-when one is asked for.
+required) and leaves a sidecar the next audit reads, plus a page for a person
+on request.
 
 Done when: the *Exit criterion* below holds (every probe has a verdict, the sidecar
 is written, and the close is printed in its order).
@@ -52,8 +52,10 @@ is recorded `blind` and the run continues.
 
 Read `references/portable-method.md` before phase 4. It carries the standalone
 audit floor and needs neither a sibling skill nor network access. The companion
-task-pipeline audit, backlog and prioritisation references are optional deeper
-reading when installed; their absence never blocks this procedure.
+task-pipeline audit, backlog and prioritisation references are optional; their
+absence never blocks this procedure.
+
+Refusal phrase: "no diagnosis" / «без диагностики».
 
 ## The six phases
 
@@ -341,4 +343,4 @@ on the deliverables requested, not a fixed page-and-browser:
 The description is the short form, and the only text a host's own skill selection
 reads. The list below is the source the family hub's route table is curated from; keep it verbatim.
 
-"Use when someone asks what is actually true of a whole project right now — what is finished, what is half-built, what is broken, and what nobody has looked at. Walks a cold start: discover what the project is, run a registry of probes chosen from that, read production evidence (published artefact against source, CI history, telemetry present or absent), then leave a JSON sidecar so the next audit can say what moved, and a self-contained HTML report on request. Read-only: it proposes board rows and commits nothing. Triggers - 'project audit', 'audit the project', 'codebase audit', 'state of the project', 'what is unfinished', 'project health check', 'аудит проекта', 'проаудируй проект', 'состояние проекта', 'что не доделано', 'аудит кодовой базы'. Not for: auditing one deliverable inside a run (that is the pipeline's own ladder), reviewing a diff, or checking a skill's construction — say 'без диагностики' to opt out."
+"Use when someone asks what is actually true of a whole project right now — what is finished, what is half-built, what is broken, and what nobody has looked at. Walks a cold start: discover what the project is, run a registry of probes chosen from that, read production evidence (published artefact against source, CI history, telemetry present or absent), then leave a JSON sidecar so the next audit can say what moved, and a self-contained HTML report on request. Read-only: it proposes board rows and commits nothing. Triggers - 'project audit', 'audit the project', 'codebase audit', 'state of the project', 'what is unfinished', 'project health check', «аудит проекта», «проаудируй проект», «состояние проекта», «что не доделано», «аудит кодовой базы». Not for: auditing one deliverable inside a run (that is the pipeline's own ladder), reviewing a diff, or checking a skill's construction — say «без диагностики» to opt out."

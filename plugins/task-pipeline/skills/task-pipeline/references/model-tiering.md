@@ -55,9 +55,11 @@ The owner, 2026-11-23: tokens buy only the thinking that decides.
 | Validators | tokens, one call each, never retried |
 | The council's verdict ([`consilium.md`](consilium.md)) | tokens, the strongest model |
 
-`scripts/spend.py` books every token call (an unknown cost is never zero) and sums
-the day and month beside Observatory's; at 80 % of USD 5,000 `spend.py ceiling`
-exits 3 with the owner's question.
+`scripts/spend.py` books every token call (route, model, cost, task; an unknown
+cost is never zero) and sums the day and month beside the estate's month from
+Observatory; at 80 % of USD 5,000 `spend.py ceiling` exits 3 with the owner's
+question. A cycle's route plan narrows this table to the spec and the verdict
+([`cycle-guard.md`](cycle-guard.md)).
 
 ## One step on the spec-only tier
 
