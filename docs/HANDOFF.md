@@ -26,7 +26,7 @@
   OK (149, 121 before); `test/validate.py` PASS; `test/prompt_lint.py` PASS (words 194,901, at the baseline); every
   fix probed against the commit before it (its new test fails there); IP gate on the added lines: pass (attempt 1).
   Blind rounds 1 to 3 (attempt 1) and 4 to 13 (attempt 2, 2026-11-30, a fresh unit and a fresh seam reader each, on
-  the subscription): round 6 clean on both tiers and round 9's unit tier clean; seam clean in rounds 10 and 11, unit clean in round 13; rounds 4, 5, 7, 8, 9 (seam), 10 and 12 (unit) found blocking items, all fixed with tests
+  the subscription): round 6 clean on both tiers and round 9's unit tier clean; seam clean in rounds 10 to 12, unit clean in round 13; rounds 4, 5, 7, 8, 9 (seam), 10 and 12 (unit) found blocking items, all fixed with tests
   (`docs/evidence/verification.md`, v1.123.0 section). `npm test` on the final head through `studio slot build`: its
   exit line goes in a comment on PR #208 once the run ends (https://github.com/ssheleg/task-pipeline/pull/208). Not merged: the release
   order is the train's, and hosted CI is blocked by the GitHub billing lock.

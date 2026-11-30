@@ -71,7 +71,7 @@
       }
     },
     "heavy_tokens": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "S-1: the heavy token ids a heavy step or gate may run under (strategy-5h: one on the Studio, two on the cloud gate machine); absent, any named token, still one holder at a time"},
-    "retries": {"type": "object", "required": ["backoff_minutes"], "properties": {"backoff_minutes": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "number", "exclusiveMinimum": 0}, "description": "rising waits before retry 1, 2 and 3 (strategy-5h: 2, 8, 30)"}}, "description": "S-2: present, a retry after a failed, cut, unfinished or enqueue-failed call names what changed (--changed head|load|ground) and waits its turn; absent, the rule is off for this plan"}
+    "retries": {"type": "object", "required": ["backoff_minutes"], "properties": {"backoff_minutes": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "number", "exclusiveMinimum": 0}, "description": "rising waits before retry 1, 2 and 3 (strategy-5h: 2, 8, 30)"}}, "description": "S-2: present, a retry after a failed, cut, unfinished or enqueue-failed call names what changed (--changed head|load|ground), waits its turn and runs one at a time; absent, the rule is off for this plan"}
   },
   "$defs": {
     "route": {

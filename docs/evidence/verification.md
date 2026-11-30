@@ -31,7 +31,7 @@ value. Round 10: unit found that one broken setting skipped every S- amend check
 frozen heavy step (each check now holds only where its own frozen setting was valid). Round 11: seam clean; unit
 found a pass with only S- problems defers freeze's and amend's later W- checks (the plan is still refused; recorded
 in B-321 and the CHANGELOG says so). Round 12 (unit): concurrent retries of one step all passed as retry 1 in the
-guard (now one retry at a time). Round 13 (unit): clean. Every other finding is a row: B-317 to B-321.
+guard (now one retry at a time). Round 13 (unit) and round 12 (seam): clean; the S-2 refusal now names `release --evidence` as the way out. Every other finding is a row: B-317 to B-321.
 
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 

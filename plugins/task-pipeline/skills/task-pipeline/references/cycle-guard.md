@@ -56,10 +56,10 @@ at planning.
 | W-12 | a judge gate without a `judge-verdict/1` pass, with blocking points, by the builder, or of its family under `cross_family_of` |
 | W-13 | a stage that runs steps without a gate; a mechanical command off its expected exit or edited after the freeze; an L5 gate with neither the verdict receipt nor the `not-final` ruling after a fallback |
 | S-1 | a `class: heavy` step or mechanical gate without a free, listed `--heavy-token` |
-| S-2 | with `retries` in the plan: a retry after a failed call naming no visible change, early, or past the last wait |
+| S-2 | with `retries` in the plan: a retry after a failure naming no change, early, beside an open attempt, or past the last wait |
 
-S-1 and S-2 are the stream rules of [`streams.md`](streams.md). S-2 waits for
-`retries` until the estate's adapters pass `--changed` (B-317).
+S-1 and S-2 are the stream rules of [`streams.md`](streams.md). S-2 needs
+`retries` until the adapters pass `--changed` (B-317).
 
 A `not-final` ruling closes L5 and blocks cycle acceptance. Every refusal outside
 `--dry-run` and `plan check` journals `refuse`; a W- one runs the escalate hook once

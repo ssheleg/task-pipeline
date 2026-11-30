@@ -43,7 +43,8 @@ Stream rules (strategy-5h section 3.2; `references/streams.md`): S-1, a step or 
 them, and a token is held by one open reservation until its call is recorded. S-2, only when the frozen plan carries
 `retries` ({"backoff_minutes": [2, 8, 30]}): a retry after a failed, cut, unfinished or enqueue-failed call names
 what changed (--changed head with another --head, load with a lower --load1, ground with another machine, route or
-listed fallback), waits its turn, and after the last wait is refused so the step goes to its judge. Without
+listed fallback), waits its turn, runs one at a time (refused beside another open reservation of the step: record
+its result, or release it with evidence if it ended), and after the last wait is refused so the step goes to its judge. Without
 `retries` the guard keeps its earlier retry behaviour, since the estate's adapters do not pass --changed yet.
 Not in this build (WP-8): `audit --observed` (exit 2, never a silent pass) and W-11 pulses (--pulse-dir is
 accepted and journaled, not checked).
@@ -1212,8 +1213,8 @@ def retry_checks(cy, a, step, evs, mine, fb_index, res=None):
     # (an unrecorded or queued reservation) would pass as the same retry again.
     busy = next((rid for rid, r in (res or {}).items() if r.get("step") == a.step and not r.get("recorded")), None)
     if busy:
-        raise Refused("S-2", f"retry of {a.step} while its attempt {busy} is open: one retry at a time, after its "
-                             "result is recorded")
+        raise Refused("S-2", f"retry of {a.step} while its attempt {busy} is open: one retry at a time; record its "
+                             "result, or `release --evidence` it if it ended without one")
     last = next((e for e in reversed(mine) if e.get("reservation") == settled[-1].get("reservation")), mine[-1])
     waits = rt.get("backoff_minutes") or [2, 8, 30]
     failed_rids = {e.get("reservation") for e in evs if e.get("event") == "call" and e.get("step") == a.step
