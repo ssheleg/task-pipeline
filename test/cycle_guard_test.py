@@ -1309,6 +1309,35 @@ class Reservation(Base):
         self.assertEqual([e["reservation"] for e in c.journal("release")], [new])
         self.assertEqual([r.get("id", r.get("reservation")) for r in c.status()["reservations"]], [old])
 
+    def test_a_foreign_call_on_the_reservation_does_not_settle_it(self):
+        # Codex series 1 round 3, item 1: record --reservation is idempotent only on a call settled() counts, the
+        # grant's own actor and step with an explicit terminal outcome. A call under the same reservation by
+        # another actor or step (journal import) or with no outcome (a hand-written line) settles nothing.
+        foreign = {"wrong actor": {"actor": "b2", "step": "C2.B2.WP-1", "outcome": "done"},
+                   "wrong step": {"actor": "b1", "step": "C2.B2.WP-9", "outcome": "done"},
+                   "no outcome": {"actor": "b1", "step": "C2.B2.WP-1"}}
+        for name, extra in foreign.items():
+            with self.subTest(name):
+                c = Cycle(self, "slots")
+                self.ok(c.build(1, "b1"))
+                rid = self.rid(c, "C2.B2.WP-1")
+                line = {"event": "call", "reservation": rid, "seconds": 1, "cost_usd": 0, **extra}
+                if "outcome" in extra:
+                    w = os.path.join(c.tmp, "journal.watcher.jsonl")
+                    with open(w, "w") as fh:
+                        fh.write(json.dumps(line) + "\n")
+                    self.ok(c.g("record", "--import", w))
+                else:
+                    with open(os.path.join(c.dir, "journal.jsonl"), "a") as fh:
+                        fh.write(json.dumps(line) + "\n")
+                out = self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+                self.assertNotIn("recorded: already", out)
+                own = [e for e in c.journal("call") if e.get("reservation") == rid and e.get("actor") == "b1"
+                       and e.get("step") == "C2.B2.WP-1" and e.get("outcome") == "done"]
+                self.assertEqual(len(own), 1, name)
+                again = self.ok(c.rec("C2.B2.WP-1", "b1", "done", 60, 0, "--reservation", rid))
+                self.assertIn("recorded: already", again, name)
+
     def test_release_still_needs_termination_evidence(self):
         c = Cycle(self, "slots")
         self.ok(c.build(1, "b1"))

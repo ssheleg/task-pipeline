@@ -61,8 +61,9 @@ reviewed; a table and a re-run can. This script is that re-run:
         a refusal stops the step before `graph.py claim` runs, printing the guard's `refused: W-<n>`
         line and exiting with the guard's code (3). A grant then runs `graph.py claim`; a claim
         that loses (5), finds the node not runnable (4) or meets no authority (1) is journaled as
-        `record --outcome enqueue-failed`, which frees the reservation, and exits with graph.py's
-        code. No route plan: exactly `graph.py claim`; guard flags with no route plan found are refused
+        `record --outcome enqueue-failed --reservation RID` with the reservation this claim's own
+        authorize printed, which frees that grant only (never an overlapping one of the same step
+        and actor), and exits with graph.py's code. No route plan: exactly `graph.py claim`; guard flags with no route plan found are refused
         (exit 2), never run unguarded (`references/cycle-guard.md`).
     waves.py close --graph FILE --verdict FILE [--route-plan DIR | --pipeline FILE]
                    [--step S --actor A --seconds N [--cost-usd X --outcome O --session --account
@@ -75,7 +76,9 @@ reviewed; a table and a re-run can. This script is that re-run:
         so its authorize stays open and the stage's gate (W-8) stays shut. Settlement is read from
         the guard's journal and reservations, so the same command run again after a failed or timed
         out record or release resumes it: a node already closed is not closed again, a recorded
-        call is never recorded twice, a released slot never released twice. Exit: graph.py's code,
+        call is never recorded twice, a released slot never released twice. "Recorded" is the
+        guard's own predicate (`settled()`, `paired_calls()`): a call of the grant's actor and step
+        with a terminal outcome; a grant that ended as enqueue-failed is never the one settled. Exit: graph.py's code,
         or the guard's when `record` or `release` refuses (3) or finds a deviation (4), or the
         failing child's code (124 on a timeout) while settlement is left to resume.
 
@@ -900,19 +903,28 @@ def cmd_claim(a) -> int:
               "graph.py claim was not run", file=sys.stderr)
         return g.returncode
     sys.stderr.write(g.stdout)
+    # This claim's own grant, as the guard printed it: a lost claim frees exactly this reservation, never the
+    # newest one of the step and actor, which an overlapping attempt may hold (Codex series 1 round 3, item 2).
+    rid = next((m.group(1) for m in (re.match(r"authorized: \S+ attempt \S+ reservation (\S+)$", ln)
+                                     for ln in g.stdout.splitlines()) if m), None)
     p = _run(claim)
     _relay(p)
     if p.returncode != 0:
+        if rid is None:
+            print(f"waves: graph.py claim exited {p.returncode}, but the guard's grant for {a.step} named no "
+                  "reservation, so no cleanup is journaled (one without it could free another attempt's grant); "
+                  "settle it with cycle_guard.py record --reservation", file=sys.stderr)
+            return p.returncode
         r = _guard("record", "--dir", d, "--step", a.step, "--actor", a.owner, "--outcome", "enqueue-failed",
-                   "--seconds", "0", "--cost-usd", "0")
+                   "--seconds", "0", "--cost-usd", "0", "--reservation", rid)
         sys.stderr.write(r.stdout + r.stderr)
         if r.returncode != 0:
             print(f"waves: graph.py claim exited {p.returncode} and the guard refused to journal it (exit "
                   f"{r.returncode}): the grant for {a.step} keeps its reservation; settle it with cycle_guard.py",
                   file=sys.stderr)
             return r.returncode
-        print(f"waves: graph.py claim exited {p.returncode}: the grant for {a.step} is journaled as enqueue-failed "
-              "and its reservation freed", file=sys.stderr)
+        print(f"waves: graph.py claim exited {p.returncode}: the grant for {a.step} (reservation {rid}) is "
+              "journaled as enqueue-failed and its reservation freed", file=sys.stderr)
     return p.returncode
 
 
@@ -987,8 +999,8 @@ def _close_checks(a, d: pathlib.Path):
 
 
 def _settlement(d: pathlib.Path, step: str, actor: str) -> dict:
-    """Where the latest grant of step to actor stands, read from the guard's own files: its reservation id, whether
-    a call that settles it is journaled, and whether its reservation is still held. A retry decides from this, so a
+    """Where the latest live grant of step to actor stands, read from the guard's own files: its reservation id,
+    whether a call that settles it is journaled (the guard's settled()), and whether its reservation is still held. A retry decides from this, so a
     record or a release is never made twice and a half-settled close can be resumed. This read only decides what
     to ask for: the guard re-checks the same reservation under its journal lock (record and release --reservation),
     so a retry that overlaps another one appends nothing."""
@@ -1012,10 +1024,17 @@ def _settlement(d: pathlib.Path, step: str, actor: str) -> dict:
               and e.get("reservation")]
     if not grants:
         return {"rid": None}
-    rid = grants[-1]["reservation"]
-    open_outcomes = _guard_mod().OPEN_OUTCOMES
-    call = next((e for e in evs if e.get("event") == "call" and e.get("reservation") == rid
-                 and e.get("outcome") not in open_outcomes), None)
+    # The guard's own predicates, never a second copy (Codex series 1 round 3, item 1): a grant is settled only by
+    # a call of its own actor and step with an explicit terminal outcome; another actor's or step's call under the
+    # same reservation, or one with no outcome, settles nothing.
+    gm = _guard_mod()
+    auths, terminal = gm.paired_calls(evs, step)
+    paired = {au.get("reservation"): call for au, call in zip(auths, terminal) if au.get("actor") == actor}
+    # A grant that ended as enqueue-failed never claimed the node, so it is never the one a close settles: the
+    # newest other grant of the step and actor is (an overlapping attempt's cleanup can land after it).
+    live = [e for e in grants if (paired.get(e["reservation"]) or {}).get("outcome") != "enqueue-failed"]
+    rid = (live or grants)[-1]["reservation"]
+    call = paired.get(rid) if rid in gm.settled(evs) else None
     rp = d / "reservations.json"
     try:
         res = json.loads(rp.read_text(encoding="utf-8")).get("open") or {} if rp.exists() else {}

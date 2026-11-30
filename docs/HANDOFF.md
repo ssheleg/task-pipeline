@@ -1,3 +1,21 @@
+## Lane L7 fix on PR #203 after Codex series 1 round 3 (2026-11-30, #cycle-v2, request 4792b2a2)
+
+- **Objective.** Fix both blocking items of the PR comment "Cross-family judge (Codex gpt-6.1-sol ...), series 1
+  round 3" at `8bbd6ad` (fail 7/10), each with a regression test red before the fix, and sweep the class in
+  `waves.py`.
+- **Done.** (1) `cycle_guard.py record --reservation` is a no-op only when `settled()` holds the reservation;
+  `waves.py _settlement` reads the guard's `settled()` and `paired_calls()` (actor, step, terminal outcome).
+  (2) `waves.py claim` parses the reservation from its own `authorize` line and its `enqueue-failed` cleanup passes
+  `--reservation RID`; with no reservation printed it journals nothing and names the stop. Sweep: a close skips a
+  grant that ended as `enqueue-failed` and settles the newest live grant of the step and actor. Docstrings, CHANGELOG
+  v1.121.0 and verification updated.
+- **Checks run (Mac Studio).** Before the fix: the new guard test fails in 3 of 3 subtests, the 13 new waves checks
+  all fail. After: `python3 test/cycle_guard_test.py` OK (165 tests), `python3 test/waves_test.py` PASS (274 cases);
+  full `npm test` through the Studio slot queue: result in the PR's gate comment.
+- **Open.** The coordinator's next Codex round on the new head (D-90: merge after 2 clean rounds in a row and the
+  Studio merged-tree gate). B-312 items 2 and 4.
+- **Next task.** The coordinator's judge round on #203's new head; no judge wait in this lane.
+
 ## Lane L7d on PR #203: merged with main after #207 (2026-11-30, #cycle-v2)
 
 - **Objective.** PR #207 (the guard's Codex round 1 fixes) landed on `main` as `6d8523c8`, a squash, so #203

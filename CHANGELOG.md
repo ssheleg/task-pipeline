@@ -33,6 +33,15 @@ and adds the waves half, merged onto `main` by lane L7d.
   named grant, never the step's oldest (B-311), so the earlier refusal for an older reservation is gone. An empty
   supplied value (`--cost-usd ""`, `--session ""`, `--release-evidence ""` and the like) is refused before
   `graph.py close`, with or without a route plan, instead of being read as absent and forwarded after the close.
+- **Settlement by the guard's own predicate; a lost claim frees its own grant** (Codex judge series 1 round 3 on PR
+  #203, blocking 1 and 2). `record --reservation` and `waves.py close` counted any non-queued call under the
+  reservation as its settlement, so a call by another actor or step (journal import) or with no outcome made both
+  exit 0 while the guard still reported the authorization unpaired. Both now use the guard's `settled()` and
+  `paired_calls()`: the grant's own actor and step with an explicit terminal outcome. A lost claim's
+  `enqueue-failed` cleanup named no reservation, so with two overlapping attempts of one step and actor it could
+  journal and free the attempt that won; it now passes the reservation its own `authorize` printed (no cleanup, and
+  the stop named, when none was printed). Swept across `waves.py`: a close never settles a grant that ended as
+  `enqueue-failed`, it settles the newest live grant.
 - **One guard** (blocking 2). The branch's own D-41 and D-60 implementation in `cycle_guard.py` is dropped for lane
   L2b's on the base; its WP-13 fixtures `e1/`, `e1-used/`, `e1-other-iteration/` and `e1-rebound/` are kept and read
   through the merged guard (`E1Fixtures`, 8 tests). D-60's origin check (the registry equal to origin's default
@@ -48,7 +57,9 @@ and adds the waves half, merged onto `main` by lane L7d.
   case fails on d160eb1 (outer exit 3). `test/cycle_guard_test.py`: L2b's suite plus `E1Fixtures` and
   `Reservation` (7 tests: a second record a no-op, four concurrent records one call, unknown or empty or another
   actor's reservation writes nothing, a second release a no-op, the named grant freed rather than the oldest, W-7
-  evidence still required; 5 fail on d160eb1).
+  evidence still required; 5 fail on d160eb1). Series 1 round 3: `Reservation` gains a foreign call on the
+  reservation (3 subtests, all failing on 8bbd6ad) and `waves_test.py` gains `strict_settlement_cases` (13 checks,
+  all failing on 8bbd6ad) plus the lost claim whose grant printed no reservation.
 
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 

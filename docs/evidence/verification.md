@@ -19,6 +19,13 @@ Lane L7d (merge of `origin/main` at 6d8523c8, three-way on the content base 19b1
 new): `cycle_guard.py` is main's with L7c's `--reservation` delta only, and `waves.py` calls the merged guard (no
 `--registry`, which #207 removed). On the Mac Studio: `python3 test/cycle_guard_test.py` prints `OK` (164 tests:
 main's 149, the 8 WP-13 `E1Fixtures` and L7c's 7 `Reservation`); `python3 test/waves_test.py` prints `PASS: waves.py — 251 cases`.
+Lane L7 fix after Codex series 1 round 3 (request 4792b2a2): `record --reservation` is a no-op only when the guard's
+`settled()` holds the reservation, `waves.py close` reads settlement through `settled()` and `paired_calls()`, and a
+lost claim's cleanup passes the reservation its own authorize printed. On the Mac Studio: `python3
+test/cycle_guard_test.py` prints `OK` (165 tests, 1 new with 3 subtests); `python3 test/waves_test.py` prints `PASS:
+waves.py — 274 cases` (23 new). Probed before the fix: the new guard test fails in all 3 subtests ("recorded:
+already"), and all 13 checks of the new `strict_settlement_cases` fail on 8bbd6ad (wrong actor, wrong step and no
+outcome read as settled; R2 journaled as enqueue-failed and R1 left open; a close settling the enqueue-failed grant).
 
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 

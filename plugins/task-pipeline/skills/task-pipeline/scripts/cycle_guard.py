@@ -1519,9 +1519,13 @@ def cmd_record(a):
             return 3
         res = cy.reservations() if not cy.plan_error else {}
         want = granted_reservation(evs, a)
-        if want and a.outcome not in OPEN_OUTCOMES:
-            done = next((e for e in evs if e.get("event") == "call" and e.get("reservation") == want
-                         and e.get("outcome") not in OPEN_OUTCOMES), None)
+        if want and a.outcome not in OPEN_OUTCOMES and want in settled(evs):
+            # settled() is the one predicate: the grant's own actor and step with an explicit terminal outcome. A
+            # call under the same reservation by another actor or step, or with no outcome, settles nothing here
+            # either, so the grant's own call is still journaled (Codex series 1 round 3, item 1).
+            done = next(e for e in evs if e.get("event") == "call" and e.get("reservation") == want
+                        and e.get("actor") == a.actor and e.get("step") == a.step
+                        and e.get("outcome") in TERMINAL_OUTCOMES)
             if done:
                 # Idempotent on the reservation, decided under the journal lock: an overlapping retry that read
                 # the step as unrecorded before another settled it appends nothing and is not a W-8 call.
