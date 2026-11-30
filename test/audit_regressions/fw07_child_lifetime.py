@@ -22,12 +22,16 @@ def check(value, name):
     count += 1
 
 def wait_file(path, timeout=8):
+    # The child creates the file and then writes it (write_text), so existence alone can
+    # be observed before the bytes land: under load an empty read failed json.loads.
     stop = time.monotonic() + timeout
-    while not path.exists():
+    while True:
+        text = path.read_text() if path.exists() else ''
+        if text:
+            return text
         if time.monotonic() > stop:
-            raise AssertionError('owned barrier missing: ' + str(path))
+            raise AssertionError('owned barrier missing or empty: ' + str(path))
         time.sleep(.02)
-    return path.read_text()
 
 def line(proc):
     assert select.select([proc.stdout], [], [], 8)[0], 'owned output timeout'
