@@ -1,6 +1,6 @@
 # Verification — task-pipeline
 
-## Shipped state — v1.115.0 (candidate 2026-11-27: S0, the final-state template and the clarity judge; tag, run and npm version are added once shipped)
+## Shipped state — v1.124.0 (candidate 2026-11-27, numbered v1.115.0 until main shipped v1.120.0: S0, the final-state template and the clarity judge; tag, run and npm version are added once shipped)
 
 `scripts/spec_judge.py` with `test/spec_judge_test.py` (23 cases against a local stub judge); `spec_protocol.py check`
 on the template passes a whole spec and fails it cut at its prose mention of the heading (`test/fixtures/spec-judge/`; the S0 round-2 text itself, kept out of this public repository, passed on 2026-11-27); the hook's
@@ -8,6 +8,21 @@ deny and the first-occurrence strip are each watched failing (negatives 560, 561
 task-pipeline OpenRouter key through Observatory: `spec_judge.py calibrate` caught 10 of 10 seeds (USD 0.0686, rubric sha256 7ba4c124,
 `docs/evidence/s0-spec-judge/calibration-2026-11-27.json`); the clean control passed, every score 2 (USD 0.0033,
 `docs/evidence/s0-spec-judge/control/`).
+## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,
+`authorize`, `record` (`--event`, `--import`), `release`, `gate`, `audit`, `status --json`, with
+`test/cycle_guard_test.py` (99 cases over `test/fixtures/cycle_guard/`). `python3 -m unittest test/cycle_guard_test.py`
+prints `OK` (99 tests); the WP-13 acceptance command, `cycle_guard.py authorize --dir test/fixtures/cycle_guard/min --step
+X ... --dry-run`, prints `refused: W-1 step X is not in the frozen plan` with exit 3 and writes nothing (a test
+compares the fixture's bytes before and after). The first draft of this PR (163 cases, three blind rounds: 10, 5 and 5
+blocking items) had another CLI and was replaced; its findings (NaN amounts, abbreviated flags, torn or non-UTF-8
+state files, a refused record still counted) are kept as cases of the new suite. `npm test` green on the Mac Studio.
+
+## Shipped state — v1.119.0 (candidate 2026-11-29: one run ledger per run, owned by one session, #cycle-v2 lane L1; not tagged; merged and released by the release train after v1.115.0 to v1.118.0, which adds tag, run and npm version once shipped)
+
+- Branch `fix/ledger-per-run-cycle-v2`, built and tested on the Mac Studio. The checks run on it are listed in its PR
+  and in `docs/HANDOFF.md`. Plan and spec: `docs/evidence/plans/2026-11-29-cycle-v2-l1-ledger.md`.
 
 ## Shipped state — v1.114.0 (shipped 2026-11-23: tag v1.114.0 on 14a6cf0, release run 45276162070 release and publish success, npm task-pipeline-skill 1.114.0)
 

@@ -1,0 +1,62 @@
+{
+ "schema": "route-plan/1",
+ "iteration": "cv2-min",
+ "tags": [
+  "#cycle-v2",
+  "#cv2-min"
+ ],
+ "kind": "full",
+ "pools": {
+  "agents": [
+   "studio-sshlg"
+  ],
+  "passioncode": [
+   "local",
+   "studio-sshlg"
+  ]
+ },
+ "hooks": {
+  "escalate": "python3 tools/cycle/alarm.py",
+  "plan_item": "python3 tools/cycle/big_plan.py set"
+ },
+ "budget": {
+  "usd": 0,
+  "token_roles": 0,
+  "token_requests": 0,
+  "slots": 4,
+  "session_minutes": 600,
+  "judge_calls": 10
+ },
+ "steps": [
+  {
+   "id": "C2.B1.dispatch",
+   "stage": "B1",
+   "role": "dispatcher",
+   "route": "subscription",
+   "provider": "claude-code",
+   "model": "opus",
+   "machine": "studio-sshlg",
+   "slot": false,
+   "budget": {
+    "usd": 0,
+    "attempts": 1,
+    "minutes": 10
+   },
+   "plan_item": "P1"
+  }
+ ],
+ "gates": {
+  "B1": [
+   {
+    "type": "mechanical",
+    "repo": "TP",
+    "command": [
+     "python3",
+     "-c",
+     "raise SystemExit(0)"
+    ],
+    "expect_exit": 0
+   }
+  ]
+ }
+}
