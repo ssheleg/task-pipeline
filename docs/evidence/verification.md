@@ -1,5 +1,17 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.121.0 (2026-12-01: W-26 and B-375 to npm; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
+
+W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and
+`audit` finds a harness change whose reruns were fewer than 3 or whose last 2 were not clean; the W-26 cases live in
+`test/cycle_guard_test.py`. The cycle guard's Codex round 1 fixes (#207) and the no-CI merge rule (#204) ride along.
+B-375 (#206, first tagged in `v1.120.0`): `git grep -F` finds "no docs", "on my word", «без доков», «на словах» at
+`plugins/task-pipeline/skills/evidence-docs/SKILL.md:76` and "no diagnosis", «без диагностики» at
+`plugins/task-pipeline/skills/project-audit/SKILL.md:58`; the descriptions are unchanged. The `v1.120.0` tag's own
+tree fails `test/validate.py` (its retro declaration landed after the tag, #210), which is why this version, not
+that tag, goes to npm. The checks run on the tagged tree (`npm test`, `npm run test:all`) are recorded with their
+exit codes and SHA in the release PR.
+
 ## Shipped state — v1.120.0 (candidate 2026-11-29: the cycle guard, #cycle-v2, lane L2; not tagged, not on npm; v1.115.0 to v1.119.0 are claimed by open PRs #192 to #199, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `scripts/cycle_guard.py` aligned to the cycle v2 spec, revision 3 (sections 3 and 7, WP-1): `plan check|freeze|amend`,
