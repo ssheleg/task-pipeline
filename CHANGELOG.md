@@ -6,7 +6,8 @@ This is also the first version npm can carry B-375 in (the family's refusal phra
 «без доков», «на словах» in `evidence-docs` and "no diagnosis", «без диагностики» in `project-audit`, from 1.120.0):
 the `v1.120.0` tag's own tree fails its validator, because its retro declaration landed after the tag (#210), so
 that tag cannot be published as it stands. It also carries the cycle guard's Codex round 1 fixes (#207) and the
-rule for merging while hosted CI is unavailable (#204).
+rule for merging while hosted CI is unavailable (#204). `references/cycle-guard.md` is tightened back under the prompt-lint word ratchet
+(#212 left `main` 2 words over the baseline of 194901 after #207's growth; now 194897), with no rule dropped.
 
 The owner, 2026-11-30 ~16:02 UTC, relayed by the Fabric CEO: «когда мы работаем проектами и улучшаем какую-то систему
 или харнесс, мы сразу же применяем и пробуем по новой предыдущую задачу, проверяя, как она работает ... как можно
