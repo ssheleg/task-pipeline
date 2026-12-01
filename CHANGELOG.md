@@ -33,8 +33,8 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   so. Family names fold before they compare (`claude` is `anthropic`, `gemini` is `google`, `kimi` is `moonshot`, case
   and spaces ignored), so one family under two names no longer passes the alternation. The doctrine says the tree is
   the committed one: commit a fix before the next pass, and another lane's commit restarts a streak too. Three new
-  cases. Recorded ahead as rows with evidence: B-313 (tree scoped to the node's files), B-314 (a host with one model
-  family cannot finish a verify-behind node), B-315 (untested branches).
+  cases. Recorded ahead as rows with evidence: B-322 (tree scoped to the node's files), B-323 (a host with one model
+  family cannot finish a verify-behind node), B-324 (untested branches).
 - **Third blind pass (another model, 2026-11-29), fixed before release:** a model-style name (`claude-<model>` after
   `anthropic`) passed the alternation and closed a node on one family's opinion; names now fold by their first word as
   well. The STUCK messages and the doctrine named `waive` as a way out, but `close` refuses a parked node; they now say
