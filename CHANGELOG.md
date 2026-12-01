@@ -1,6 +1,6 @@
 ## v1.122.0: verify-behind (R57), at least three passes, done after two clean in a row, stuck at five
 
-Guards: 541 → **541** (v1.120.0 brought 541; this release adds none).
+Guards: 541 → **541** (v1.121.0 brought 541; this release adds none).
 
 The owner's standing rule of 2026-11-29 ~19:45 UTC, relayed by the Fabric CEO for the agents base (R57, pattern
 `verify-behind` 1.0.0, decision D-121; board request a26e9f77): every result gets at least three verification passes,
@@ -49,9 +49,8 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   to the last five, so a misaligned record could pair a pass with another pass's tree; it now compares first. A STUCK
   node could not close through the CLI (a parked node is terminal), but `close` now refuses `stuck` itself, an
   authorized exception included. The doctrine says a tree change, not any commit, restarts the pair. Three new cases,
-  each shown to fail with its fix reverted. The merge with `main` also brought the prompt lint back under its word
-  ratchet: `main` measured 194,989 words against a baseline of 194,901 after W-26; this release trims the W-26 row and
-  its own sections to 194,901.
+  each shown to fail with its fix reverted. `main` measured 194,989 words against the prompt lint's baseline of
+  194,901 after W-26; v1.121.0 trimmed `references/cycle-guard.md` back under it, and this release keeps that wording.
 - **Re-planned after the fourth pass:** passes 1 to 4 all carried findings, so the original node could not reach a clean
   pair within five; per the doctrine it is re-planned as a new node on the fixed tree, counted from its first pass. Its
   first pass (Gemini 4 Argon over OpenRouter) found that `HEAD^{tree}` names the committed tree only, so two passes over
@@ -62,8 +61,16 @@ work cannot widen, free executors take fix-behind lanes; consecutive passes alte
   that once held a clean pair is stuck only after five more passes without one.
 
 ### Also in this release (merged on main after v1.120.0): W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
+## v1.121.0: W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 
-Guards: 541 → **541** (1.120.0 brought 541; this change adds none).
+Guards: 541 → **541** (1.120.0 brought 541; this version adds none).
+
+This is also the first version npm can carry B-375 in (the family's refusal phrases "no docs", "on my word",
+«без доков», «на словах» in `evidence-docs` and "no diagnosis", «без диагностики» in `project-audit`, from 1.120.0):
+the `v1.120.0` tag's own tree fails its validator, because its retro declaration landed after the tag (#210), so
+that tag cannot be published as it stands. It also carries the cycle guard's Codex round 1 fixes (#207) and the
+rule for merging while hosted CI is unavailable (#204). `references/cycle-guard.md` is tightened back under the prompt-lint word ratchet
+(#212 left `main` 2 words over the baseline of 194901 after #207's growth; now 194897), with no rule dropped.
 
 The owner, 2026-11-30 ~16:02 UTC, relayed by the Fabric CEO: «когда мы работаем проектами и улучшаем какую-то систему
 или харнесс, мы сразу же применяем и пробуем по новой предыдущую задачу, проверяя, как она работает ... как можно
