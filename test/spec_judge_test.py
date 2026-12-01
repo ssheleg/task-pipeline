@@ -52,6 +52,16 @@ class Stub:
                 n = int(self.headers.get("Content-Length") or 0)
                 stub.requests.append(json.loads(self.rfile.read(n)))
                 reply = stub.replies.pop(0) if stub.replies else verdict()
+                if reply == "prose":
+                    body = json.dumps({"id": "gen-p", "model": "stub/judge", "choices": [{"message": {
+                        "content": "I think it is fine."}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.0}}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if reply == "truncate":
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -358,9 +368,10 @@ def fact6_design_review():
     assert code == 1 and "validator" in out, "an M spec reached judged without its design review"
     vd = os.path.join(d, "review", "validators")
     os.makedirs(vd)
-    json.dump({"family": "author", "verdict": "agree"}, open(os.path.join(vd, "same.json"), "w"))
+    h = spec_judge.content_hash(open(os.path.join(d, "spec.md")).read())
+    json.dump({"family": "author", "verdict": "agree", "spec_sha256": h}, open(os.path.join(vd, "same.json"), "w"))
     assert run("check", d, "--verify")[0] == 1, "an author-family validator was counted"
-    json.dump({"family": "third", "verdict": "agree"}, open(os.path.join(vd, "third.json"), "w"))
+    json.dump({"family": "third", "verdict": "agree", "spec_sha256": h}, open(os.path.join(vd, "third.json"), "w"))
     code, out = run("check", d, "--verify")
     assert code == 1 and "council" in out, out
     os.makedirs(os.path.join(d, "review", "council"))
@@ -509,6 +520,79 @@ def init_writes_a_template_spec():
     assert r.returncode == 1 and "placeholder" in r.stdout, "an unfilled template passed the check"
 
 
+
+# ---------------------------------------------------------------- seams found on S1 (board 60b977fe, 6ad2369d)
+
+def _m_spec_with_validator(name):
+    d = new_spec(name, size="M")
+    STUB.replies = [verdict()]
+    run("check", d)
+    h = spec_judge.content_hash(open(os.path.join(d, "spec.md")).read())
+    vd = os.path.join(d, "review", "validators")
+    os.makedirs(vd)
+    json.dump({"family": "third", "verdict": "agree", "spec_sha256": h}, open(os.path.join(vd, "v.json"), "w"))
+    return d, h
+
+
+def _ruling(d, rnd, ruling):
+    p = os.path.join(d, "review", "council", "round-%d" % rnd)
+    os.makedirs(p, exist_ok=True)
+    json.dump({"meta": {}, "ruling": ruling}, open(os.path.join(p, "judge.json"), "w"))
+
+
+def the_council_round_directory_is_read():
+    d, _ = _m_spec_with_validator("seam1")
+    _ruling(d, 1, {"verdict": "pass", "accepted": []})
+    code, out = run("check", d, "--verify")
+    assert code == 0, "consilium writes round-N/judge.json and the gate did not see it: " + out
+
+
+def a_council_blocker_holds_the_gate():
+    d, _ = _m_spec_with_validator("seam2")
+    _ruling(d, 1, {"verdict": "pass", "accepted": []})
+    _ruling(d, 2, {"verdict": "revise", "accepted": [{"finding": "A:f1", "severity": "blocker"}]})
+    code, out = run("check", d, "--verify")
+    assert code == 1 and "blocker" in out, "the latest ruling, a revise with a blocker, passed: " + out
+    _ruling(d, 3, {"verdict": "revise", "accepted": [{"finding": "A:f2", "severity": "major"}]})
+    code, out = run("check", d, "--verify")
+    assert code == 0 and "build rows" in out, "a revise with no blocker must pass, majors as rows: " + out
+
+
+def a_coordinator_decision_closes_a_council_that_does_not_converge():
+    d, _ = _m_spec_with_validator("seam7")
+    _ruling(d, 4, {"verdict": "revise", "accepted": [{"finding": "A:f1", "severity": "blocker"}]})
+    p = os.path.join(d, "review", "council", "coordinator-decision.json")
+    json.dump({"decision": "accept", "by": "coordinator"}, open(p, "w"))
+    assert run("check", d, "--verify")[0] == 1, "a decision with no reason was accepted"
+    json.dump({"decision": "accept", "by": "coordinator", "reason": "four rounds, blockers closed"}, open(p, "w"))
+    code, out = run("check", d, "--verify")
+    assert code == 0 and "coordinator" in out, out
+
+
+def a_validator_counts_only_for_the_content_it_read():
+    d, h = _m_spec_with_validator("seam3")
+    _ruling(d, 1, {"verdict": "pass"})
+    assert run("check", d, "--verify")[0] == 0
+    revise(os.path.join(d, "spec.md"), "A revision after the validator read it.")
+    STUB.replies = [verdict()]
+    code, out = run("check", d)
+    assert code == 1 and "older content" in out, "a validator of the old text counted: " + out
+
+
+def the_judge_record_names_no_home_path():
+    d = new_spec("seam4")
+    STUB.replies = [verdict()]
+    run("check", d)
+    text = open(os.path.join(d, "spec.md")).read()
+    assert HOME not in text and TMP not in text, "the committed judge record carries a local absolute path"
+
+
+def a_validator_without_json_says_why():
+    d = new_spec("seam5", size="M")
+    STUB.replies = ["prose"]
+    code, out = run("validate", d, "--model", "x/y", "--family", "third", "--endpoint", STUB.url)
+    assert code == 1 and "finish" in out and "reply began" in out, out
+
 it("fact 1: the template check passes S0 and fails a missing section", fact1_template_check)
 it("fact 1: header values come from the template's lists", fact1_header_values)
 it("fact 7: the hash leaves out the judge record, and only it", fact7_hash)
@@ -532,6 +616,12 @@ it("a malformed payload is silent", a_malformed_payload_is_silent)
 it("fact 12: calibration counts the seeds caught", fact12_calibration)
 it("the shipped rubric, judge list and seeds", the_shipped_files)
 it("init writes the template; the check refuses it unfilled", init_writes_a_template_spec)
+it("the council's round directory is read", the_council_round_directory_is_read)
+it("a council blocker holds the gate; a revise without one passes", a_council_blocker_holds_the_gate)
+it("a coordinator decision with its reason closes a council", a_coordinator_decision_closes_a_council_that_does_not_converge)
+it("a validator counts only for the content it read", a_validator_counts_only_for_the_content_it_read)
+it("the judge record names no home path", the_judge_record_names_no_home_path)
+it("a validator with no JSON says why", a_validator_without_json_says_why)
 
 shutil.rmtree(TMP, ignore_errors=True)
 if FAILS:

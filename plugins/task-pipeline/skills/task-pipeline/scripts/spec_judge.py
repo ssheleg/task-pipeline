@@ -115,6 +115,9 @@ def strip_judge_record(text):
 
 
 def content_hash(text):
+    # The content is normalised before hashing: the judge record removed, trailing blank
+    # lines and spaces at the end stripped, one final newline. A hash taken by hand without
+    # this normalisation reads as changed content; judge again with --new-cycle --reason.
     return hashlib.sha256(strip_judge_record(text).encode("utf-8")).hexdigest()
 
 
@@ -260,6 +263,17 @@ def load_rubric(path):
             "dimensions": list(CORE) + extra, "extra": extra,
             "require_cross_family": data.get("require_cross_family") is True,
             "prompt": body.strip()}
+
+
+def _public_path(p):
+    """A path fit for a committed file: the skill's own files by name, the home folder as ~."""
+    if not p:
+        return "the list"
+    p = os.path.abspath(p)
+    if p.startswith(SKILL + os.sep):
+        return os.path.relpath(p, SKILL)
+    home = os.path.expanduser("~")
+    return "~" + p[len(home):] if p.startswith(home + os.sep) else os.path.basename(p)
 
 
 def models_path(cli):
@@ -414,39 +428,93 @@ def call_model(endpoint, key, model, prompt, timeout, max_tokens):
 
 # ---------------------------------------------------------------- design review on file (fact 6)
 
-def design_review(spec_dir, size, author_family):
-    """[] when the size's design review is on file, else what is owed."""
+def _council_ruling(spec_dir):
+    """(ruling, path) of the latest council round on file. `consilium.py review --out
+    <dir>/review/council` writes `round-N/judge.json`; a flat `judge.json` is read too."""
+    base = os.path.join(spec_dir, "review", "council")
+    found = []
+    if os.path.isfile(os.path.join(base, "judge.json")):
+        found.append((0, os.path.join(base, "judge.json")))
+    for d in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        m = re.match(r"^round-(\d+)$", d)
+        if m and os.path.isfile(os.path.join(base, d, "judge.json")):
+            found.append((int(m.group(1)), os.path.join(base, d, "judge.json")))
+    if not found:
+        return None, None
+    path = max(found)[1]
+    try:
+        return (json.load(open(path, encoding="utf-8")) or {}).get("ruling"), path
+    except (OSError, ValueError):
+        return None, path
+
+
+def _coordinator_decision(spec_dir):
+    """A coordinator's recorded acceptance after the council did not converge."""
+    p = os.path.join(spec_dir, "review", "council", "coordinator-decision.json")
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(d, dict) and str(d.get("decision", "")).lower() == "accept" and d.get("by") \
+            and str(d.get("reason") or "").strip():
+        return d
+    return None
+
+
+def design_review(spec_dir, size, author_family, content_sha=None):
+    """(owed, notes): what the size's design review still owes, and what it accepted.
+
+    A validator counts only for the content it read (its `spec_sha256`). The council
+    passes on `pass`, or on `revise` with no accepted blocker (its accepted majors are
+    build rows); a coordinator's `coordinator-decision.json` closes a council that does
+    not converge, named in the notes."""
     if size == "S":
-        return []
+        return [], []
     author = author_family.lower()
-    fams = set()
+    fams, notes = set(), []
     vd = os.path.join(spec_dir, "review", "validators")
     for fn in sorted(os.listdir(vd)) if os.path.isdir(vd) else []:
         if not fn.endswith(".json"):
             continue
         try:
-            rec = json.load(open(os.path.join(vd, fn), encoding="utf-8"))
+            rec = json.load(open(os.path.join(vd, fn), encoding="utf-8")) or {}
         except (OSError, ValueError):
             continue
-        fam = str((rec or {}).get("family") or "").lower()
-        if fam and fam != author and (rec or {}).get("verdict") in ("agree", "partial", "disagree"):
-            fams.add(fam)
+        fam = str(rec.get("family") or "").lower()
+        if not fam or fam == author or rec.get("verdict") not in ("agree", "partial", "disagree"):
+            continue
+        if content_sha and rec.get("spec_sha256") != content_sha:
+            notes.append("validator %s read older content: not counted" % fn)
+            continue
+        fams.add(fam)
     owed = []
     need = 1 if size == "M" else 2
     if len(fams) < need:
-        owed.append("size %s owes %d design validator verdict(s) of %s other than the author's (%s); "
-                    "on file: %d. Run `spec_judge.py validate`"
+        owed.append("size %s owes %d design validator verdict(s) of %s other than the author's (%s) "
+                    "on this content; on file: %d. Run `spec_judge.py validate`"
                     % (size, need, "a family" if need == 1 else "two families", author, len(fams)))
-    council = os.path.join(spec_dir, "review", "council", "judge.json")
-    ruling = None
-    try:
-        ruling = (json.load(open(council, encoding="utf-8")) or {}).get("ruling")
-    except (OSError, ValueError):
-        pass
-    if not ruling:
-        owed.append("size %s owes a council ruling on file (review/council/judge.json): "
-                    "`consilium.py review --out %s`" % (size, os.path.join(spec_dir, "review", "council")))
-    return owed
+    ruling, path = _council_ruling(spec_dir)
+    rel = os.path.relpath(path, spec_dir) if path else "review/council/round-N/judge.json"
+    verdict = str((ruling or {}).get("verdict") or "").lower() if isinstance(ruling, dict) else ""
+    accepted = [x for x in (ruling or {}).get("accepted") or [] if isinstance(x, dict)] \
+        if isinstance(ruling, dict) else []
+    blockers = [x for x in accepted if str(x.get("severity", "")).lower() == "blocker"]
+    majors = [x for x in accepted if str(x.get("severity", "")).lower() == "major"]
+    decision = _coordinator_decision(spec_dir)
+    if verdict in ("pass", "agree", "accept") or (verdict == "revise" and not blockers):
+        if majors:
+            notes.append("council %s (%s): %d accepted major(s) are build rows" % (verdict, rel, len(majors)))
+    elif decision:
+        notes.append("council %s (%s) closed by the coordinator's decision (%s): %s"
+                     % (verdict or "missing", rel, decision.get("by"), str(decision.get("reason"))[:160]))
+    elif not ruling:
+        owed.append("size %s owes a council ruling on file: `consilium.py review --out %s`"
+                    % (size, os.path.join(spec_dir, "review", "council")))
+    else:
+        owed.append("the council ruled `%s` with %d accepted blocker(s) (%s): revise and run a new "
+                    "round, or record the coordinator's decision (review/council/coordinator-decision.json)"
+                    % (verdict or "unknown", len(blockers), rel))
+    return owed, notes
 
 
 # ---------------------------------------------------------------- verify
@@ -473,11 +541,11 @@ def verify(spec_dir, rubric, require_cross_family=False):
         status = "judged-degraded"
     else:
         status = "judged"
-    owed = design_review(spec_dir, meta["size"], meta["author_family"])
+    owed, notes = design_review(spec_dir, meta["size"], meta["author_family"], h)
     if owed:
-        return NOT_PASSED, "draft", owed
+        return NOT_PASSED, "draft", owed + notes
     return PASS, status, ["round %d: %s by %s (%s), content %s" % (
-        best["round"], status, best.get("model"), best.get("family"), h[:12])]
+        best["round"], status, best.get("model"), best.get("family"), h[:12])] + notes
 
 
 def write_status(spec_dir, text, meta, status, all_rounds):
@@ -611,7 +679,7 @@ def check(a):
     with open(os.path.join(jd, "round-%d.md" % number), "w", encoding="utf-8") as fh:
         fh.write(strip_judge_record(text))
     all_rounds = rounds(spec_dir)
-    note = "Rubric `%s`; judge chosen from %s." % (rubric["version"], models_path(a.models) or "the list")
+    note = "Rubric `%s`; judge chosen from %s." % (rubric["version"], _public_path(models_path(a.models)))
     text = append_record(spec_dir, text, all_rounds, note)
     if d["verdict"] == "pass":
         if os.path.isfile(escalation):
@@ -670,7 +738,9 @@ def validate(a):
                  meta.get("id"), None, None, res.get("served_by"), note=res.get("generation_id"))
     reply = parse_reply(res.get("text")) if not res.get("error") else None
     if not reply or reply.get("verdict") not in ("agree", "partial", "disagree"):
-        return NOT_PASSED, meta.get("status") or "draft", ["no verdict recorded (%s)" % (res.get("error") or "no JSON")]
+        why = res.get("error") or "no JSON verdict (finish %s; reply began: %r)" % (
+            res.get("finish_reason"), re.sub(r"\s+", " ", str(res.get("text") or ""))[:160])
+        return NOT_PASSED, meta.get("status") or "draft", ["no verdict recorded: %s" % why]
     rec = {"schema": "spec-validator/1", "model": a.model, "family": a.family.lower(),
            "verdict": reply["verdict"], "gaps": reply.get("gaps") or [], "evidence": reply.get("evidence"),
            "spec_sha256": content_hash(text), "cost_usd": res.get("cost_usd"),

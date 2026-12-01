@@ -49,7 +49,14 @@ the judge and the gate; this release is that share (delivery order item 1, due 2
   is verified offline.
 - Prompt lint: the seeds are data the judge reads, kept out of it on purpose (`test/prompt_lint.py`
   `NOT_PROMPTS`); stage 3's doctrine was tightened so the word ratchet fell from 195,100 to 195,018 (bold 3,273 to 3,264).
-- Tests: `test/spec_judge_test.py` (23 cases, a local stub judge), negatives 560 (the judge record cut at its first
+- **Seams found on the first live run (fabric-workspace, spec S1, board 60b977fe and 6ad2369d):** the
+  design review reads the council where `consilium.py` writes it (`review/council/round-N/judge.json`, the
+  latest round); it passes on `pass`, or on `revise` with no accepted blocker (accepted majors are build
+  rows), and holds on a blocker; a `coordinator-decision.json` with its reason closes a council that does
+  not converge; a validator counts only for the content it read (`spec_sha256`); the judge record names
+  the judge list by `~` or by name, never an absolute home path; a validator answering no JSON records its
+  finish reason and the start of its reply; the hash normalisation is stated beside `content_hash`.
+- Tests: `test/spec_judge_test.py` (29 cases, a local stub judge), negatives 560 (the judge record cut at its first
   mention) and 561 (the spec gate asking instead of denying). Doctrine: `spec-protocol.md` section 5, *The clarity judge*.
 ## v1.120.0: the cycle guard, the cycle watcher's rules W-1 to W-13 refused in code (#cycle-v2)
 
