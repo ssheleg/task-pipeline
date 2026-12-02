@@ -130,16 +130,18 @@ never that the work was skipped quietly.
   exposure and stage 0 is where it is cheapest to look ([`verification.md`](verification.md)).
 - **The run ledger is seeded and the header block is printed** — in that order, before
   the first grill question. `.task-pipeline/run.md` from
-  [`../templates/run.md`](../templates/run.md) is the record **two** mechanisms already
-  depended on and no run had ever written: [`loop-guard.md`](loop-guard.md) calls its
-  own churn detection mechanical and reads the `touch:` lines, and
-  [`progress.md`](progress.md) derives the rail and the iteration counter from the
-  `stage:` and `iter:` lines. The header goes out before the interview because a run
-  that announces its position only at the end announced it to nobody. A new ledger starts a new
+  [`../templates/run.md`](../templates/run.md) is the record two mechanisms
+  depend on: [`loop-guard.md`](loop-guard.md) reads the `touch:` lines for churn, and
+  [`progress.md`](progress.md) derives the rail and iteration counter from the
+  `stage:` and `iter:` lines. A new ledger starts a new
   run's memory state: a previous run's "memory unavailable" marker is honoured only while
   its own ledger line is in the ledger, so a reseeded ledger — even the same day — is nudged
   again, and the stale marker is cleared at the next `stage_checkpoint.py record`.
-- **The board is found, read, or seeded.** The home `scripts/backlog_sources.py --discover` prints ([`intake-split.md`](intake-split.md) §1, [`backlog.md`](backlog.md)): its **open count is quoted in the brief**, measured by a command at the top of the run rather than inherited from the last run's report. Exit 4, no board anywhere, or exit 5 whose signals name no live board ⇒ `<artifacts>/backlog.md` seeded from the template and said so, unless a `seed-path-taken` signal stands: that path is never written over, the brief says so and stage 0 seeds beside it, records where and names it in the hand-back; an empty board and no board are the same thing to work on, and only one of them can be appended to.
+- **The board is found, read, or seeded.** The home `scripts/backlog_sources.py --discover` prints ([`intake-split.md`](intake-split.md) §1, [`backlog.md`](backlog.md)): its **open count is quoted in the brief**, measured by a command at the top of the run. Exit 4, no board anywhere, or exit 5 whose signals name no live board ⇒ `<artifacts>/backlog.md` seeded from the template and said so, unless a `seed-path-taken` signal stands: that path is never written over, the brief says so and stage 0 seeds beside it, records where and names it in the hand-back; an empty board and no board are the same thing to work on, and only one of them can be appended to.
+- **The route is planned.** A `route:` ledger line names agents, existing solutions,
+  the task's side and each account or key, by name only. Where the host has an
+  account-side map, its verdict is recorded and a hold stops the run; otherwise the side
+  is unchecked.
 
 ## 1 — Docs study
 - **Freedom: medium** — which sources to fetch is judgement; grounding contracts on fetched docs is not ([`gates.md`](gates.md) → *Axis C*).
