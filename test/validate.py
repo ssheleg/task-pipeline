@@ -5229,7 +5229,7 @@ _stg = os.path.join(ROOT, _SKILLDIR, "references/stages.md")
 if os.path.isfile(_stg) and "bound to its task's watcher" not in re.sub(
         r"\s+", " ", open(_stg, encoding="utf-8").read()):
     fail("references/stages.md: stage 0 no longer binds the run to its task's watcher "
-         "(order 687) — an unbound session is the defect the watcher exists to heal")
+         "(order 687): an unbound session is the defect the watcher exists to heal")
 
 # G4. A template is COPIED somewhere else — that is what a template is. A relative
 # link inside one resolves from templates/, where the file is stored, and from
