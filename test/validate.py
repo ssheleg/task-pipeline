@@ -5209,10 +5209,19 @@ if os.path.isfile(_cont):
     _cn = re.sub(r"\s+", " ", open(_cont, encoding="utf-8").read())
     for _clause in ("never announce that the context is nearly spent without one "
                     "of those signals",
-                    "Claude Code only"):
+                    "Claude Code only",
+                    # Order 687: the task's watcher outlives every session, and a run
+                    # without one says so in its ledger instead of leaving the line out.
+                    "the task's watcher keeps the task",
+                    "watcher: none - <reason>"):
         if _clause not in _cn:
             fail(f"references/continuity.md: missing the contractual clause "
                  f"{_clause!r} — without it the rule degrades to a suggestion")
+_stg = os.path.join(ROOT, _SKILLDIR, "references/stages.md")
+if os.path.isfile(_stg) and "bound to its task's watcher" not in re.sub(
+        r"\s+", " ", open(_stg, encoding="utf-8").read()):
+    fail("references/stages.md: stage 0 no longer binds the run to its task's watcher "
+         "(order 687) — an unbound session is the defect the watcher exists to heal")
 
 # G4. A template is COPIED somewhere else — that is what a template is. A relative
 # link inside one resolves from templates/, where the file is stored, and from
