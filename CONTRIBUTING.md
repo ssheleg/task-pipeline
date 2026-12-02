@@ -732,3 +732,8 @@ switched off. A pull request is merged only when this repository's own checks we
 head and passed. The pull request records the command, its exit code and the commit SHA, and the merge is pinned to
 that SHA (`gh pr merge --match-head-commit <sha>`). A check that did not run does not count as passing. The required
 checks come back when hosted CI runs again.
+
+When hosted CI runs again, a pull request's checks start only on the `ready_for_review` event
+(`.github/workflows/validate.yml`, lines 5 to 6; otherwise nightly or by dispatch). To run them on a new head, turn
+the pull request back into a draft and mark it ready again: `gh pr ready <n> --undo && gh pr ready <n>` (done on
+#192 on 2026-11-27: run 46060408709 started on that event).
