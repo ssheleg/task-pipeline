@@ -1,5 +1,10 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.122.0 (candidate 2026-11-29 on branch `feat/verify-behind-r57`: verify-behind, R57; not merged, not tagged, not on npm; merges in this repository wait for the GitHub billing unblock, so tag, run and npm version are added once shipped)
+
+- `graph.py` pass counter under `verification.policy: "verify-behind"`, eleven new cases in `test/graph_test.py` (eight on 826abe4, three from the second review pass); doctrine in
+  `references/certification.md` → *Verify-behind*, `waves.md`, `iteration.md`, `work-graph.md`, `model-tiering.md`.
+  Local checks on the branch are listed in its PR (hosted CI does not run while billing is blocked).
 ## Shipped state — v1.121.0 (2026-12-01: W-26 and B-375 to npm; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and

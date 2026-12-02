@@ -113,6 +113,10 @@ number this pipeline does not have, or an entry with no model behind it, fails t
 Stage 5 spawns subagents; the orchestrator pins them to the **run's confirmed
 model** via the `Agent` / `Workflow` model override. No silent downgrade to a cheaper tier.
 
+Under verify-behind, passes alternate families (`certify --family`,
+[`certification.md`](certification.md) → *Verify-behind*): a choice of reader, not a
+downgrade.
+
 ## Degradation
 
 The recommendation is a **reminder, not a block**. If the recommended tier isn't

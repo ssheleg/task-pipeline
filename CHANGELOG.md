@@ -1,3 +1,66 @@
+## v1.122.0: verify-behind (R57), at least three passes, done after two clean in a row, stuck at five
+
+Guards: 541 → **541** (v1.121.0 brought 541; this release adds none).
+
+The owner's standing rule of 2026-11-29 ~19:45 UTC, relayed by the Fabric CEO for the agents base (R57, pattern
+`verify-behind` 1.0.0, decision D-121; board request a26e9f77): every result gets at least three verification passes,
+three to five in practice, and is done only after two consecutive error-free passes; after five passes without two clean
+in a row it is stuck, never done; every finding is fixed at once or recorded ahead as a row with evidence; when forward
+work cannot widen, free executors take fix-behind lanes; consecutive passes alternate model families.
+
+- **`graph.py` counts passes under `verification.policy: "verify-behind"`** (new optional top-level graph field, in
+  `graph.schema.json`). `certify` records per pass the model family (`--family`, required under the policy), whether
+  the pass was clean (every tier passes and no finding of any severity) and the tree it read. `close` refuses until at
+  least 3 passes ran and the last 2 were clean on the same tree (a fix restarts the streak); R3 and flagship nodes still
+  owe a passing adversarial round. The same family twice in a row is refused. When the last five passes hold no clean
+  pair the node is parked `stuck` (exit 7), and a further pass is refused. Each finding of a pass is printed with "fix it before the next
+  pass, or record it ahead as a row". Under the policy the failing-round `--ceiling` gives way to the five-pass limit,
+  and the same-tree refusal gives way to family alternation (the second clean pass is meant to read the same tree).
+- **Why opt-in by field, and every new graph sets it.** A graph without the field keeps the count by risk class, so a
+  run in flight is not re-judged mid-way and older graphs validate and close as before; the doctrine has every graph
+  written from this version set the policy (`references/work-graph.md`, `references/certification.md`).
+- **Doctrine:** `references/certification.md` → *Verify-behind* (the rule, the commands, the cost said out loud, two
+  new rationalizations); fix-behind lanes in `references/waves.md` (one executor per file or module, yielding when
+  forward work widens) and `references/iteration.md`; family alternation in `references/model-tiering.md`.
+- **Tests:** eight new `graph_test.py` cases (family required and alternating; three passes with two clean on one tree;
+  a risk finding and a moved tree break the streak; stuck at five, parked, no sixth pass; a node that already had its
+  clean pair is not made stuck by a later pass; the ceiling does not park early; `validate` refuses an unknown policy
+  or key). Stuck reads the last five passes: none of them holds a clean pair. Passes count only rounds recorded under
+  the policy. A blind review pass found the later-pass case before release.
+- **Second blind pass (another model, 2026-11-29), fixed before release:** a pass outside a git checkout recorded the
+  tree `unavailable`, and equal `unavailable` trees paired, so passes over changing code could close a node; an unknown
+  or misaligned tree record now pairs with nothing (`same_tree`, `clean_streak`, `clean_pair_in`), and `certify` says
+  so. Family names fold before they compare (`claude` is `anthropic`, `gemini` is `google`, `kimi` is `moonshot`, case
+  and spaces ignored), so one family under two names no longer passes the alternation. The doctrine says the tree is
+  the committed one: commit a fix before the next pass, and another lane's commit restarts a streak too. Three new
+  cases. Recorded ahead as rows with evidence: B-322 (tree scoped to the node's files), B-323 (a host with one model
+  family cannot finish a verify-behind node), B-324 (untested branches).
+- **Third blind pass (another model, 2026-11-29), fixed before release:** a model-style name (`claude-<model>` after
+  `anthropic`) passed the alternation and closed a node on one family's opinion; names now fold by their first word as
+  well. The STUCK messages and the doctrine named `waive` as a way out, but `close` refuses a parked node; they now say
+  the way out is a re-plan as a new node, and a `waive` only records the decision on the parked node (R57: stuck, never
+  done). A sixth pass on a stuck node now gets the STUCK message, not the generic one. `references/iteration.md` no
+  longer credits `close` with the unchanged-tree refusal and the ceiling, which `certify` enforces.
+- **Fourth pass (another family: Kimi K3.1 Pro over OpenRouter, 2026-11-30), on the branch merged with `main`, fixed
+  before release:** a finding on an unchanged tree could be stepped over: two later clean passes on the same tree
+  closed the node although nothing was fixed or recorded. `certify` now refuses a pass on a tree where an earlier pass
+  found something until `--ahead <row>` names the row that holds it (`certification.ahead`, in the schema too); a fix
+  commits a new tree and owes nothing. `clean_pair_in` compared the lengths of `clean` and `trees` after cutting both
+  to the last five, so a misaligned record could pair a pass with another pass's tree; it now compares first. A STUCK
+  node could not close through the CLI (a parked node is terminal), but `close` now refuses `stuck` itself, an
+  authorized exception included. The doctrine says a tree change, not any commit, restarts the pair. Three new cases,
+  each shown to fail with its fix reverted. `main` measured 194,989 words against the prompt lint's baseline of
+  194,901 after W-26; v1.121.0 trimmed `references/cycle-guard.md` back under it, and this release keeps that wording.
+- **Re-planned after the fourth pass:** passes 1 to 4 all carried findings, so the original node could not reach a clean
+  pair within five; per the doctrine it is re-planned as a new node on the fixed tree, counted from its first pass. Its
+  first pass (Gemini 4 Argon over OpenRouter) found that `HEAD^{tree}` names the committed tree only, so two passes over
+  different uncommitted edits read as one tree; under verify-behind a pass over uncommitted edits to tracked files (the
+  graph's own files left out) is now recorded on an unknown tree and pairs with nothing. One new case, shown to fail
+  with the fix reverted. Two of its claims were judged by design and the doctrine says so: an operator's `waive` closes
+  a short node as an exception, never as certified and never a stuck one; stuck reads the last five passes, so a node
+  that once held a clean pair is stuck only after five more passes without one.
+
+### Also in this release (merged on main after v1.120.0): W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 ## v1.121.0: W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 
 Guards: 541 → **541** (1.120.0 brought 541; this version adds none).

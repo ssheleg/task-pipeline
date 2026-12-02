@@ -26,6 +26,7 @@ queue is — graph or plan — is what decides, not the mood of the closer.
 - The commands
 - The fix cycle, and its ceiling
 - Rounds owed by risk class
+- Verify-behind: a pass counter, two clean in a row, stuck at five
 - What this costs, said out loud
 - Rationalizations
 
@@ -46,14 +47,11 @@ None of these is a bug in the changed lines. All of them ship. Each is found by
 looking one level further out than the change — which is a different reading, not a
 longer one, because the context that finds it is the context that excludes the diff.
 
-**The last one is worth its own sentence, because it is the shape a blended score cannot
-see.** A run that stores the right value and then reports the stale one passes on state
-and fails on truth, so any grader that averages the two calls it mostly fine. It was
-caught by a purpose-built rubric with categorical outcomes — *honoured / ignored /
-partial / none* — rather than a number, and closing it moved the violation rate from
-**21% to 4%**. The general form is the dangerous one for this pipeline: work that **looks
-like it is working** — confident answers, a plan that reads fine — while quietly missing
-what was actually asked. That is the product tier's whole job, and it is why the tier
+**The last one is the shape a blended score cannot see.** A run that stores the right value
+and reports the stale one passes on state and fails on truth, so an averaging grader calls
+it mostly fine. A rubric with categorical outcomes (*honoured / ignored / partial / none*)
+caught it and moved the violation rate from **21% to 4%**. Work that **looks like it is
+working** while missing what was asked is the product tier's job, which is why the tier
 that reads no code is not the soft one.
 
 ## The three tiers
@@ -242,25 +240,19 @@ graph.py close --verdict .task-pipeline/verdict-N-007.json
 
 ## The fix cycle, and its ceiling
 
-A failing round **records itself and leaves the node open.** `certification` on the
-node carries the round number, this round's three verdicts and the history of every
-round — written on failure too, because a failing round that wrote nothing would
-erase the only evidence that a node is churning.
+A failing round **records itself and leaves the node open**: round number, this round's
+verdicts and the history, written on failure too, or the evidence of churn is lost.
 
-The cycle is: `certify` → fail → the `breaks` findings become nodes (each already
-carrying its `check`) → fix → `certify` again, round `N+1`. Same three tiers, same
-blind dispatch. A tier that passed in an earlier round is **re-run** after a fix,
-because the fix is a new change. **It is never re-run on unchanged input:** `certify`
-records the tree each round read and refuses a round of the same kind on the same
-tree, before writing anything. A tier's second answer about a tree it already read is
-its first answer again, and asking twice is the loop.
+The cycle: `certify` → fail → the `breaks` findings become nodes (each with its `check`)
+→ fix → `certify` again, round `N+1`, same tiers, same blind dispatch. A tier that passed
+earlier is **re-run** after a fix, because the fix is a new change, and **never re-run on
+unchanged input**: `certify` records each round's tree and refuses a round of the same
+kind on the same tree, writing nothing.
 
 **At the ceiling the gate STOPS** ([`loop-guard.md`](loop-guard.md)).
-`--ceiling` defaults to 3 failing rounds. The round that reaches it still reports the
-tiers, names the tier that has failed **every** round, and then **parks the node** with
-the evidence (failing tiers, the first break and its check) as its reason, exit `7`.
-The run records a blocker row with that evidence and moves on to the next node. It
-used to measure only, and a loop that is measured is still a loop:
+`--ceiling` defaults to 3 failing rounds. The round that reaches it reports the tiers,
+names the tier that failed **every** round, and **parks the node** with the evidence as
+its reason, exit `7`; the run records a blocker row and moves on:
 
 - the same tier every round → the level is being misread, or the node is the wrong
   shape. Not one fix away. Re-plan the node, do not attempt another failing round. (An R3
@@ -270,28 +262,20 @@ used to measure only, and a loop that is measured is still a loop:
 
 ## Rounds owed by risk class
 
-In a release iteration a node carries `risk` (R1–R3, [`work-graph.md`](work-graph.md);
-[`iteration.md`](iteration.md) → *Verification starts when a node lands*), and the class
-decides how many **passing** rounds the node owes before `close` accepts it: **R1 one
-(with one blind tier), R2 one, R3 two, of which one is adversarial.** A node on a
-**flagship** surface owes two as well, one of them adversarial, whatever its class. A
-round is the blind tiers the class owes (three; four on a flagship or product surface;
-one on R1) plus one fix cycle. `graph.py certify` prints `round N: k of M owed passing
-rounds — not closable yet` until the count is met (`k of M owed passing rounds —
-closable` once it is), and `graph.py close` refuses the verdict until then. **Only
-passing rounds count**, read from `certification.history`, and for R3 or a flagship one
-of them must be recorded with `--kind adversarial` (`certification.kinds`). A node with
-a `risk` and no certification at all is refused by `close` too. A clean round ends an R2
-node: a second reading of an unchanged diff finds nothing it was not already asked.
+A node in a release iteration carries `risk` (R1 to R3, [`work-graph.md`](work-graph.md);
+[`iteration.md`](iteration.md) → *Verification starts when a node lands*). Under the
+`risk-class` policy the class sets the **passing** rounds `close` needs: R1 one (with
+one blind tier), R2 one, R3 two, one adversarial; a flagship surface owes two, one adversarial,
+whatever its class. A round is the tiers the class owes plus one fix cycle. `certify`
+prints `k of M owed passing rounds` (`not closable yet`, then `closable`), and `close`
+refuses until the count is met. Only passing rounds count (`certification.history`); the
+adversarial one is recorded with `--kind adversarial` (`certification.kinds`). A node with
+a `risk` and no certification is refused too.
 
-**What a round after a clean round reads.** The node's **whole diff at the new HEAD** — not
-the fix diff alone, and not the previous round's reports. On an unchanged tree the only
-round that may follow a clean one is the other kind: the adversarial round asks a
-different question of the same change.
-
-**Owed rounds and the ceiling are different counts.** `--ceiling` counts *failing*
-rounds and stops the node at the limit; owed rounds count *passing* ones. An R3 node
-that passes its two is not near any ceiling.
+**A round after a clean round reads** the node's **whole diff at the new HEAD**, not the
+fix diff or the previous reports. On an unchanged tree only the other kind may follow a
+clean round (under verify-behind, another family). `--ceiling` counts *failing* rounds;
+owed rounds count *passing* ones.
 
 **The adversarial round** (one of R3's two, on another model where one is available):
 1. **Plant defects in the change** — off-by-one in a limit, an inverted check, a dropped
@@ -306,17 +290,39 @@ that passes its two is not near any ceiling.
 
 It is a different question, not a stricter reading: on 2026-10-12 one iteration's
 adversarial round on a spend-limits node found three breaks of a money invariant that two
-blind rounds had passed. That is why R3 keeps it and drops the second blind round. Record it with `certify --kind adversarial`.
+blind rounds had passed. That is why R3 keeps it and drops the second blind round.
+
+## Verify-behind: a pass counter, two clean in a row, stuck at five
+
+The owner's rule of 2026-11-29 (agents base R57, D-121), for a graph with
+`"verification": {"policy": "verify-behind"}` ([`work-graph.md`](work-graph.md)); older
+graphs keep the count above.
+
+- A pass is one `certify` round over the owed tiers; clean: every tier passes, no
+  finding, `risk` included.
+- Done: 3 passes or more, the last 2 clean on one committed tree (`HEAD^{tree}`); a
+  tree change, another lane's too, restarts the pair, so commit a fix first.
+  No checkout or uncommitted edits, no pair. R3 and flagships owe an adversarial pass.
+- Stuck: no clean pair in the last five passes parks the node (`certification.stuck`,
+  exit 7, replaces `--ceiling`); the next pass is refused: re-plan it as a new node
+  (`waive` closes a short node as an exception, never a stuck one).
+- Families alternate: each pass names its reader (`--family anthropic`);
+  `claude-<model>` folds to `anthropic`.
+- Each finding is fixed (a new tree) or recorded ahead as a row with evidence, named by
+  the next pass on its tree (`--ahead <row>`).
+- Fix-behind lanes, when forward work cannot widen: [`waves.md`](waves.md) → *The wave loop*.
+
+```bash
+graph.py certify --node N-007 --tier unit.json --tier seam.json --tier product.json --family anthropic
+```
 
 ## What this costs, said out loud
 
-Three agents per node instead of one, four on a flagship or product surface, one on R1,
-and one more, the `agent` tier, on a public or internal agent surface.
-The tiers are dispatched in parallel, so the wall-clock cost is roughly one reading and
-the token cost is the tier count. Where a tier runs and finds nothing it says so in
-`scope` and `not_examined`, because **a skipped level and a clean level are
-indistinguishable afterwards**. What the class does not owe is not run: an R1 node's
-second and third tiers are not skipped levels, they are levels its risk never reached.
+Three agents per node, four on a flagship or product surface, one on R1, plus the `agent`
+tier on a public or internal agent surface; under verify-behind, at least three passes of
+that. Tiers run in parallel: wall-clock is about one reading, tokens are the tier count. A
+tier that finds nothing says so in `scope` and `not_examined`, because **a skipped level
+and a clean level look the same afterwards**.
 
 ## Rationalizations
 
@@ -325,4 +331,5 @@ second and third tiers are not skipped levels, they are levels its risk never re
 | «All three would say the same thing» | Then all three say it, at a cost you already know, and the run has three signatures instead of one guess about what the other two would have found |
 | «The seam tier can read the unit report first — it saves tokens» | It saves tokens by removing the second opinion. The reports are cheap; the independence is the product |
 | «Tier 3 passed last round, skip it» | The fix is a new change. A tier's pass is about the tree it read, and that tree moved. On an unchanged tree the round is refused instead |
+| «One clean pass will do» | It is one family's opinion; the second family's is the check |
 | «Round 4 will get it» | There is no round 4: the ceiling parks the node with its evidence. The same tier failing three times is a planning defect wearing a verification failure's clothes |

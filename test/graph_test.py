@@ -2383,6 +2383,261 @@ def _():
     assert "FAILED adversarial" in out, out
 
 
+# --- verify-behind (R57): a pass counter, two clean in a row, stuck at five ------------
+
+
+def behind_graph(**kw):
+    gr = g([node("N-001", **kw)])
+    gr["verification"] = {"policy": "verify-behind"}
+    return gr
+
+
+def _cert(d):
+    return json.loads((pathlib.Path(d) / "graph.json").read_text())["nodes"][0]
+
+
+@case("verify-behind: a pass names its model family, and the same family twice in a row is refused")
+def _():
+    code, out, _ = certify(behind_graph(), three(), git=True)
+    assert code != 0 and "--family" in out, "a verify-behind pass ran with no family: " + out
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    assert code == 0, out
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code != 0 and "alternate" in out, "two passes by one family were accepted: " + out
+    assert _cert(d)["certification"]["round"] == 1, "a refused pass was still written"
+
+
+@case("verify-behind: closes only after three passes with the last two clean on one tree, families alternating")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    assert code == 0 and "1 of at least 3" in out, out
+    assert close_in(d)[0] != 0, "one clean pass closed a verify-behind node"
+    # The same tree, another family: the second opinion the streak needs.
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d, same_tree=True)
+    assert code == 0 and "2 of at least 3" in out, out
+    c, o = close_in(d)
+    assert c != 0 and "at least 3" in o, "two passes closed a node that owes three: " + o
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "closable" in out, out
+    c, o = close_in(d)
+    assert c == 0, "three clean passes on one tree did not close: " + o
+    cert = _cert(d)["certification"]
+    assert cert["families"] == ["anthropic", "google", "anthropic"], cert
+    assert cert["clean"] == [True, True, True], cert
+
+
+@case("verify-behind: a risk finding is not clean, and a moved tree restarts the streak")
+def _():
+    with_risk = three()
+    with_risk[1]["findings"] = [risk()]
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    certify(None, with_risk, "--family", "google", workdir=d, same_tree=True)
+    code, out, _ = certify(None, three(), "--family", "anthropic", "--ahead", "B-999",
+                           workdir=d, same_tree=True)
+    assert code == 0, out
+    cert = _cert(d)["certification"]
+    assert cert["clean"] == [True, False, True], "a pass carrying a risk read as clean: %s" % cert
+    c, o = close_in(d)
+    assert c != 0 and "1 of 2 consecutive clean" in o, "a broken streak closed: " + o
+    # A clean pass on a NEW tree (a fix landed) does not pair with a clean pass on the old.
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d)
+    assert code == 0, out
+    c, o = close_in(d)
+    assert c != 0 and "1 of 2 consecutive clean" in o, "clean passes on two trees paired: " + o
+    certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert close_in(d)[0] == 0, "two clean passes on the final tree did not close"
+
+
+@case("verify-behind: a finding on an unchanged tree is fixed or recorded ahead before the next pass")
+def _():
+    with_risk = three()
+    with_risk[1]["findings"] = [risk()]
+    code, out, d = certify(behind_graph(), with_risk, "--family", "anthropic", git=True)
+    assert code == 0, out
+    # Nothing was committed, nothing recorded: two clean passes here would close the node
+    # over a finding nobody fixed or wrote down.
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d, same_tree=True)
+    assert code != 0 and "--ahead" in out, "a pass over an unrecorded finding ran: " + out
+    assert _cert(d)["certification"]["round"] == 1, "a refused pass was still written"
+    code, out, _ = certify(None, three(), "--family", "google", "--ahead", "B-998",
+                           workdir=d, same_tree=True)
+    assert code == 0, out
+    assert _cert(d)["certification"]["ahead"] == [{"passes": [1], "ref": "B-998"}], _cert(d)
+    # Recorded once is recorded: the next pass on the same tree needs no second row.
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "closable" in out, out
+    assert close_in(d)[0] == 0, "a recorded finding and two clean passes did not close"
+    # A fix commits a new tree: the finding's tree is behind, nothing is owed.
+    code, out, d2 = certify(behind_graph(), with_risk, "--family", "anthropic", git=True)
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d2)
+    assert code == 0 and "ahead" not in _cert(d2)["certification"], out
+
+
+@case("verify-behind: a pass over uncommitted edits is on an unknown tree and pairs with nothing")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    assert code == 0, out
+    # An edit to a tracked file, not committed: HEAD's tree is unchanged, the code is not.
+    src = pathlib.Path(d) / "src.txt"
+    src.write_text(src.read_text() + "uncommitted\n")
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d, same_tree=True)
+    assert code == 0 and "uncommitted" in out, out
+    cert = _cert(d)["certification"]
+    assert cert["trees"][-1] == "unavailable", cert
+    c, o = close_in(d)
+    assert c != 0 and "1 of 2 consecutive clean" in o, "a pass over uncommitted edits paired: " + o
+    # The graph's own files are not the code under review: rewriting them is not dirt.
+    _git(d, "commit", "-qam", "the edit, committed")
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "uncommitted" not in out, out
+
+
+@case("verify-behind: a STUCK node never closes, an authorized exception included")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", "anthropic", git=True)
+    for fam in ("google", "anthropic"):
+        code, out, _ = certify(None, three(), "--family", fam, workdir=d, same_tree=True)
+        assert code == 0, out
+    # A hand edit the CLI never makes (a parked node is terminal): stuck, back to pending,
+    # and waived. The close itself still refuses, because stuck is never done.
+    gp = pathlib.Path(d) / "graph.json"
+    gr = json.loads(gp.read_text())
+    gr["nodes"][0]["certification"]["stuck"] = True
+    gr["nodes"][0]["exception"] = {"reason": "ship it", "by": "operator", "at": "x"}
+    gp.write_text(json.dumps(gr))
+    c, o = close_in(d)
+    assert c != 0 and "STUCK" in o, "a stuck node closed under an exception: " + o
+    assert _cert(d)["status"] != "done", _cert(d)
+
+
+@case("verify-behind: five passes without two clean in a row mark the node STUCK, parked, never done")
+def _():
+    failing = three()
+    failing[0].update(verdict="fail", confirms=[], findings=[breaks()])
+    fams = ["anthropic", "google"]
+    code, out, d = certify(behind_graph(), failing, "--family", fams[0], git=True)
+    for i in range(1, 4):
+        code, out, _ = certify(None, failing if i % 2 == 0 else three(),
+                               "--family", fams[i % 2], workdir=d)
+        assert code != 7, "stuck before the fifth pass (pass %d): %s" % (i + 1, out)
+    code, out, _ = certify(None, failing, "--family", fams[0], workdir=d)
+    assert code == 7 and "STUCK" in out, "five passes without a clean pair did not stop: %d %s" \
+        % (code, out)
+    n = _cert(d)
+    assert n["status"] == "parked" and n["certification"]["stuck"] is True, n
+    assert "stuck (verify-behind)" in n["parked_reason"], n["parked_reason"]
+    code, out, _ = certify(None, three(), "--family", fams[1], workdir=d)
+    assert code != 0 and ("STUCK" in out or "parked" in out), "a stuck node took a sixth pass: " + out
+    assert _cert(d)["certification"]["round"] == 5, "a sixth pass was written on a stuck node"
+
+
+@case("verify-behind: a node that reached two clean in a row is not made STUCK by a later pass")
+def _():
+    failing = three()
+    failing[0].update(verdict="fail", confirms=[], findings=[breaks()])
+    code, out, d = certify(behind_graph(), failing, "--family", "anthropic", git=True)
+    certify(None, failing, "--family", "google", workdir=d)
+    certify(None, failing, "--family", "anthropic", workdir=d)
+    certify(None, three(), "--family", "google", workdir=d)
+    code, out, _ = certify(None, three(), "--family", "anthropic", workdir=d, same_tree=True)
+    assert code == 0 and "closable" in out, out
+    # A later commit and a clean pass on it: the streak is 1 again, but the last five
+    # passes still hold a clean pair, so this is not five passes without one.
+    code, out, _ = certify(None, three(), "--family", "google", workdir=d)
+    assert code != 7 and "STUCK" not in out, "a node that had settled was parked stuck: " + out
+    assert not _cert(d)["certification"].get("stuck"), _cert(d)
+
+
+@case("verify-behind: validate refuses an unknown key inside `verification`")
+def _():
+    gr = g([node("N-001")])
+    gr["verification"] = {"policy": "verify-behind", "passes": 9}
+    code, out = run(gr, "validate")
+    assert code != 0 and "verification" in out, out
+
+
+@case("verify-behind: the failing-round ceiling does not park a node before its five passes")
+def _():
+    failing = three()
+    failing[0].update(verdict="fail", confirms=[], findings=[breaks()])
+    code, out, d = certify(behind_graph(), failing, "--family", "anthropic", "--ceiling", "1",
+                           git=True)
+    assert code == 1, "verify-behind parked at the risk-class ceiling: %d %s" % (code, out)
+
+
+@case("verify-behind: validate refuses an unknown verification policy")
+def _():
+    gr = g([node("N-001")])
+    gr["verification"] = {"policy": "vibes"}
+    code, out = run(gr, "validate")
+    assert code != 0 and "verification" in out, out
+    gr["verification"] = {"policy": "verify-behind"}
+    assert run(gr, "validate")[0] == 0, "a valid policy was refused"
+
+
+@case("verify-behind: one family under another name is the same family, case and spaces folded")
+def _():
+    code, out, d = certify(behind_graph(), three(), "--family", " Anthropic ", git=True)
+    assert code == 0, out
+    assert _cert(d)["certification"]["families"] == ["anthropic"], _cert(d)
+    code, out, _ = certify(None, three(), "--family", "claude", workdir=d, same_tree=True)
+    assert code != 0 and "alternate" in out, "`claude` after `anthropic` was accepted: " + out
+    code, out, _ = certify(None, three(), "--family", "claude-" + "x", workdir=d, same_tree=True)
+    assert code != 0 and "alternate" in out, "a `claude-` model name after `anthropic` was accepted: " + out
+    code, out, _ = certify(None, three(), "--family", "Gemini", workdir=d, same_tree=True)
+    assert code == 0, out
+    assert _cert(d)["certification"]["families"] == ["anthropic", "google"], _cert(d)
+
+
+@case("verify-behind: passes outside a git checkout never pair, so the node cannot close")
+def _():
+    d = residue.workspace("graph-nogit")
+    gp = pathlib.Path(d) / "graph.json"
+    gp.write_text(json.dumps(behind_graph()))
+    paths = []
+    for i, r in enumerate(three()):
+        tp = pathlib.Path(d) / ("tier%d.json" % i)
+        tp.write_text(json.dumps(r))
+        paths.append(str(tp))
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(pathlib.Path(d).parent))
+    outs = []
+    for fam in ("anthropic", "google", "anthropic", "google"):
+        argv = [sys.executable, str(GRAPH), "certify", "--node", "N-001", "--family", fam]
+        for tp in paths:
+            argv += ["--tier", tp]
+        r = subprocess.run(argv + ["--graph", str(gp)], capture_output=True, text=True,
+                           cwd=d, env=env)
+        outs.append(r.stdout + r.stderr)
+        assert r.returncode == 0, outs[-1]
+    cert = _cert(d)["certification"]
+    assert cert["trees"] == ["unavailable"] * 4, cert
+    assert "unknown tree" in outs[-1], outs[-1]
+    assert "clean streak 1 of 2" in outs[-1], outs[-1]
+    r = subprocess.run([sys.executable, str(GRAPH), "close", "--verdict",
+                        str(pathlib.Path(d) / "verdict-N-001.json"), "--graph", str(gp)],
+                       capture_output=True, text=True, cwd=d, env=env)
+    o = r.stdout + r.stderr
+    assert r.returncode != 0 and "1 of 2 consecutive clean" in o, "passes with no tree closed: " + o
+
+
+@case("verify-behind: an unknown or misaligned tree record pairs nothing")
+def _():
+    sys.path.insert(0, str(GRAPH.parent))
+    import importlib, graph as _g
+    importlib.reload(_g)
+    known = {"clean": [True, True], "trees": ["t1", "t1"]}
+    assert _g.clean_streak(known) == 2 and _g.clean_pair_in(known, 5)
+    unknown = {"clean": [True, True, True], "trees": ["unavailable"] * 3}
+    assert _g.clean_streak(unknown) == 1 and not _g.clean_pair_in(unknown, 5)
+    short = {"clean": [True, True, True], "trees": ["t1", "t1"]}
+    assert _g.clean_streak(short) == 1 and not _g.clean_pair_in(short, 5)
+    # Lengths compared before the cut: six passes and five trees, sliced to five each,
+    # would pair the last two passes against other passes' trees.
+    long_ = {"clean": [False] * 4 + [True, True], "trees": ["t1"] * 5}
+    assert not _g.clean_pair_in(long_, 5), "a misaligned record made a pair"
+    assert _g.clean_streak({"clean": [True, False], "trees": ["t1", "t1"]}) == 0
+
+
 # Before the verdict, and the position matters: `report()` is idempotent (the atexit
 # registration would find `_reported` already set), so a case defined BELOW this line
 # is created after the accounting and never appears in it. Found by planting a failing

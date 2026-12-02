@@ -48,6 +48,10 @@ turn of every loop.
 | `edges[].payload` | what the dependency hands over. **An edge carrying no named artifact is chronology drawn as architecture** |
 | `revisions` | why the graph is not the graph stage 2 wrote. A graph that changed for reasons nobody recorded can explain its own completion by appealing to a plan that existed only at the end |
 
+`verification` (optional, top level): `{"policy": "verify-behind"}` makes `certify` and
+`close` count passes ([`certification.md`](certification.md) → *Verify-behind*). Every new
+graph sets it; absent means `risk-class`.
+
 ## The verbs, and their exit codes
 
 Exit codes are the contract, per standing instruction `R-004`: **the next command is
