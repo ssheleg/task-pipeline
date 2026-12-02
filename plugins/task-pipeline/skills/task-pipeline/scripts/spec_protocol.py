@@ -28,16 +28,23 @@ mechanical, standard library only; only `research validate` calls a model:
               blind to other verdicts, to an OpenAI-compatible endpoint and records
               the verdict in ONE call, never retried, and books its cost to the
               spend ledger (`spend.py`). The model id and endpoint come from the caller.
-    check     SPEC [--tier T] [--json]
+    check     SPEC [--tier T] [--layers FILE] [--now ISO] [--json]
               The spec is complete for its size: sections, ledger, research, no TBD;
               size M and L name their meanings (`Meanings: <file>`, a warning for now).
-    gate      SPEC [--plan PLAN] [--board FILE]
+              Two gates, warnings until GATES_ON, findings from then: every domain in
+              `Domains:` carries a passing layer-verdict/1 row of its responsible layer
+              (`## Layer verdicts`), and `## Authors` names at least three actors of two
+              model families (researcher, author, thinker, two reviewers of another
+              family than the author) over `Iterations:` of at least 2; else the spec is
+              "written by one".
+    gate      SPEC [--plan PLAN] [--board FILE] [--layers FILE] [--now ISO]
               The order spec -> board -> build: the spec passes, the board rows and
               the plan cite it.
 
 Exit 0 pass, 1 findings, 2 usage.
 """
 import argparse
+import datetime as dt
 import json
 import os
 import re
@@ -507,9 +514,140 @@ def research_validate(d, model, family, endpoint, key_env, timeout=180, dry_run=
     return out, None
 
 
+# ---------------------------------------------------------------- layers and authors
+
+GATES_ON = "2026-12-05T12:00:00Z"  # (W) the two gates below block from here; before it they warn
+LAYER_SCHEMA = "responsible-layers/1"
+LAYER_FIELDS = ("domain", "layer", "verdict", "by", "model", "at", "ref")  # layer-verdict/1
+LAYER_PASS = ("pass", "pass-with-fixes")
+LAYER_VERDICTS = LAYER_PASS + ("fail",)
+AUTHOR_ROLES = ("researcher", "author", "thinker")
+MIN_ACTORS, MIN_FAMILIES, MIN_REVIEWERS, MIN_ITERATIONS = 3, 2, 2, 2
+
+
+def parse_now(now):
+    if isinstance(now, dt.datetime):
+        return now
+    if now:
+        return dt.datetime.fromisoformat(now.replace("Z", "+00:00"))
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def gates_on(now=None):
+    return parse_now(now) >= parse_now(GATES_ON)
+
+
+def load_layers(spec_path, layers=None):
+    """The responsible-layers/1 registry: --layers, $TASK_PIPELINE_LAYERS, or the nearest
+    .task-pipeline/layers.json above the spec. None when there is none; an unreadable one
+    is a finding, never an empty registry."""
+    path = layers or os.environ.get("TASK_PIPELINE_LAYERS")
+    if not path:
+        d = os.path.dirname(os.path.abspath(spec_path))
+        while True:
+            cand = os.path.join(d, ".task-pipeline", "layers.json")
+            if os.path.isfile(cand):
+                path = cand
+                break
+            parent = os.path.dirname(d)
+            if parent == d:
+                return None, None
+            d = parent
+    try:
+        reg = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return None, "the layers registry %s cannot be read (%s): nothing is proven against it" % (path, e)
+    if reg.get("schema") != LAYER_SCHEMA or not isinstance(reg.get("domains"), dict):
+        return None, "the layers registry %s is not %s with a `domains` map" % (path, LAYER_SCHEMA)
+    return reg["domains"], None
+
+
+def layer_findings(text, registry=None):
+    """Gate (a): each domain the change touches carries a passing verdict of its layer."""
+    out = []
+    raw = header_value(text, "Domains")
+    if raw is None:
+        return ["no `Domains:` header: name the domains the change touches, or `none`"]
+    if raw.strip().lower().startswith("none"):
+        return out
+    domains = [d.strip().lower() for d in re.split(r"[,;]", raw) if d.strip()]
+    rows = table(find_section(sections(text), "layer verdicts"))
+    if not rows:
+        return ["domains %s touched and no `## Layer verdicts` table (layer-verdict/1: %s)"
+                % (", ".join(domains), ", ".join(LAYER_FIELDS))]
+    for d in domains:
+        mine = [r for r in rows if r.get("domain", "").strip("` ").lower() == d]
+        want = (registry or {}).get(d)
+        if registry is not None and want is None:
+            out.append("domain `%s` is not in the layers registry: add it with its layer first" % d)
+        if not mine:
+            out.append("domain `%s` carries no layer verdict: its responsible layer validates it first" % d)
+            continue
+        why = []  # one passing row (the last round) clears the domain; else every row says why not
+        for r in mine:
+            verdict = r.get("verdict", "").strip("` ").lower()
+            missing = [f for f in LAYER_FIELDS if not r.get(f, "").strip()]
+            if missing:
+                why.append("layer verdict for `%s` lacks %s" % (d, ", ".join(missing)))
+            elif verdict not in LAYER_VERDICTS:
+                why.append("layer verdict for `%s` is `%s`, not one of %s" % (d, verdict, "|".join(LAYER_VERDICTS)))
+            elif want and r.get("layer", "").strip("` ").lower() != str(want.get("layer", "")).lower():
+                why.append("domain `%s` was judged by `%s`; its responsible layer is `%s`"
+                           % (d, r.get("layer"), want.get("layer")))
+            elif verdict == "fail":
+                why.append("the layer `%s` failed `%s`: the change waits for its pass" % (r.get("layer"), d))
+            else:
+                why = []
+                break
+        out += why
+    return out
+
+
+def authorship_findings(text):
+    """Gate (b): the spec is collaborative, never written by one."""
+    out = []
+    rows = [r for r in table(find_section(sections(text), "authors"))
+            if r.get("role", "").strip() and r.get("actor", "").strip()]
+    if not rows:
+        return ["written by one: no `## Authors` table (role, actor, model, family)"]
+    norm = lambda r, k: r.get(k, "").strip("` ").lower()  # noqa: E731
+    actors = {norm(r, "actor") for r in rows}
+    families = {norm(r, "family") for r in rows if norm(r, "family")}
+    if len(actors) < MIN_ACTORS:
+        out.append("written by one: %d distinct actor(s), the standard asks %d" % (len(actors), MIN_ACTORS))
+    if len(families) < MIN_FAMILIES:
+        out.append("written by one: %d model family(ies), the standard asks %d" % (len(families), MIN_FAMILIES))
+    roles = {norm(r, "role") for r in rows}
+    for role in AUTHOR_ROLES:
+        if role not in roles:
+            out.append("no `%s` in the Authors table" % role)
+    author = [r for r in rows if norm(r, "role") == "author"]
+    a_actors = {norm(r, "actor") for r in author}
+    a_fams = {norm(r, "family") for r in author}
+    reviewers = {norm(r, "actor") for r in rows if norm(r, "role") == "reviewer"
+                 and norm(r, "actor") not in a_actors and norm(r, "family") and norm(r, "family") not in a_fams}
+    if len(reviewers) < MIN_REVIEWERS:
+        out.append("%d reviewer(s) of another family than the author, the standard asks %d"
+                   % (len(reviewers), MIN_REVIEWERS))
+    it = header_value(text, "Iterations")
+    n = int(re.match(r"\d+", it).group(0)) if it and re.match(r"\d+", it) else 0
+    if n < MIN_ITERATIONS:
+        out.append("`Iterations: %s`: the standard asks at least %d review rounds" % (it or "absent", MIN_ITERATIONS))
+    return out
+
+
+def collab_gates(path, text, now=None, layers=None):
+    """Both gates; before GATES_ON their findings come back as warnings."""
+    registry, reg_err = load_layers(path, layers)
+    found = ([reg_err] if reg_err else []) + layer_findings(text, registry) + authorship_findings(text)
+    if gates_on(now):
+        return found, []
+    return [], ["would fail from %s: %s" % (GATES_ON, f) for f in found]
+
+
 # ---------------------------------------------------------------- spec check and gate
 
-def check(path, tier=None):
+def check(path, tier=None, now=None, layers=None):
     text = open(path).read()
     errors, warns = [], []
     declared = (header_value(text, "Size") or "").upper()[:1]
@@ -551,11 +689,16 @@ def check(path, tier=None):
             rerr, rwarn = research_check(d, tier if tier != "S" else None)
             errors += ["research: " + e for e in rerr]
             warns += ["research: " + w for w in rwarn]
+    gerr, gwarn = collab_gates(path, text, now, layers)
+    errors += gerr
+    warns += gwarn
     return errors, warns, owner
 
 
-def gate(spec, plan=None, board=None):
-    errors, _, _ = check(spec)
+def gate(spec, plan=None, board=None, now=None, layers=None, warns=None):
+    errors, w, _ = check(spec, now=now, layers=layers)
+    if warns is not None:
+        warns.extend(w)
     slug = os.path.splitext(os.path.basename(spec))[0]
     for label, f in (("board", board), ("plan", plan)):
         if f and slug not in open(f).read():
@@ -623,6 +766,10 @@ def main(argv=None):
     g.add_argument("spec")
     g.add_argument("--plan")
     g.add_argument("--board")
+    for x in (c, g):
+        x.add_argument("--layers", help="a responsible-layers/1 registry (default: $TASK_PIPELINE_LAYERS "
+                       "or the nearest .task-pipeline/layers.json)")
+        x.add_argument("--now", help="ISO time the gates are judged at (default: now; tests and replays)")
     a = p.parse_args(argv)
 
     if a.cmd == "size":
@@ -680,15 +827,19 @@ def main(argv=None):
              + ([] if errors else ["PASS research " + a.dir]))
         return 1 if errors else 0
     if a.cmd == "check":
-        errors, warns, owner = check(a.spec, a.tier)
+        errors, warns, owner = check(a.spec, a.tier, a.now, a.layers)
         emit({"errors": errors, "warnings": warns, "owner": owner}, a.json,
              ["FAIL " + e for e in errors] + ["warn " + w for w in warns]
              + ([] if errors else ["PASS spec %s; owner batch: %d question(s)" % (a.spec, len(owner))]))
         return 1 if errors else 0
     if a.cmd == "gate":
-        errors = gate(a.spec, a.plan, a.board)
+        warns = []
+        errors = gate(a.spec, a.plan, a.board, a.now, a.layers, warns)
         for e in errors:
             print("FAIL " + e)
+        for w in warns:
+            if w.startswith("would fail"):
+                print("warn " + w)
         if not errors:
             print("PASS gate: spec complete%s%s; build may start"
                   % (", board cites it" if a.board else "", ", plan cites it" if a.plan else ""))

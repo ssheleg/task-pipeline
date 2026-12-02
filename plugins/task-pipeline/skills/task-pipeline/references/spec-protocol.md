@@ -48,8 +48,7 @@ subscription; `research validate` still pays, a named gap ([`cycle-guard.md`](cy
 
 ## 2. Grill with classes
 
-Every question the gap check leaves open goes into the spec's `## Questions`
-ledger with a class:
+Each open question goes into `## Questions` with a class:
 
 | Class | Whose | What happens |
 |---|---|---|
@@ -66,14 +65,13 @@ ledger with a class:
 ```
 
 `spec_protocol.py questions <spec>` prints the owner's batch (every `pending`
-row, one message) and fails a tactical question left `pending`, strategy the
-agent decided, an owner question without a default, an unknown not researched,
-a known-domain answer without a source.
+row) and fails a `pending` tactic, strategy the agent decided, an owner
+question without a default, an unresearched unknown, an unsourced known-domain.
 
 ## 3. Research with agents and other models
 
-Size M and L, or a new domain, owe a dossier. Write the skeleton first; a section
-held only in context is lost with the session:
+Size M and L, or a new domain, owe a dossier. Write the skeleton first (context
+dies with the session):
 
 ```bash
 python3 <skill>/scripts/spec_protocol.py research init docs/research/<topic> \
@@ -92,8 +90,8 @@ Roles by model tier (`model-tiering.md`), at most five agents at once:
 3. **Validators** (top tier of another model family, blind to each other):
    `agree`, `partial` or `disagree` with evidence, by `research validate <dir>
    --model <id> --family <f> --endpoint <url> --key-env <VAR>` (any
-   OpenAI-compatible route), recording nothing on a failed call. The author's
-   family is recorded with a warning, never counted.
+   OpenAI-compatible route); a failed call records nothing; the author's family
+   never counts.
 4. **Merge** (fast tier): on a `disagree`, `## Resolution` says whose evidence is
    stronger. No voting.
 
@@ -109,6 +107,19 @@ python3 <skill>/scripts/spec_protocol.py gate <spec> --board <backlog> --plan <p
 ```
 
 `gate` opens stage 5 only when the spec passes and the board and the plan cite it.
+
+No spec is written by one, and each touched domain is judged by its responsible
+layer. From 2026-12-05 12:00 UTC (a warning before) `check` and `gate` refuse:
+
+```
+Domains: storage, agents       # or none
+Iterations: 2                  # review rounds, at least 2
+## Layer verdicts              # layer-verdict/1, a passing row per domain
+| domain | layer | verdict | by | model | at | ref |   # pass | pass-with-fixes | fail
+## Authors                     # >= 3 actors, >= 2 families
+| role | actor | model | family |   # researcher, author, thinker, >= 2 reviewers of another family
+# the layer is the registry's: --layers, $TASK_PIPELINE_LAYERS or .task-pipeline/layers.json
+```
 
 ## Rationalizations
 
