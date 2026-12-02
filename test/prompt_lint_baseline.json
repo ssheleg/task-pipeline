@@ -78,7 +78,7 @@
    "em_dash": 4,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 344
+   "words": 353
   },
   "plugins/task-pipeline/skills/evidence-docs/SKILL.md": {
    "bold": 14,
@@ -86,7 +86,7 @@
    "em_dash": 12,
    "unwanted_stop": 1,
    "version_history": 0,
-   "words": 1670
+   "words": 1669
   },
   "plugins/task-pipeline/skills/evidence-docs/references/GENERATED.md": {
    "bold": 0,
@@ -115,10 +115,10 @@
   "plugins/task-pipeline/skills/evidence-docs/references/gates.md": {
    "bold": 126,
    "caps": 3,
-   "em_dash": 93,
+   "em_dash": 82,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 6676
+   "words": 6345
   },
   "plugins/task-pipeline/skills/evidence-docs/references/hooks.md": {
    "bold": 30,
@@ -256,13 +256,21 @@
    "version_history": 0,
    "words": 2042
   },
+  "plugins/task-pipeline/skills/task-pipeline/references/art-director.md": {
+   "bold": 0,
+   "caps": 0,
+   "em_dash": 0,
+   "unwanted_stop": 0,
+   "version_history": 0,
+   "words": 553
+  },
   "plugins/task-pipeline/skills/task-pipeline/references/artifacts.md": {
    "bold": 54,
    "caps": 0,
    "em_dash": 37,
    "unwanted_stop": 0,
    "version_history": 1,
-   "words": 2182
+   "words": 2202
   },
   "plugins/task-pipeline/skills/task-pipeline/references/audit.md": {
    "bold": 86,
@@ -310,7 +318,7 @@
    "em_dash": 43,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 3272
+   "words": 3276
   },
   "plugins/task-pipeline/skills/task-pipeline/references/companion-skills.md": {
    "bold": 102,
@@ -334,7 +342,7 @@
    "em_dash": 67,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 5021
+   "words": 5030
   },
   "plugins/task-pipeline/skills/task-pipeline/references/conventions.md": {
    "bold": 25,
@@ -350,7 +358,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 889
+   "words": 859
   },
   "plugins/task-pipeline/skills/task-pipeline/references/decomposition.md": {
    "bold": 21,
@@ -390,7 +398,7 @@
    "em_dash": 11,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 821
+   "words": 845
   },
   "plugins/task-pipeline/skills/task-pipeline/references/documentation.md": {
    "bold": 107,
@@ -406,7 +414,7 @@
    "em_dash": 12,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 1134
+   "words": 1140
   },
   "plugins/task-pipeline/skills/task-pipeline/references/finish-line.md": {
    "bold": 19,
@@ -419,10 +427,10 @@
   "plugins/task-pipeline/skills/task-pipeline/references/gates.md": {
    "bold": 126,
    "caps": 3,
-   "em_dash": 93,
+   "em_dash": 82,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 6676
+   "words": 6345
   },
   "plugins/task-pipeline/skills/task-pipeline/references/grill.md": {
    "bold": 69,
@@ -454,7 +462,7 @@
    "em_dash": 37,
    "unwanted_stop": 1,
    "version_history": 0,
-   "words": 4510
+   "words": 4515
   },
   "plugins/task-pipeline/skills/task-pipeline/references/knowledge-graph.md": {
    "bold": 34,
@@ -486,7 +494,7 @@
    "em_dash": 33,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2114
+   "words": 2120
   },
   "plugins/task-pipeline/skills/task-pipeline/references/model-tiering.md": {
    "bold": 17,
@@ -510,7 +518,7 @@
    "em_dash": 33,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 1960
+   "words": 1970
   },
   "plugins/task-pipeline/skills/task-pipeline/references/prioritisation.md": {
    "bold": 53,
@@ -534,7 +542,7 @@
    "em_dash": 50,
    "unwanted_stop": 0,
    "version_history": 2,
-   "words": 3923
+   "words": 3882
   },
   "plugins/task-pipeline/skills/task-pipeline/references/release-impact.md": {
    "bold": 11,
@@ -598,7 +606,7 @@
    "em_dash": 29,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2266
+   "words": 2273
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stage-01-docs-study.md": {
    "bold": 3,
@@ -622,7 +630,7 @@
    "em_dash": 3,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 469
+   "words": 480
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stage-04-plan.md": {
    "bold": 2,
@@ -678,7 +686,7 @@
    "em_dash": 17,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 1137
+   "words": 1150
   },
   "plugins/task-pipeline/skills/task-pipeline/references/stages.md": {
    "bold": 127,
@@ -710,7 +718,7 @@
    "em_dash": 30,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 2817
+   "words": 2824
   },
   "plugins/task-pipeline/skills/task-pipeline/references/work-graph.md": {
    "bold": 31,
@@ -726,7 +734,7 @@
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 775
+   "words": 812
   },
   "plugins/task-pipeline/skills/task-pipeline/templates/adr.md": {
    "bold": 15,
@@ -849,12 +857,12 @@
    "words": 530
   },
   "plugins/task-pipeline/skills/task-pipeline/templates/run.md": {
-   "bold": 22,
+   "bold": 21,
    "caps": 0,
    "em_dash": 0,
    "unwanted_stop": 0,
    "version_history": 0,
-   "words": 1617
+   "words": 1626
   },
   "plugins/task-pipeline/skills/task-pipeline/templates/verification.md": {
    "bold": 36,
@@ -866,11 +874,11 @@
   }
  },
  "total": {
-  "bold": 3269,
+  "bold": 3268,
   "caps": 256,
-  "em_dash": 2268,
+  "em_dash": 2246,
   "unwanted_stop": 14,
   "version_history": 11,
-  "words": 194901
+  "words": 194897
  }
 }

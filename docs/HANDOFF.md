@@ -1,3 +1,25 @@
+## The art director in the harness, R67 (2026-12-02, board request 4a1b2e11, v1.128.0 candidate)
+
+- Objective. The owner's rule of 2026-12-01 (agents database R67, D-141, pattern `art-director` 1.0.0), relayed by
+  the Fabric CEO: every node that changes what a person sees runs the art director protocol, the brief at the spec
+  stage, the checklist and the verdict at acceptance, the verdict in the node's ledger; a skill release citing R67
+  before 2026-12-04 18:00 UTC.
+- Done. Branch `feat/art-director-r67`: `references/art-director.md`, `templates/art-director.json`,
+  `scripts/visual_gate.py brief|verdict`, the `art:` ledger line read by `scripts/stage_checkpoint.py`, wiring in
+  stages 3 and 10, the doctrine map, portability, certification, the pipeline example and README; versions at
+  1.128.0 (1.122.0 to 1.127.0 are claimed by open PRs); negatives 570 and 571; `references/gates.md` tightened to
+  hold the word ratchet.
+- Decisions. A new pair of verbs in `visual_gate.py` rather than a new script: it is the visual half of the gates,
+  and `npm test` already runs its fixtures. The art director is named by tier (main tier; the spec-only tier only on
+  the person's request), never by model id, as the shipped skill requires. Gated classes cannot decline the art
+  director (the owner's rule says any design work); `internal` may, with its reason.
+- Open. Merge into `main` and the `v1.128.0` tag plus npm publish: `main` is what the plugin marketplace serves, so
+  merging ships to users; this dispatch session had no person and stops before that. The release train orders it
+  after the open PRs that hold 1.122.0 to 1.127.0 (a rebase renumbers the guard count and the version if they land
+  first).
+- Next task. Rebase the branch on `main` when the train reaches it, rerun `npm test`, merge, tag `v1.128.0`, confirm
+  `npm view task-pipeline-skill version`, then answer board request 4a1b2e11 with the published version.
+
 ## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
 
 - **Closed (rerun, 2026-11-30).** The gate the entry below lists as open ran later on head `5538243`:

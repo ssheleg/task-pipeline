@@ -350,85 +350,64 @@ exit 0
 
 ## A ratchet prices the rule, not the exception
 
-A floor that counts assertions is a floor that can be lowered by improving the code, if
-the assertions are attached to the wrong things.
+A floor that counts assertions can be lowered by improving the code, if the assertions
+sit on the wrong things. Measured: a coverage check asserted once per exception and
+skipped the ordinary case, so collapsing four kept values, **the remediation the
+requirement names first**, dropped the count by four and turned the suite red on the
+stricter answer; a legitimate lowering and a deleted requirement became
+indistinguishable.
 
-Measured: a coverage check called `check()` once per *exception* — a silent value, a kept
-value, a promise — and simply `continue`d on the ordinary case. Collapsing four kept
-values, **the remediation the requirement names first**, therefore dropped the count by
-four against its floor and turned the suite red on the stricter answer. The only way
-through was lowering a ratchet whose own reason says a falling count is how a deleted
-requirement hides — so a legitimate lowering and the failure the floor exists to catch
-became indistinguishable.
+**One assertion per subject examined, whatever its verdict.** The floor then follows
+the corpus size, not its exceptions, and the right fix never lowers it.
 
-**One assertion per subject examined, whatever its verdict.** The ordinary case asserts
-too. Then the floor is a function of how large the corpus is, not of how many exceptions
-it happens to contain, and doing the right thing can never lower it.
-
-**And measure the floor after the last edit, not before it.** Read the count, keep
-editing, restate the count you read — every floor set that way sits below the true one,
-and a floor is a minimum, so nothing ever says so. Where the gate cannot enforce
-equality — it must not, or the ratchet stops allowing growth — it can still **print the
-gap**: `floor 4026, ran 4027: 1 check is not pinned` turns a silent difference into a
-visible one for the cost of one line.
+**And measure the floor after the last edit, not before it.** A floor read early sits
+below the true one and nothing says so. Where the gate must not enforce equality, it
+can still **print the gap**: `floor 4026, ran 4027: 1 check is not pinned`.
 
 ## Run the whole suite locally before you push the tag
 
-Not a preference: an arithmetic. A release workflow that runs the full suite takes
-twenty-five to forty minutes per round, and it reports one failure at a time. The same
-suite on the machine that wrote the change takes twelve and reports all of them at once.
+Arithmetic, not preference: the release workflow's full suite takes twenty-five to forty
+minutes a round and reports one failure at a time; locally it takes twelve and reports
+all of them.
 
-**A green local suite is not evidence until you know which checks LOOKED.** This
-instruction failed on its own release: the local run was green, CI was not, and the
-difference was a precondition asking `os.path.isdir(".git")` — false in a submodule
-checkout, where `.git` is a *file* holding a gitdir pointer. One check switched itself
-off in the only checkout the family is developed in, silently, and had been doing so
-since it was written. The repository had recorded that class **twice** already, in two
-other files, and this instance was missed both times: knowing a class is not sweeping
-it. Two consequences, and the second is the general one:
+**A green local suite is not evidence until you know which checks LOOKED.** This rule
+failed on its own release: a precondition asked `os.path.isdir(".git")`, false in a
+submodule checkout where `.git` is a file, so one check switched itself off, silently,
+in the only checkout the family is developed in. The class was already recorded
+twice elsewhere: knowing a class is not sweeping it. So:
 
 - ask `exists`, never `isdir`, of anything named `.git`;
-- **a precondition that fails must disclose, not skip.** Where a check cannot run, it
-  appends to the unlooked list and the run prints it. A check guarded by a bare `and`
-  evaporates without a line of output, which is the one thing this file's own canon
-  forbids — and it evaporates most reliably in the environment its authors use.
+- **a precondition that fails must disclose, not skip.** A check that cannot run appends
+  to the unlooked list and the run prints it; a check guarded by a bare `and` evaporates
+  without output, most reliably in its authors' environment.
 
-The rule has a second half, and it is the one that makes it stick: **a tag is the only
-thing that runs some checks.** A branch push cannot see a tag that does not exist yet, so
-the tag-ancestry check, the version-sync check and the run-stamp check have no earlier
-opportunity to fire. Locally, run them the way the release does — against the tree you are
-about to tag, with the suite the release claims.
+**A tag is the only thing that runs some checks.** A branch push cannot see a tag not
+yet made, so tag ancestry, version sync and the run stamp fire nowhere earlier. Run them
+locally the way the release does, against the tree you are about to tag.
 
 ## A ratchet's matcher is itself a check, and it needs a near-miss
 
-Reported from another project through `retro.publish`, and it is the neighbour
-probe's own class ([`probing.md`](https://github.com/ssheleg/task-pipeline/blob/main/plugins/task-pipeline/skills/task-pipeline/references/probing.md) → *The neighbour probe*) arrived at
-independently — which is the strongest evidence either has.
+Reported from another project through `retro.publish`: the neighbour probe's class
+([`probing.md`](https://github.com/ssheleg/task-pipeline/blob/main/plugins/task-pipeline/skills/task-pipeline/references/probing.md) → *The neighbour probe*), reached independently. A ratchet
+held a coverage debt (the shape [`audit.md`](https://github.com/ssheleg/task-pipeline/blob/main/plugins/task-pipeline/skills/task-pipeline/references/audit.md) asks for) and counted a unit
+covered when its identifier appeared **anywhere** in the tests; identifiers were
+path-like prefixes of one another, so every parent was credited with its child's
+coverage.
 
-A run built a ratchet to hold a coverage debt: a list of units with no test, a guard that
-fails when the list grows, a count printed at the gate. Exactly the shape
-[`audit.md`](https://github.com/ssheleg/task-pipeline/blob/main/plugins/task-pipeline/skills/task-pipeline/references/audit.md) asks for instead of a deferred TODO. The guard decided whether a
-unit was covered by asking whether its identifier appeared **anywhere** in the test
-corpus. The identifiers were path-like and many were prefixes of longer ones, so every
-unit that happened to be the parent of another was credited with its child's coverage.
+**A ratchet whose matcher is looser than its subject shrinks itself**: it reports
+progress for work nobody did, and since nobody re-derives a trusted ratchet, the error
+compounds. Both existing rules held (the ratchet was printed and had gone red when the
+list grew); neither asked whether the matcher tells its subject from a near neighbour.
 
-**A ratchet whose matcher is looser than its subject shrinks itself.** It reports progress
-for work nobody did, and because a ratchet is trusted precisely so that nobody re-derives
-it, the error compounds for as long as the ratchet exists.
+**So before a ratchet is kept, feed its matcher a near-miss it must reject**: the
+prefix, the parent, the name in a comment or an import, the longer extension. Red on a
+real change proves it **reacts**; green on a look-alike proves it **discriminates**,
+and only the second makes its number worth trusting.
 
-Both existing rules were satisfied. The ratchet was printed. The guard had been seen going
-red when the list grew. Neither asks whether the matcher can tell its subject from a near
-neighbour, and that is the only question that would have caught it.
-
-**So before a ratchet is kept, feed its matcher a near-miss it must reject** — the prefix,
-the parent, the same name in a comment or an import, the longer extension. Seeing a guard
-go red on a real change proves it **reacts**; seeing it stay green on a look-alike proves
-it **discriminates**. Only the second makes its number worth trusting.
-
-**And when a matcher is corrected, re-derive the whole ratchet and print both numbers with
-the reason.** In the reporting project the corrected count was *identical* to the old one
-and the composition was not: rows credited falsely came back in as rows genuinely paid off
-went out. A single number with no delta reads as a run where nothing happened.
+**And when a matcher is corrected, re-derive the whole ratchet and print both numbers
+with the reason.** In the reporting project the corrected count was *identical* and the
+composition was not; a single number with no delta reads as a run where nothing
+happened.
 
 ## The false-positive budget
 

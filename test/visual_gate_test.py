@@ -235,6 +235,231 @@ def tokens_cases():
          and rep.get("css_only") == [] and rep.get("matched") == 5, rep or out)
 
 
+TEMPLATE = os.path.join(SKILL, "templates", "art-director.json")
+
+
+def art_record():
+    """The shipped template, filled in: the base every art director fixture plants into."""
+    doc = json.load(open(TEMPLATE, encoding="utf-8"))
+    doc["generator_family"] = "anthropic"
+    doc["brief"]["prompt"] = "a landing for the product, from one sentence"
+    for it in doc["iterations"]:
+        for seat, fam in zip(it["panel"], ("google", "openai", "meta")):
+            seat["family"] = fam
+        it["verdict"]["director"] = "art director on the main tier"
+    return doc
+
+
+def art_run(verb, doc, cls="flagship"):
+    return run(verb, write(f"art-{verb}-{len(os.listdir(TMP))}.json", json.dumps(doc)),
+               "--class", cls)
+
+
+def art_cases():
+    """`brief` (stage 3) and `verdict` (stage 10): the art director (references/art-director.md).
+
+    Each fixture plants one way an accept could be claimed without the protocol behind it."""
+    code, out = run("verdict", TEMPLATE, "--class", "flagship")
+    case("the unfilled template is refused: placeholders are not answers",
+         code == 1 and "generator_family" in out and "no model family" in out, out)
+    code, out = art_run("brief", art_record())
+    case("a filled brief passes and lists its open questions",
+         code == 0 and "audience, contacts" in out, out)
+    code, out = art_run("verdict", art_record())
+    case("the filled loop (iterate, then accept) passes", code == 0, out)
+
+    d = art_record()
+    del d["brief"]["answers"]["og"]
+    code, out = art_run("brief", d)
+    case("a typical question left unanswered fails the brief",
+         code == 1 and "brief.answers.og" in out, out)
+    d = art_record()
+    d["brief"]["open"] = ["contacts"]
+    code, out = art_run("brief", d)
+    case("audience taken by default and not open is a silent guess, refused",
+         code == 1 and "brief.answers.audience" in out, out)
+
+    d = art_record()
+    d["iterations"][1]["panel"] = d["iterations"][1]["panel"][:2]
+    code, out = art_run("verdict", d)
+    case("two judges are not a panel", code == 1 and "at least 3" in out, out)
+    d = art_record()
+    d["iterations"][1]["panel"][0]["family"] = "anthropic"
+    code, out = art_run("verdict", d)
+    case("a judge of the generator's family is refused",
+         code == 1 and "generator's" in out, out)
+    d = art_record()
+    d["iterations"][1]["panel"][1]["family"] = "google"
+    code, out = art_run("verdict", d)
+    case("one family in two seats is refused", code == 1 and "two seats" in out, out)
+    d = art_record()
+    d["iterations"][1]["panel"][2]["blind"] = False
+    code, out = art_run("verdict", d)
+    case("a judge who saw which model made the work is refused",
+         code == 1 and "blind" in out, out)
+
+    d = art_record()
+    d["iterations"][1]["checklist"]["fps"] = {"status": "unknown"}
+    code, out = art_run("verdict", d)
+    case("accept with a blocking item unknown is refused: unknown is never a pass",
+         code == 1 and "accept with blocking" in out and "fps" in out, out)
+    d = art_record()
+    del d["iterations"][1]["checklist"]["og_platforms"]
+    code, out = art_run("verdict", d)
+    case("a checklist item left out counts as open, not as passed",
+         code == 1 and "og_platforms" in out, out)
+    d = art_record()
+    d["iterations"][1]["checklist"]["ttfb"]["measured"] = 1200
+    code, out = art_run("verdict", d)
+    case("a pass measured over the TTFB budget is refused",
+         code == 1 and "over the budget" in out, out)
+    d = art_record()
+    d["iterations"][1]["checklist"]["mobile"]["evidence"] = ""
+    code, out = art_run("verdict", d)
+    case("a pass without evidence is refused", code == 1 and "no evidence" in out, out)
+    d = art_record()
+    d["iterations"][1]["verdict"]["disagreements"] = []
+    code, out = art_run("verdict", d)
+    case("an accept that leaves a disputed criterion undecided is refused",
+         code == 1 and "motion is disputed" in out, out)
+
+    d = art_record()
+    d["iterations"][0]["verdict"]["directives"] = []
+    code, out = art_run("verdict", d)
+    case("iterate with no directives is refused", code == 1 and "no directives" in out, out)
+    d = art_record()
+    d["iterations"][1]["applies"] = []
+    code, out = art_run("verdict", d)
+    case("an iteration that drops the previous directives is refused",
+         code == 1 and "applies" in out, out)
+    d = art_record()
+    d["iterations"][0]["verdict"]["decision"] = "accept"
+    d["iterations"][0]["checklist"]["contrast"]["status"] = "pass"
+    d["iterations"][0]["checklist"]["contrast"]["measured"] = 4.8
+    code, out = art_run("verdict", d)
+    case("an iteration after an accept is refused: iterations run only on the verdict",
+         code == 1 and "only on an iterate verdict" in out, out)
+    d = art_record()
+    d["iterations"] = d["iterations"][:1]
+    code, out = art_run("verdict", d)
+    case("a loop that ends on iterate is open, not accepted",
+         code == 1 and "loop is open" in out, out)
+    d = art_record()
+    first = d["iterations"][0]
+    d["iterations"] = [dict(json.loads(json.dumps(first)), n=k,
+                            **({"applies": ["contrast"]} if k > 1 else {}))
+                       for k in range(1, 6)]
+    code, out = art_run("verdict", d)
+    case("five iterations ending on iterate: the last verdict stands and fails",
+         code == 1 and "limit of 5" in out, out)
+    d["iterations"].append(dict(d["iterations"][-1], n=6))
+    code, out = art_run("verdict", d)
+    case("a sixth iteration is refused", code == 1 and "at most 5" in out, out)
+    d = art_record()
+    d["iterations"][1]["verdict"].update(decision="reject", reason="")
+    code, out = art_run("verdict", d)
+    case("a reject with no reason is refused, and a reject never passes",
+         code == 1 and "reject with no reason" in out, out)
+    d = art_record()
+    d["iterations"][1]["verdict"]["hero_replaced"] = True
+    code, out = art_run("verdict", d)
+    case("a replaced hero with no written reason is refused",
+         code == 1 and "hero image was replaced" in out, out)
+
+    d = art_record()
+    d["budgets"] = {"ttfb_ms": 5000, "fps": 1, "contrast": 1}
+    d["iterations"][1]["checklist"]["ttfb"]["measured"] = 4000
+    d["iterations"][1]["checklist"]["fps"]["measured"] = 5
+    code, out = art_run("verdict", d)
+    case("a record cannot loosen its own budgets",
+         code == 1 and "over the budget of 800" in out and "under the floor of 50" in out, out)
+    for shape in ("1200", None):
+        d = art_record()
+        if shape is None:
+            del d["iterations"][1]["checklist"]["ttfb"]["measured"]
+        else:
+            d["iterations"][1]["checklist"]["ttfb"]["measured"] = shape
+        code, out = art_run("verdict", d)
+        case(f"a ttfb pass with measured {shape!r} has no measurement against its budget",
+             code == 1 and "ttfb passes with no numeric measurement" in out, out)
+    d = art_record()
+    d["iterations"][1]["checklist"]["hero_kept"]["status"] = "fail"
+    code, out = art_run("verdict", d)
+    case("a hero the checklist says was not kept owes the written reason too",
+         code == 1 and "hero image was replaced" in out, out)
+    for path, bad in ((("iterations", 1, "verdict", "disagreements"), 5),
+                      (("iterations", 1, "verdict", "disagreements"),
+                       [{"criterion": ["motion"], "reason": "r"}]),
+                      (("iterations", 0, "verdict", "directives"), 7),
+                      (("iterations", 0, "verdict", "directives"),
+                       [{"criterion": ["contrast"], "change": "x"}]),
+                      (("iterations", 1, "applies"), 3),
+                      (("iterations", 1, "applies"), [["contrast"]]),
+                      (("iterations", 1, "applies"), {"contrast": 1}),
+                      (("iterations", 0, "n"), True),
+                      (("iterations", 1, "verdict", "hero_replaced"), "true"),
+                      (("iterations", 1, "panel", 0, "family"), ["google"])):
+        d = art_record()
+        node = d
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = bad
+        code, out = art_run("verdict", d)
+        case(f"a malformed {path[-1]} ({bad!r}) is refused in words, no traceback",
+             code == 1 and "Traceback" not in out, out)
+    def raw_run(doc, patch):
+        text = json.dumps(doc)
+        for a, b in patch:
+            assert a in text, a
+            text = text.replace(a, b, 1)
+        return run("verdict", write(f"art-raw-{len(os.listdir(TMP))}.json", text),
+                   "--class", "flagship")
+    d = art_record()
+    d["budgets"] = {"ttfb_ms": 801, "fps": 49, "contrast": 4.4}
+    d["iterations"][1]["checklist"]["ttfb"]["measured"] = 5000
+    code, out = raw_run(d, [('"ttfb_ms": 801', '"ttfb_ms": NaN'), ('"fps": 49', '"fps": NaN')])
+    case("a NaN budget is no budget: the default holds", code == 1 and "over the budget" in out, out)
+    for item in ("ttfb", "contrast"):
+        d = art_record()
+        d["iterations"][1]["checklist"][item]["measured"] = 12345
+        code, out = raw_run(d, [("12345", "NaN")])
+        case(f"a NaN {item} measurement is no measurement",
+             code == 1 and f"{item} passes with no numeric measurement" in out, out)
+    d = art_record()
+    d["iterations"][1]["checklist"]["ttfb"]["measured"] = 10 ** 400
+    code, out = art_run("verdict", d)
+    case("a 400-digit ttfb is over the budget, said in words, no traceback",
+         code == 1 and "over the budget" in out and "Traceback" not in out, out)
+    for item, val in (("ttfb", -5), ("contrast", 50)):
+        d = art_record()
+        d["iterations"][1]["checklist"][item]["measured"] = val
+        code, out = art_run("verdict", d)
+        case(f"{item} measured {val} is not a possible reading",
+             code == 1 and "not a possible reading" in out, out)
+    for dirs in ([{"criterion": "x"}], 7):
+        d = art_record()
+        d["iterations"][1]["verdict"]["directives"] = dirs
+        code, out = art_run("verdict", d)
+        case(f"an accept carrying malformed directives ({dirs!r}) is refused",
+             code == 1 and "Traceback" not in out and "directive" in out, out)
+    for brief in ("x", {"prompt": "p", "answers": {}, "open": ["audience", 3]}):
+        d = art_record()
+        d["brief"] = brief
+        code, out = art_run("brief", d)
+        case(f"a malformed brief ({str(brief)[:30]}) fails without a traceback",
+             code == 1 and "Traceback" not in out, out)
+
+    code, out = art_run("verdict", {"schema": "art-director/1", "declined": "a log viewer"},
+                        "product")
+    case("a product surface cannot decline the art director",
+         code == 1 and "cannot decline" in out, out)
+    code, out = art_run("verdict", {"schema": "art-director/1", "declined": "a log viewer"},
+                        "internal")
+    case("an internal surface may decline, with its reason", code == 0, out)
+    code, out = run("verdict", os.path.join(TMP, "absent.json"), "--class", "ad")
+    case("no record on an ad surface fails", code == 1 and "does not exist" in out, out)
+
+
 def main():
     # --- record: the floor, by class -------------------------------------------------
     full = write("full.md", record())
@@ -350,6 +575,7 @@ def main():
          code == 1 and "names no file" in out, out)
 
     tokens_cases()
+    art_cases()
 
     if failures:
         print(f"\n{len(failures)} failure(s)")

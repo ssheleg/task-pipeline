@@ -21,6 +21,16 @@
         the pack's token file and the reverse, and WEB code syntax, where set, names the
         property the file actually declares. No export is NOT_RUN (exit 3), never PASS
 
+    visual_gate.py brief    <art-director.json> --class <surface_class> [--json]
+        stage 3: the art director's one-prompt brief answers every typical question, by the
+        person or by the methodology's default, and leaves goal, audience and contacts
+        open (with the default that applies meanwhile) when nobody answered them
+    visual_gate.py verdict  <art-director.json> --class <surface_class> [--json]
+        stage 10: the art director's loop, read whole: three or more blind judges of
+        families other than the generator's per iteration, the measured checklist, a
+        verdict per iteration, iterations only on an iterate verdict, at most five, and
+        the last verdict an accept with no blocking item failed or unknown
+
 `<surface_class>` is the brief's stage-0 answer: flagship | product | internal | ad. It
 selects what each check owes (`references/stages.md` → stage 0, *The surface class*).
 
@@ -38,6 +48,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import math
 import os
 import re
 import shlex
@@ -81,6 +92,30 @@ STATUSES = ("PASS", "FAIL", "NOT_RUN", "BLOCKED")
 DEFAULT_TEXT = ("default", "base", "normal", "100%", "1x", "m", "medium", "large-off")
 RTL = re.compile(r"(?:^|[^a-z])(?:rtl|ar|he|fa|ur|yi)(?:$|[^a-z])", re.I)
 NARROW_PX = 400
+# The art director (`references/art-director.md`): one record per surface, `art-director/1`,
+# at `docs/design/<surface>/art-director.json`. The names match the agents database's
+# pattern `art-director` 1.0.0 (rule R67), so a host that vendors that pattern writes a
+# record this gate reads.
+ART_SCHEMA = "art-director/1"
+ART_QUESTIONS = ("goal", "audience", "hero", "tokens", "air", "typography", "motion", "themes",
+                 "mobile", "og", "speed", "accessibility", "reduced_motion", "seo_aeo",
+                 "analytics", "contacts", "ui_over_background")
+ART_OPEN = ("goal", "audience", "contacts")  # no default answers these: open, never a stop
+ART_SOURCES = ("person", "default")
+ART_CRITERIA = ("first_impression", "hierarchy", "typography", "air", "contrast", "motion",
+                "mobile", "brand", "clarity")
+# (item, blocking). A blocking item failed or unknown refuses an accept.
+ART_CHECKLIST = (("ttfb", True), ("fps", True), ("low_end", True), ("reduced_motion", True),
+                 ("contrast", True), ("mobile", True), ("og_variants", True),
+                 ("og_platforms", True), ("analytics", True), ("seo_aeo", True),
+                 ("tokens", True), ("hero_kept", False))
+ART_ITEM_STATUS = ("pass", "fail", "unknown")
+ART_DECISIONS = ("accept", "iterate", "reject")
+ART_MIN_JUDGES = 3
+ART_MAX_ITERATIONS = 5
+ART_DISPUTE = 0.3
+ART_BUDGETS = {"ttfb_ms": 800, "fps": 50, "contrast": 4.5}
+
 FIGMA_KEY = re.compile(r"figma\.com/(?:design|file|proto|board|make|slides)/([A-Za-z0-9]{10,})")
 
 
@@ -669,6 +704,305 @@ def cmd_tokens(a):
     return _emit(a, "tokens", "FAIL" if problems else "PASS", problems, notes, extra=rep)
 
 
+# --- the art director (art-director/1) -----------------------------------------
+
+def _text(v):
+    return isinstance(v, str) and bool(v.strip()) and not PLACEHOLDER.match(v.strip())
+
+
+def _num(v):
+    """A finite number: NaN compares false with every budget, so it is no measurement."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and (
+        isinstance(v, int) or math.isfinite(v))
+
+
+def _strs(v):
+    """The strings of a list; anything else is no list at all."""
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def art_brief_problems(doc):
+    """Every reason the one-prompt brief is not complete. Empty list = complete."""
+    problems = []
+    if doc.get("schema") != ART_SCHEMA:
+        problems.append(f"schema is {doc.get('schema')!r}, not {ART_SCHEMA!r}")
+    for key in ("surface", "generator_family"):
+        if not _text(doc.get(key)):
+            problems.append(f"`{key}` is missing: the record names its surface and the "
+                            "family of the model that generates the design")
+    brief = doc.get("brief")
+    if not isinstance(brief, dict):
+        return problems + ["`brief` is missing: the design starts from one prompt and "
+                           "its brief"]
+    if not _text(brief.get("prompt")):
+        problems.append("brief.prompt is empty: the person's one prompt is the brief's "
+                        "first line")
+    answers = brief.get("answers") if isinstance(brief.get("answers"), dict) else {}
+    opened = brief.get("open") if isinstance(brief.get("open"), list) else []
+    for q in answers:
+        if q not in ART_QUESTIONS:
+            problems.append(f"brief.answers.{q} is not one of the typical questions")
+    for q in ART_QUESTIONS:
+        a = answers.get(q)
+        if not isinstance(a, dict) or not _text(a.get("value")):
+            problems.append(f"brief.answers.{q} has no value: every typical question is "
+                            "answered, by the person or by the methodology's default")
+            continue
+        if a.get("source") not in ART_SOURCES:
+            problems.append(f"brief.answers.{q}.source is {a.get('source')!r}: say whether "
+                            "the person or the default answered it (person | default)")
+        elif q in ART_OPEN and a["source"] == "default" and q not in opened:
+            problems.append(f"brief.answers.{q} took a default nobody confirmed and is not "
+                            "in brief.open: it is an open question with its assumed "
+                            "default, never a silent guess and never a stop")
+    for q in opened:
+        if q not in ART_QUESTIONS:
+            problems.append(f"brief.open names {q!r}, which is not a typical question")
+    return problems
+
+
+def _seat_problems(n, panel, generator):
+    problems, families = [], []
+    if not isinstance(panel, list) or len(panel) < ART_MIN_JUDGES:
+        count = len(panel) if isinstance(panel, list) else 0
+        problems.append(f"iteration {n}: {count} judge(s); the panel needs at least "
+                        f"{ART_MIN_JUDGES}, one per model family")
+        panel = panel if isinstance(panel, list) else []
+    for i, seat in enumerate(panel, 1):
+        if not isinstance(seat, dict):
+            problems.append(f"iteration {n}, seat {i}: not an object")
+            continue
+        fam = seat.get("family").strip().lower() if isinstance(seat.get("family"), str) else ""
+        if not _text(fam):
+            problems.append(f"iteration {n}, seat {i}: no model family")
+        elif fam == generator:
+            problems.append(f"iteration {n}, seat {i}: family {fam!r} is the generator's; "
+                            "a judge never shares the family that made the work")
+        elif fam in families:
+            problems.append(f"iteration {n}, seat {i}: family {fam!r} holds two seats; one "
+                            "seat per family")
+        families.append(fam)
+        if seat.get("blind") is not True:
+            problems.append(f"iteration {n}, seat {i}: not marked blind; judges score from "
+                            "the screenshots without knowing which model made the work")
+        scores = seat.get("scores") if isinstance(seat.get("scores"), dict) else {}
+        for c in ART_CRITERIA:
+            if not _num(scores.get(c)) or not 0 <= scores[c] <= 1:
+                problems.append(f"iteration {n}, seat {i}: criterion {c} has no score "
+                                "from 0 to 1")
+    return problems
+
+
+def _disputed(panel):
+    out = []
+    seats = [s.get("scores") for s in panel if isinstance(s, dict)
+             and isinstance(s.get("scores"), dict)] if isinstance(panel, list) else []
+    for c in ART_CRITERIA:
+        vals = [s[c] for s in seats if _num(s.get(c))]
+        if len(vals) >= 2 and max(vals) - min(vals) >= ART_DISPUTE - 1e-9:
+            out.append(c)
+    return out
+
+
+def _checklist_problems(n, items, budgets):
+    problems, blocking_open = [], []
+    items = items if isinstance(items, dict) else {}
+    for name, blocking in ART_CHECKLIST:
+        it = items.get(name)
+        if not isinstance(it, dict) or it.get("status") not in ART_ITEM_STATUS:
+            problems.append(f"iteration {n}: checklist item {name} has no status "
+                            "(pass | fail | unknown); an item not measured is unknown")
+            if blocking:
+                blocking_open.append(name)
+            continue
+        st = it["status"]
+        if st == "pass" and not _text(it.get("evidence")):
+            problems.append(f"iteration {n}: checklist item {name} passes with no evidence; "
+                            "a pass is a measurement, an unmeasured item is unknown")
+        m = it.get("measured")
+        if st == "pass" and name in ("ttfb", "fps", "contrast") and not _num(m):
+            problems.append(f"iteration {n}: {name} passes with no numeric measurement "
+                            "against its budget")
+        if _num(m) and ((name == "ttfb" and m < 0) or (name == "fps" and m < 0)
+                        or (name == "contrast" and not 1 <= m <= 21)):
+            problems.append(f"iteration {n}: {name} measured {m} is not a possible reading")
+        elif st == "pass" and _num(m):
+            if name == "ttfb" and m > budgets["ttfb_ms"]:
+                problems.append(f"iteration {n}: ttfb passes at {m} ms over the budget of "
+                                f"{budgets['ttfb_ms']} ms")
+            if name == "fps" and m < budgets["fps"]:
+                problems.append(f"iteration {n}: fps passes at {m} under the floor of "
+                                f"{budgets['fps']}")
+            if name == "contrast" and m < budgets["contrast"] and not (
+                    it.get("large") is True and m >= 3):
+                problems.append(f"iteration {n}: contrast passes at {m}:1 under "
+                                f"{budgets['contrast']}:1 (3:1 only for large text and "
+                                "controls, marked large)")
+        if blocking and st != "pass":
+            blocking_open.append(name)
+    return problems, blocking_open
+
+
+def _verdict_problems(n, v, blocking_open, disputed, hero_kept=True):
+    problems = []
+    if not isinstance(v, dict):
+        return [f"iteration {n}: no verdict; every iteration ends in the art director's "
+                "verdict"]
+    d = v.get("decision")
+    if d not in ART_DECISIONS:
+        problems.append(f"iteration {n}: decision {d!r} is not accept, iterate or reject")
+    if not _text(v.get("director")):
+        problems.append(f"iteration {n}: the verdict names no art director")
+    if d == "accept":
+        if blocking_open:
+            problems.append(f"iteration {n}: accept with blocking checklist item(s) not "
+                            f"passed ({', '.join(blocking_open)}); an accept over an open "
+                            "blocking item is refused")
+        dis = v.get("disagreements") if isinstance(v.get("disagreements"), list) else []
+        decided = {x.get("criterion") for x in dis if isinstance(x, dict)
+                   and isinstance(x.get("criterion"), str) and _text(x.get("reason"))}
+        for c in disputed:
+            if c not in decided:
+                problems.append(f"iteration {n}: criterion {c} is disputed (seats span "
+                                f"{ART_DISPUTE} or more) and the accept does not decide it "
+                                "with a reason")
+    dirs = v.get("directives")
+    if d == "iterate" or dirs not in (None, []):
+        if d == "iterate" and (not isinstance(dirs, list) or not dirs):
+            problems.append(f"iteration {n}: iterate with no directives; the next "
+                            "iteration changes only what the directives name")
+        elif not isinstance(dirs, list):
+            problems.append(f"iteration {n}: directives is not a list")
+        else:
+            for j, x in enumerate(dirs, 1):
+                if not isinstance(x, dict) or not isinstance(x.get("criterion"), str) \
+                        or x["criterion"] not in ART_CRITERIA or not _text(x.get("change")):
+                    problems.append(f"iteration {n}, directive {j}: names no criterion "
+                                    "and change")
+    if d == "reject" and not _text(v.get("reason")):
+        problems.append(f"iteration {n}: reject with no reason")
+    hr = v.get("hero_replaced", False)
+    if not isinstance(hr, bool):
+        problems.append(f"iteration {n}: hero_replaced is {hr!r}, not true or false")
+    if (hr is not False or not hero_kept) and not _text(v.get("hero_reason")):
+        problems.append(f"iteration {n}: the hero image was replaced with no written "
+                        "reason; the main image is kept unless the art director says why")
+    return problems
+
+
+def art_verdict_report(doc, surface_class):
+    """(verdict, problems, notes) for the art director's whole loop at acceptance."""
+    if _text(doc.get("declined")):
+        if surface_class in GATED:
+            return "FAIL", [f"a {surface_class} surface cannot decline the art director: "
+                            "design work on it ends in the art director's verdict"], []
+        return "PASS", [], ["declined on an internal surface, with its reason"]
+    problems = art_brief_problems(doc)
+    notes = []
+    generator = str(doc.get("generator_family") or "").strip().lower()
+    budgets = dict(ART_BUDGETS)
+    if isinstance(doc.get("budgets"), dict):
+        # A record may tighten its budgets, never loosen them: the work under judgement
+        # does not set its own bar.
+        b = doc["budgets"]
+        if _num(b.get("ttfb_ms")):
+            budgets["ttfb_ms"] = min(b["ttfb_ms"], ART_BUDGETS["ttfb_ms"])
+        for k in ("fps", "contrast"):
+            if _num(b.get(k)):
+                budgets[k] = max(b[k], ART_BUDGETS[k])
+    its = doc.get("iterations")
+    if not isinstance(its, list) or not its:
+        return "FAIL", problems + ["no iterations: a design is judged and given a verdict "
+                                   "at least once"], notes
+    if len(its) > ART_MAX_ITERATIONS:
+        problems.append(f"{len(its)} iterations; at most {ART_MAX_ITERATIONS}")
+    prev_dirs = None
+    for k, it in enumerate(its, 1):
+        if not isinstance(it, dict):
+            problems.append(f"iteration {k}: not an object")
+            continue
+        if not _num(it.get("n")) or it.get("n") != k:
+            problems.append(f"iteration {k}: numbered {it.get('n')!r}; iterations are "
+                            "numbered 1, 2, 3 in order")
+        if prev_dirs is not None:
+            applies = set(_strs(it.get("applies")))
+            missing = [c for c in prev_dirs if c not in applies]
+            if missing:
+                problems.append(f"iteration {k}: does not carry the previous directives "
+                                f"({', '.join(missing)}) in `applies`")
+        problems += _seat_problems(k, it.get("panel"), generator)
+        cl_problems, blocking_open = _checklist_problems(k, it.get("checklist"), budgets)
+        problems += cl_problems
+        v = it.get("verdict")
+        cl = it.get("checklist") if isinstance(it.get("checklist"), dict) else {}
+        hk = cl.get("hero_kept") if isinstance(cl.get("hero_kept"), dict) else {}
+        problems += _verdict_problems(k, v, blocking_open, _disputed(it.get("panel")),
+                                      hero_kept=hk.get("status") == "pass")
+        d = v.get("decision") if isinstance(v, dict) else None
+        if k < len(its) and d != "iterate":
+            problems.append(f"iteration {k + 1} exists after a {d!r} verdict; a new "
+                            "iteration starts only on an iterate verdict")
+        dirs = v.get("directives") if isinstance(v, dict) else None
+        prev_dirs = [x["criterion"] for x in (dirs if isinstance(dirs, list) else [])
+                     if isinstance(x, dict) and isinstance(x.get("criterion"), str)] \
+            if d == "iterate" else None
+    last = its[-1].get("verdict") if isinstance(its[-1], dict) else None
+    d = last.get("decision") if isinstance(last, dict) else None
+    if d == "iterate":
+        if len(its) >= ART_MAX_ITERATIONS:
+            problems.append(f"the limit of {ART_MAX_ITERATIONS} iterations is reached and "
+                            "the last verdict, iterate, stands: the surface is not "
+                            "accepted; file it on the board with the directives")
+        else:
+            problems.append(f"the loop is open: iteration {len(its)} ended on iterate")
+    elif d == "reject":
+        problems.append("the art director rejected the work: "
+                        + str(last.get("reason") or "no reason"))
+    notes.append(f"iterations {len(its)}/{ART_MAX_ITERATIONS}, last verdict {d}")
+    return ("FAIL" if problems else "PASS"), problems, notes
+
+
+def _load_art(a, check):
+    try:
+        doc = json.load(open(a.path, encoding="utf-8"))
+    except OSError:
+        if a.surface_class == "internal":
+            return None, _emit(a, check, "PASS", [], ["no art director record; owed on "
+                                                       "flagship, product and ad"])
+        return None, _emit(a, check, "FAIL", [f"{a.path} does not exist: design work on a "
+                                              f"{a.surface_class} surface keeps an art "
+                                              "director record"], [])
+    except ValueError as e:
+        print(f"visual_gate: cannot read {a.path} ({type(e).__name__})", file=sys.stderr)
+        return None, 2
+    if not isinstance(doc, dict):
+        print(f"visual_gate: {a.path} is not a JSON object", file=sys.stderr)
+        return None, 2
+    return doc, None
+
+
+def cmd_brief(a):
+    doc, code = _load_art(a, "brief")
+    if doc is None:
+        return code
+    if _text(doc.get("declined")):
+        verdict, problems, notes = art_verdict_report(doc, a.surface_class)
+        return _emit(a, "brief", verdict, problems, notes)
+    problems = art_brief_problems(doc)
+    brief = doc.get("brief") if isinstance(doc.get("brief"), dict) else {}
+    opened = _strs(brief.get("open"))
+    notes = [f"open questions: {', '.join(opened) if opened else 'none'}"]
+    return _emit(a, "brief", "FAIL" if problems else "PASS", problems, notes)
+
+
+def cmd_verdict(a):
+    doc, code = _load_art(a, "verdict")
+    if doc is None:
+        return code
+    verdict, problems, notes = art_verdict_report(doc, a.surface_class)
+    return _emit(a, "verdict", verdict, problems, notes)
+
+
 EXIT = {"PASS": 0, "FAIL": 1, "NOT_RUN": 3}
 
 
@@ -719,9 +1053,16 @@ def main(argv):
                    help="the variable export (get_variable_defs JSON, or the REST export)")
     t.add_argument("--css", required=True, help="the pack's token file")
     t.add_argument("--json", action="store_true")
+    for name, hlp in (("brief", "stage 3: the art director's one-prompt brief"),
+                      ("verdict", "stage 10: the art director's loop and final verdict")):
+        x = sub.add_parser(name, help=hlp)
+        x.add_argument("path")
+        x.add_argument("--class", dest="surface_class", required=True, choices=SURFACE_CLASSES)
+        x.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     return {"record": cmd_record, "sheet": cmd_sheet, "lint": cmd_lint,
-            "filekeys": cmd_filekeys, "tokens": cmd_tokens}[a.cmd](a)
+            "filekeys": cmd_filekeys, "tokens": cmd_tokens, "brief": cmd_brief,
+            "verdict": cmd_verdict}[a.cmd](a)
 
 
 if __name__ == "__main__":

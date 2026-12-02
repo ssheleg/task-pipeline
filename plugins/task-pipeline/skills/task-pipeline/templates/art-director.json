@@ -1,0 +1,342 @@
+{
+ "schema": "art-director/1",
+ "note": "One record per surface at docs/design/<surface>/art-director.json (references/art-director.md). Stage 3: `visual_gate.py brief <file> --class <c>` reads the brief; stage 10: `visual_gate.py verdict <file> --class <c>` reads the whole loop. The brief answers every typical question: the person's words win (source person), every other answer is the methodology's default below (source default); goal, audience and contacts without an answer stay in brief.open with the default that applies meanwhile. Each iteration: three or more judges, one per model family, none of the generator's family, blind, each scoring every criterion from 0 to 1; the measured checklist (pass needs evidence, an item not measured is unknown, unknown is never a pass); the art director's verdict: accept (refused with a blocking item failed or unknown; a criterion whose seats span 0.3 or more is decided in disagreements with its reason), iterate (directives, each a criterion and a change; the next iteration lists those criteria in applies) or reject (with its reason). At most five iterations; a hero replaced needs hero_reason. The art director runs on the main tier, never the spec-only tier unless the person asks. The values below are an example; replace them.",
+ "surface": "landing",
+ "generator_family": "<family of the model that generated the design>",
+ "budgets": {
+  "ttfb_ms": 800,
+  "fps": 50,
+  "contrast": 4.5
+ },
+ "brief": {
+  "prompt": "<the person's one prompt, verbatim>",
+  "answers": {
+   "goal": {
+    "value": "a landing that makes a visitor want to try the product",
+    "source": "person"
+   },
+   "audience": {
+    "value": "the project's personas (docs/ux) or the order's words",
+    "source": "default"
+   },
+   "hero": {
+    "value": "one main image carries the first impression; iterations keep and improve it, never replace it without the art director's written reason",
+    "source": "default"
+   },
+   "tokens": {
+    "value": "the company's brand pack is the one source of tokens (colour, type, spacing, radius, motion) for every site of the company; no value hand-copied",
+    "source": "default"
+   },
+   "air": {
+    "value": "an 8-point spacing scale; generous section rhythm; one idea per screen",
+    "source": "default"
+   },
+   "typography": {
+    "value": "two families at most from the brand pack; a modular scale; readable line length (45 to 75 characters)",
+    "source": "default"
+   },
+   "motion": {
+    "value": "motion serves the first impression and the hierarchy; every animation has a calm fallback",
+    "source": "default"
+   },
+   "themes": {
+    "value": "light and dark from the same tokens",
+    "source": "default"
+   },
+   "mobile": {
+    "value": "designed for the phone first and made stronger there, not shrunk: the hero, the call to action and the contacts within the first two screens",
+    "source": "default"
+   },
+   "og": {
+    "value": "two preview (OG) variants, each checked as rendered in Telegram, X and LinkedIn",
+    "source": "default"
+   },
+   "speed": {
+    "value": "TTFB at most 800 ms; at least 50 FPS on a mid phone; the scene simplified on weak devices",
+    "source": "default"
+   },
+   "accessibility": {
+    "value": "WCAG 2.2 AA: text contrast at least 4.5:1 measured on the real background, 3:1 for large text and controls; keyboard reachable",
+    "source": "default"
+   },
+   "reduced_motion": {
+    "value": "prefers-reduced-motion honoured: the scene stills, transitions become fades",
+    "source": "default"
+   },
+   "seo_aeo": {
+    "value": "one question per page, the answer extractable without JavaScript, titles, descriptions and structured data in the first pass",
+    "source": "default"
+   },
+   "analytics": {
+    "value": "the event catalogue's events wired in the first pass, end to end (view, primary action, contact)",
+    "source": "default"
+   },
+   "contacts": {
+    "value": "the project's public contacts from its brand pack facts",
+    "source": "default"
+   },
+   "ui_over_background": {
+    "value": "a crisp UI layer over the atmospheric background: every element keeps its contrast on the most complex part of the background",
+    "source": "default"
+   }
+  },
+  "open": [
+   "audience",
+   "contacts"
+  ]
+ },
+ "iterations": [
+  {
+   "n": 1,
+   "panel": [
+    {
+     "judge": "seat-1",
+     "family": "<judge family 1>",
+     "blind": true,
+     "scores": {
+      "first_impression": 0.7,
+      "hierarchy": 0.7,
+      "typography": 0.7,
+      "air": 0.7,
+      "contrast": 0.4,
+      "motion": 0.7,
+      "mobile": 0.7,
+      "brand": 0.7,
+      "clarity": 0.7
+     },
+     "notes": "what the seat saw, in a sentence"
+    },
+    {
+     "judge": "seat-2",
+     "family": "<judge family 2>",
+     "blind": true,
+     "scores": {
+      "first_impression": 0.72,
+      "hierarchy": 0.72,
+      "typography": 0.72,
+      "air": 0.72,
+      "contrast": 0.5,
+      "motion": 0.72,
+      "mobile": 0.72,
+      "brand": 0.72,
+      "clarity": 0.72
+     },
+     "notes": "what the seat saw, in a sentence"
+    },
+    {
+     "judge": "seat-3",
+     "family": "<judge family 3>",
+     "blind": true,
+     "scores": {
+      "first_impression": 0.68,
+      "hierarchy": 0.68,
+      "typography": 0.68,
+      "air": 0.68,
+      "contrast": 0.45,
+      "motion": 0.68,
+      "mobile": 0.68,
+      "brand": 0.68,
+      "clarity": 0.68
+     },
+     "notes": "what the seat saw, in a sentence"
+    }
+   ],
+   "checklist": {
+    "ttfb": {
+     "status": "pass",
+     "measured": 420,
+     "evidence": "test stand, 5 runs, median"
+    },
+    "fps": {
+     "status": "pass",
+     "measured": 58,
+     "evidence": "mid phone profile, 30 s of the hero scene"
+    },
+    "low_end": {
+     "status": "pass",
+     "evidence": "low-end emulation: particles off, static gradient"
+    },
+    "reduced_motion": {
+     "status": "pass",
+     "evidence": "run with prefers-reduced-motion: scene still, fades only"
+    },
+    "contrast": {
+     "status": "fail",
+     "measured": 3.2,
+     "evidence": "hero headline over the bright core, real render"
+    },
+    "mobile": {
+     "status": "pass",
+     "evidence": "phone capture: hero, action and contacts within two screens"
+    },
+    "og_variants": {
+     "status": "pass",
+     "evidence": "og-a.png, og-b.png"
+    },
+    "og_platforms": {
+     "status": "pass",
+     "evidence": "previews captured in Telegram, X and LinkedIn"
+    },
+    "analytics": {
+     "status": "pass",
+     "evidence": "view, primary action and contact events read back in the analytics debug view"
+    },
+    "seo_aeo": {
+     "status": "pass",
+     "evidence": "titles, descriptions, JSON-LD, answer readable with JavaScript off"
+    },
+    "tokens": {
+     "status": "pass",
+     "evidence": "design lint: no value outside the brand pack"
+    },
+    "hero_kept": {
+     "status": "pass",
+     "evidence": "same hero scene, sharper"
+    }
+   },
+   "verdict": {
+    "decision": "iterate",
+    "director": "<art director, main tier>",
+    "directives": [
+     {
+      "criterion": "contrast",
+      "change": "a scrim under the headline over the bright core; keep the scene"
+     }
+    ],
+    "disagreements": [],
+    "reason": "",
+    "hero_replaced": false,
+    "hero_reason": "",
+    "at": "2026-12-02T10:00Z"
+   }
+  },
+  {
+   "n": 2,
+   "applies": [
+    "contrast"
+   ],
+   "panel": [
+    {
+     "judge": "seat-1",
+     "family": "<judge family 1>",
+     "blind": true,
+     "scores": {
+      "first_impression": 0.8,
+      "hierarchy": 0.8,
+      "typography": 0.8,
+      "air": 0.8,
+      "contrast": 0.8,
+      "motion": 0.9,
+      "mobile": 0.8,
+      "brand": 0.8,
+      "clarity": 0.8
+     },
+     "notes": "what the seat saw, in a sentence"
+    },
+    {
+     "judge": "seat-2",
+     "family": "<judge family 2>",
+     "blind": true,
+     "scores": {
+      "first_impression": 0.82,
+      "hierarchy": 0.82,
+      "typography": 0.82,
+      "air": 0.82,
+      "contrast": 0.82,
+      "motion": 0.55,
+      "mobile": 0.82,
+      "brand": 0.82,
+      "clarity": 0.82
+     },
+     "notes": "what the seat saw, in a sentence"
+    },
+    {
+     "judge": "seat-3",
+     "family": "<judge family 3>",
+     "blind": true,
+     "scores": {
+      "first_impression": 0.79,
+      "hierarchy": 0.79,
+      "typography": 0.79,
+      "air": 0.79,
+      "contrast": 0.79,
+      "motion": 0.7,
+      "mobile": 0.79,
+      "brand": 0.79,
+      "clarity": 0.79
+     },
+     "notes": "what the seat saw, in a sentence"
+    }
+   ],
+   "checklist": {
+    "ttfb": {
+     "status": "pass",
+     "measured": 420,
+     "evidence": "test stand, 5 runs, median"
+    },
+    "fps": {
+     "status": "pass",
+     "measured": 58,
+     "evidence": "mid phone profile, 30 s of the hero scene"
+    },
+    "low_end": {
+     "status": "pass",
+     "evidence": "low-end emulation: particles off, static gradient"
+    },
+    "reduced_motion": {
+     "status": "pass",
+     "evidence": "run with prefers-reduced-motion: scene still, fades only"
+    },
+    "contrast": {
+     "status": "pass",
+     "measured": 5.1,
+     "evidence": "minimum over the hero's brightest region, real render"
+    },
+    "mobile": {
+     "status": "pass",
+     "evidence": "phone capture: hero, action and contacts within two screens"
+    },
+    "og_variants": {
+     "status": "pass",
+     "evidence": "og-a.png, og-b.png"
+    },
+    "og_platforms": {
+     "status": "pass",
+     "evidence": "previews captured in Telegram, X and LinkedIn"
+    },
+    "analytics": {
+     "status": "pass",
+     "evidence": "view, primary action and contact events read back in the analytics debug view"
+    },
+    "seo_aeo": {
+     "status": "pass",
+     "evidence": "titles, descriptions, JSON-LD, answer readable with JavaScript off"
+    },
+    "tokens": {
+     "status": "pass",
+     "evidence": "design lint: no value outside the brand pack"
+    },
+    "hero_kept": {
+     "status": "pass",
+     "evidence": "same hero scene, sharper"
+    }
+   },
+   "verdict": {
+    "decision": "accept",
+    "director": "<art director, main tier>",
+    "directives": [],
+    "disagreements": [
+     {
+      "criterion": "motion",
+      "decision": "kept",
+      "reason": "the slow drift is the signature moment; reduced motion stills it"
+     }
+    ],
+    "reason": "",
+    "hero_replaced": false,
+    "hero_reason": "",
+    "at": "2026-12-02T11:00Z"
+   }
+  }
+ ]
+}

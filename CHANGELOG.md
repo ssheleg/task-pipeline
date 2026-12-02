@@ -1,3 +1,37 @@
+## v1.128.0: the art director, a design from one prompt judged by three families and decided by one verdict (R67)
+
+Guards: 541 → **543** (1.121.0 brought 541; this version adds 2).
+
+The owner's standing rule of 2026-12-01 ~23:03 UTC, relayed by the Fabric CEO with the agents database's request
+e0c1cc52 (board request 4a1b2e11): every design work gets an art director who gives the final verdict over judges of
+different model families, and the harness starts design from one prompt («чтобы не в несколько промптов, а сразу в
+один промпт»). In the agents database it is rule R67, decision D-141, pattern `art-director` 1.0.0 and
+`playbooks/design-methodology.md`; this release makes it a gate of every node that changes what a person sees.
+
+- `references/art-director.md` (new): the protocol. Stage 3 writes the one-prompt brief (the person's words win, every
+  other typical question takes the template's default: brand-pack tokens, air, typography, motion with a calm
+  fallback, light and dark, phone first, two OG variants, TTFB at most 800 ms, at least 50 FPS, low-end simplification,
+  reduced motion, contrast 4.5:1 on the real background, SEO and AEO, analytics, contacts; goal, audience and contacts
+  nobody answered stay open with the default that applies, never a stop). Stage 10 reads the loop: three or more blind
+  judges per iteration, one per family, none of the generator's; the measured checklist where unmeasured is
+  `unknown` and never a pass; the verdict accept, iterate with directives or reject; iterations only on an iterate
+  verdict, carrying its directives and the hero image; at most five. The art director runs on the main tier, the
+  spec-only tier only when the person asks (the CEO's correction to the base's first variant).
+- `scripts/visual_gate.py brief` and `verdict` (new verbs) check `docs/design/<surface>/art-director.json`, a filled
+  copy of the new `templates/art-director.json` (`art-director/1`, field names matching the base's pattern so a host
+  that vendors it writes a record this gate reads). Owed on `flagship`, `product` and `ad`; `internal` may decline with
+  its reason, a gated class cannot. 49 fixtures in `test/visual_gate_test.py`, each planting one way an accept could
+  be claimed without the protocol behind it. A record may tighten its budgets, never loosen them; a pass on
+  `ttfb`, FPS or contrast needs a finite, possible measurement (NaN is none); a malformed field is refused in words, never a traceback
+  (the fixes of two blind unit review rounds before the first commit).
+- The verdict lives in the node's ledger: an `art:` line per verdict in `templates/run.md`, carried by
+  `scripts/stage_checkpoint.py` into the checkpoint of the stage it names (1 case in `test/stage_checkpoint_test.py`).
+- Wired into stage 3, stage 10, the doctrine map, the portability manifest, the `visual` certification tier, the
+  pipeline example's stage 3 and 10 checks and the README. Two negative self-tests: an accept over an open blocking
+  item, and the doctrine unrouted from `SKILL.md`.
+- `references/gates.md`: three narrative sections tightened (no rule dropped) to keep the prompt-lint word ratchet
+  below its baseline with the new doctrine in.
+
 ## v1.121.0: W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 
 Guards: 541 → **541** (1.120.0 brought 541; this version adds none).

@@ -24,7 +24,7 @@ owner: session <session-id> - <ISO-8601>
 
 ## `read:`: which doctrine this run actually opened
 
-The bundle is 61 reference files and nothing recorded which of them a run read, so **a
+The bundle is 62 reference files and nothing recorded which of them a run read, so **a
 skipped file and a read one were indistinguishable**: the class every guard in this
 pipeline exists to catch, left standing over the doctrine itself.
 
@@ -52,7 +52,7 @@ same claim one level down.
 |---|---|---|
 | `unmeasured; no run ledger` | there is no ledger | nothing to read from |
 | `unmeasured; the ledger carries no read: lines` | the hook is absent, **or** the run opened no doctrine | two opposite facts, and the ledger cannot separate them, so neither is claimed |
-| `N of 61 reference files read; unattested`, then each unread one | the hook is installed and fired | the count alone says there is a gap, not where, and `unattested` says the ledger cannot name who wrote the lines |
+| `N of 62 reference files read; unattested`, then each unread one | the hook is installed and fired | the count alone says there is a gap, not where, and `unattested` says the ledger cannot name who wrote the lines |
 
 **It is a disclosure: no floor, no direction, never a target.** A run that needs four files
 and reads four is not worse than one that reads thirty; and the moment the number becomes
@@ -80,6 +80,7 @@ event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8
 event: archived - not closed - session <session-id> - <ISO-8601>
 event: memory - <detail> - <ISO-8601>
 review: <stage id> - surface <name> - rounds <N> - <returned|approved|unresolved> - <ISO-8601>
+art: <stage id> - surface <name> - iteration <n>/5 - <accept|iterate|reject> - <ISO-8601>
 finding: <id> - blocking:B<n> | deferred:B-NNN | noise - round <N> - base-repro yes|no|n/a
 round: <N> - <reading> - new blocking <k>
 agents: <N> - <most sub-agents running at once in round N>
@@ -130,6 +131,8 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   into the checkpoint of the stage it names, and stage 10 copies the last one per surface
   into the acceptance file. **It is a measurement, never a target**: a number of passes to
   beat is an instruction to stop showing the sheet.
+- `art:` one line per art director verdict (`references/art-director.md`), carried into
+  the checkpoint of the stage it names like `review:`.
 - **`finding:`**: one line per finding, written when it is found and before anyone fixes
   it (`references/finish-line.md` → *Triage at discovery*, inside the skill). The class is
   one of `blocking`, `deferred`, `noise`; a blocking line names its test, one of `B1`, `B2`,
@@ -168,6 +171,7 @@ event: compact - auto - session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-1
 event: subagent - general-purpose - session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T12:00Z
 gate:  6 - command "npm test" - exit 0 - 2026-08-10T12:02Z
 review: 6 - surface landing - rounds 1 - returned - 2026-08-10T12:02Z
+art: 10 - surface landing - iteration 1/5 - iterate - 2026-08-10T12:03Z
 finding: F-021 - blocking:B3 - round 1 - base-repro no
 finding: F-022 - deferred:B-118 - round 1 - base-repro yes
 round: 1 - exit checks + audit axis seams - new blocking 1

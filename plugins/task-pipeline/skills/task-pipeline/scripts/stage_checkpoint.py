@@ -44,7 +44,8 @@ What it keeps, and where:
   the workflow before writing again. A stale writer therefore stops after one refusal.
 
 Ledger lines it reads besides `stage:`: `review:` (the contact sheet's human rounds, stage 6
-and 10 on a visual surface), each carried as evidence on the stage it names.
+and 10 on a visual surface) and `art:` (the art director's verdict per iteration,
+`references/art-director.md`), each carried as evidence on the stage it names.
 
 Ledger lines it appends, all of the existing `event:` shape:
 
@@ -82,6 +83,9 @@ TOPIC = re.compile(r"^Run:\s*`([^`]+)`")
 # return or approval. Carried into the checkpoint of the stage it names, so the number of
 # passes a surface took is measured at the boundary rather than remembered at the end.
 REVIEW = re.compile(r"^review:\s*(\d+)" + SEP + r"surface\s+(.+?)" + SEP + r"rounds\s+(\d+)" + SEP + r"(\S+)" + SEP + r"\S+\s*$")
+# The art director's verdict, one line per iteration (`references/art-director.md`), carried
+# the same way: the node's ledger holds the verdict, not only the record file.
+ART = re.compile(r"^art:\s*(\d+)" + SEP + r"surface\s+(.+?)" + SEP + r"iteration\s+([1-5]/5)" + SEP + r"(accept|iterate|reject)" + SEP + r"\S+\s*$")
 STATUS = {"pass": "done", "skip": "done", "fail": "blocked"}
 # What `handoff` counts for its idempotency key: the memory events this script appended
 # (checkpoint, refused, handoff offered) — never `unavailable`, which records no state change.
@@ -160,13 +164,17 @@ def _now() -> str:
 
 
 def _reviews(path: pathlib.Path) -> dict[int, list[str]]:
-    """`review:` lines by the stage id they name, as evidence strings."""
+    """`review:` and `art:` lines by the stage id they name, as evidence strings."""
     out: dict[int, list[str]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         m = REVIEW.match(line)
         if m:
             out.setdefault(int(m.group(1)), []).append(
                 f"review: {m.group(2)} rounds {m.group(3)} {m.group(4)}")
+        m = ART.match(line)
+        if m:
+            out.setdefault(int(m.group(1)), []).append(
+                f"art: {m.group(2)} iteration {m.group(3)} {m.group(4)}")
     return out
 
 

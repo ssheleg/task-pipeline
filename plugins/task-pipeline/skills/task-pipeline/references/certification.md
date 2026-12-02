@@ -85,7 +85,7 @@ tier saw.
 
 | Tier | Subject | Characteristic finding |
 |---|---|---|
-| `visual` | the contact sheet, the director record, the project linter's output, the rubric | a frame that contradicts the record's intent; a gate item failing under a PASS; a hole in the state × axes matrix; a judge verdict from an uncalibrated judge |
+| `visual` | the contact sheet, the director record, the art director record, the project linter's output, the rubric | a frame that contradicts the record's intent; a gate item failing under a PASS; a hole in the state × axes matrix; a judge verdict from an uncalibrated judge |
 
 **When it runs.** A node that builds a user-facing surface copies the brief's
 `surface_class` ([`stage-00-intake.md`](stage-00-intake.md) → *0 — Intake grill — MANDATORY*, the surface-class bullet). On

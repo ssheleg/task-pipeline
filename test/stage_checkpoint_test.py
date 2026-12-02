@@ -211,6 +211,28 @@ def case_review_rounds():
     print("PASS: review rounds travel in the checkpoint of the stage that recorded them")
 
 
+def case_art_director_verdict():
+    """R67: the art director's verdict per iteration travels in the stage it names."""
+    d = fresh()
+    stage(d, 6, "Tests", "pass", "2026-12-02T09:30Z")
+    with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as f:
+        f.write("art: 10 - surface landing - iteration 1/5 - iterate - 2026-12-02T10:00Z\n")
+        f.write("art: 10 - surface landing - iteration 2/5 - accept - 2026-12-02T11:00Z\n")
+        f.write("art: 10 - surface landing - iteration 3/5 - maybe - 2026-12-02T11:30Z\n")
+        f.write("art: 10 - surface landing - iteration 6/5 - accept - 2026-12-02T11:40Z\n")
+    stage(d, 10, "Acceptance", "pass", "2026-12-02T11:10Z")
+    a = emit(d)
+    done = {x["step_id"]: x for x in a["body"]["done"]}
+    ev = done["stage-10"]["evidence"]
+    ok("art: landing iteration 1/5 iterate" in ev and "art: landing iteration 2/5 accept" in ev,
+       "acceptance carries every art director verdict it recorded")
+    ok(not [e for e in ev if "3/5" in e], "a decision outside accept, iterate, reject is not read")
+    ok(not [e for e in ev if "6/5" in e], "an iteration past the limit of five is not read")
+    ok(not [e for e in done["stage-6"]["evidence"] if e.startswith("art:")],
+       "an art line belongs to the stage it names")
+    print("PASS: the art director's verdicts travel in the checkpoint of the stage that recorded them")
+
+
 def case_planned_handoff():
     """R11 (sshlg-skills waves): a planned executor change OFFERS the workflow."""
     d = fresh()
@@ -341,7 +363,8 @@ def case_no_ledger():
 if __name__ == "__main__":
     for case in (case_first_boundary, case_idempotency, case_continue_and_never_leak,
                  case_provider_loss, case_stale_writer_and_successor, case_credentials_by_name,
-                 case_failed_gate_and_acceptance, case_review_rounds, case_planned_handoff,
+                 case_failed_gate_and_acceptance, case_review_rounds, case_art_director_verdict,
+                 case_planned_handoff,
                  case_handoff_retry_ignores_unrelated_appends, case_unavailable_for_the_run, case_no_ledger):
         case()
     print(f"PASS: stage_checkpoint.py — {CASES} cases")
