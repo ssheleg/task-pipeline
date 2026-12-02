@@ -125,8 +125,8 @@ function installOne(label, src, dest, isDir, force) {
  * it — that file has no version control behind it, and two defects in this
  * family's history destroyed it.
  *
- * `--no-install` keeps this from silently downloading a package the user did not
- * ask for. When the launcher is absent, print the one command instead of
+ * It never downloads: only an installed launcher copy runs (see `localLauncher`).
+ * When the launcher is absent, print the one command instead of
  * failing: an installer that ends in an error because an OPTIONAL follow-up is
  * missing reads as a failed install.
  */
@@ -167,20 +167,68 @@ function discloseAgents() {
   console.log(lines.join('\n'));
 }
 
+/**
+ * The family launcher's own installed copy, run with node: no npm, no registry, no network.
+ *
+ * Until 1.121.1 this spawned `npx --no-install sshlg-skills routers`. Every run of this
+ * installer in a fresh HOME (the install tests run it five times per `npm test`) started a
+ * cold npm that asked the registry for the launcher and then gave up. On 2026-12-02 about
+ * 15:18 UTC dozens of those ran at once on the Mac Studio (load 231 on 16 cores) while
+ * agents ran this suite in parallel (Fabric CEO order 698). The launcher keeps a stable
+ * copy of itself under `~/.sshlg-skills/launcher/<version>-<digest>` with a `.complete`
+ * marker (sshlg-skills `lib/selfcopy.js`); the newest complete copy is the one to run.
+ * `SSHLG_SKILLS_LAUNCHER` names a launcher script explicitly.
+ */
+function localLauncher(home, env) {
+  const named = (env || process.env).SSHLG_SKILLS_LAUNCHER;
+  if (named) return fs.existsSync(named) ? named : null;
+  const base = path.join(home, '.sshlg-skills', 'launcher');
+  let best = null;
+  let names = [];
+  try { names = fs.readdirSync(base); } catch (e) { return null; }
+  for (const n of names) {
+    const dir = path.join(base, n);
+    const bin = path.join(dir, 'bin', 'sshlg-skills.js');
+    if (!fs.existsSync(path.join(dir, '.complete')) || !fs.existsSync(bin)) continue;
+    const t = fs.statSync(path.join(dir, '.complete')).mtimeMs;
+    if (!best || t > best.t) best = { bin, t };
+  }
+  return best ? best.bin : null;
+}
+
+/**
+ * Load per core above which the follow-up is printed, never run (W: 1.5; a busy machine is
+ * the moment a child process costs most). `TASK_PIPELINE_ROUTERS_MAX_LOAD` overrides it.
+ */
+const ROUTERS_MAX_LOAD = 1.5;
+
+function routersSkipReason(env) {
+  const e = env || process.env;
+  if (e.TASK_PIPELINE_NO_ROUTERS) return 'TASK_PIPELINE_NO_ROUTERS is set';
+  const max = e.TASK_PIPELINE_ROUTERS_MAX_LOAD !== undefined
+    ? Number(e.TASK_PIPELINE_ROUTERS_MAX_LOAD) : ROUTERS_MAX_LOAD;
+  const cores = Math.max(1, os.cpus().length);
+  const load = os.loadavg()[0] / cores;
+  if (Number.isFinite(max) && load > max) return `machine load ${load.toFixed(2)} per core is above ${max}`;
+  return null;
+}
+
 function offerRouters() {
-  const { spawnSync } = require('child_process');
-  const r = spawnSync(
-    'npx',
-    ['--no-install', 'sshlg-skills', 'routers', '--member', 'task-pipeline'],
-    { stdio: 'inherit', shell: process.platform === 'win32' }
-  );
-  if (r.status !== 0) {
+  const printCommand = (why) => {
     console.log(
-      '\nTo have this skill apply by default in every project, add the\n' +
-      "family's routing block to your agent's global instructions:\n\n" +
+      `\nRouting block not written here (${why}). To have this skill apply by default in every\n` +
+      "project, add the family's routing block to your agent's global instructions:\n\n" +
       '  npx --yes sshlg-skills routers --member task-pipeline\n'
     );
-  }
+  };
+  const skip = routersSkipReason(process.env);
+  if (skip) return printCommand(skip);
+  const bin = localLauncher(os.homedir(), process.env);
+  if (!bin) return printCommand('no installed sshlg-skills launcher');
+  const { spawnSync } = require('child_process');
+  const r = spawnSync(process.execPath, [bin, 'routers', '--member', 'task-pipeline'],
+    { stdio: 'inherit', timeout: 60000 });
+  if (r.status !== 0) printCommand('the launcher did not finish');
 }
 
 /**
@@ -351,6 +399,8 @@ Rerun with --force if you deliberately want the plain copy instead.`);
   offerRouters();
   return 0;
 }
+
+module.exports = { localLauncher, routersSkipReason, ROUTERS_MAX_LOAD };
 
 if (require.main === module) {
   process.exit(main(process.argv));
