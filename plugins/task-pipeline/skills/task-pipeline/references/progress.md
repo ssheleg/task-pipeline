@@ -63,7 +63,7 @@ changes:
 task-pipeline v1.34.0 · pipeline-audit · module P1 «the progress print» (1 of 4)
   0 ✓  1 ✓  2 ✓  3 ▶  4 ·  5 ·  6 ·  7 ·  8 ·  9 · 10 ·
   ███████░░░░░░░░░░░░░░░░░░░  gates 3/11 · now 3 Spec · manual
-  board B-028 · carry-over 0 rows · exposure N never · unlooked 0
+  board B-028 · watcher W-12 · carry-over 0 rows · exposure N never · unlooked 0
 ```
 
 Four lines, and each one answers a question an operator otherwise has to ask:
@@ -73,7 +73,7 @@ Four lines, and each one answers a question an operator otherwise has to ask:
 | 1 | *which skill, which version, which programme, which module of how many* |
 | 2 | *which stages are closed, which one is live* |
 | 3 | *how far along, what is running now, will it stop for me* |
-| 4 | *what is queued, what is deferred, what nobody has confirmed* |
+| 4 | *what is queued, who watches it (the `watcher:` line), what is deferred, what nobody has confirmed* |
 
 **The module segment is omitted when there is no module map.** A task that stage 2
 never decomposed has no module, and printing `(1 of 1)` turns an absence into a claim

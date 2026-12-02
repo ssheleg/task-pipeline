@@ -32,7 +32,7 @@ and only two — task start and iteration close ([`progress.md`](progress.md)):
 task-pipeline vX.Y.Z · <topic> · module <id> «<name>» (N of M)
   0 ✓  1 ✓  2 ✓  3 ▶  4 ·  5 ·  6 ·  7 ·  8 ·  9 · 10 ·
   ███████░░░░░░░░░░░░░░░░░░░  gates 3/11 · now 3 Spec · manual
-  board B-NNN · carry-over N rows · exposure N never · unlooked N
+  board B-NNN · watcher W-NN · carry-over N rows · exposure N never · unlooked N
 ```
 
 The rail's positions come from the project's own `pipeline.json`, never from the count
@@ -142,6 +142,8 @@ never that the work was skipped quietly.
   the task's side and each account or key, by name only. Where the host has an
   account-side map, its verdict is recorded and a hold stops the run; otherwise the side
   is unchecked.
+- **The run is bound to its task's watcher**: a `watcher:` line
+  ([`continuity.md`](continuity.md) → *The task's watcher*).
 
 ## 1 — Docs study
 - **Freedom: medium** — which sources to fetch is judgement; grounding contracts on fetched docs is not ([`gates.md`](gates.md) → *Axis C*).

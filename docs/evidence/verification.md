@@ -1,5 +1,9 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.129.0 (candidate 2026-12-02: the task's watcher, order 687; stacked on #223; not tagged, not on npm; v1.122.0 to v1.128.0 are claimed by open PRs, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`references/continuity.md` *The task's watcher* and the stage 0 binding in `references/stages.md` are held by `test/validate.py` G3 and negative 564 (`test/negatives/564-the-task-watcher-binding-may-not-be-dropped.sh`). The checks run on the PR head (`npm test`, `npm run test:all`) are recorded with their exit codes and SHA in the PR.
+
 ## Shipped state — v1.121.0 (2026-12-01: W-26 and B-375 to npm; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and
