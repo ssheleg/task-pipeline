@@ -1,3 +1,9 @@
+## v1.121.1: the X link opens the profile, not the follow dialog
+
+- **README's link to @sshlg93 is the profile itself.** It pointed at `x.com/intent/follow`, which
+  opens X's follow dialog instead of the profile; it now points at https://x.com/sshlg93, with the
+  visible text unchanged. Owner order of 2026-12-02, relayed by the Fabric CEO. Nothing else changes.
+
 ## v1.121.0: W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 
 Guards: 541 → **541** (1.120.0 brought 541; this version adds none).

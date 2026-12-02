@@ -1,5 +1,12 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.121.1 (2026-12-02: README's X link is the profile; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
+
+README's link to @sshlg93 points at `https://x.com/sshlg93` instead of `x.com/intent/follow` (owner order of
+2026-12-02, relayed by the Fabric CEO); `git grep -n intent/follow` on the tagged tree prints nothing. No skill text,
+guard or script changes. The checks run on the tagged tree (`npm test`, `npm run test:all`) are recorded with their
+exit codes and SHA in the release PR.
+
 ## Shipped state — v1.121.0 (2026-12-01: W-26 and B-375 to npm; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and
