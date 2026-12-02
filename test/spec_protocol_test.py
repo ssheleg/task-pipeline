@@ -62,9 +62,20 @@ LEDGER = """| id | question | class | answer | by | basis |
 | Q6 | Who is the product for: teams or solo founders? | strategy | solo founders first | pending | the vision names founders; teams change pricing |
 """
 
+AUTHORS = """| role | actor | model | family |
+|---|---|---|---|
+| researcher | scout-1 | model-b | family-b |
+| author | writer-1 | model-a | family-a |
+| thinker | thinker-1 | model-a2 | family-a |
+| reviewer | judge-1 | model-c | family-c |
+| reviewer | judge-2 | model-d | family-d |
+"""
+
 S_SPEC = """# Export of reports
 
 Size: S
+Domains: none
+Iterations: 2
 
 ## Goal
 Owners export a report as one file.
@@ -82,7 +93,9 @@ A function renders the snapshot. covers: REQ-1
 {ledger}
 ## Tests
 A test opens the file with the network off. covers: REQ-1
-"""
+
+## Authors
+""" + AUTHORS.replace("{", "{{").replace("}", "}}")
 
 
 def sources(n, primary=2, unread=()):
@@ -453,6 +466,127 @@ def money_by_role_meanings_on_tokens_text_on_the_subscription(root):
     expect(roles["scout"]["route"] == "subscription", roles["scout"])
     expect(roles["validator"]["route"].startswith("tokens, one call"), roles["validator"])
     expect("another agent than the author" in roles["scout"]["does"], roles["scout"]["does"])
+
+
+# ---------------------------------------------------------------- order 707: layers and authors
+# The owner, 2026-12-02: a change in a domain is validated by the layer responsible for it, and
+# no agent writes a spec alone. Both gates warn before GATES_ON and refuse from it.
+
+BEFORE, AFTER = "2026-12-04T12:00:00Z", "2026-12-05T12:00:00Z"
+VERDICTS_TABLE = """| domain | layer | verdict | by | model | at | ref |
+|---|---|---|---|---|---|---|
+| storage | infra-layer | {v} | infra-1 | model-e | 2026-12-02T16:00:00Z | review-1 |
+"""
+
+
+def layered(root, name="spec.md", verdict="pass", domains="storage", table=True, authors=None):
+    text = S_SPEC.format(ledger=LEDGER).replace("Domains: none", "Domains: " + domains)
+    if table:
+        text += "\n## Layer verdicts\n" + VERDICTS_TABLE.format(v=verdict)
+    if authors is not None:
+        text = text.replace(AUTHORS, authors)
+    return write(root, name, text)
+
+
+def edit(path, old, new):
+    text = open(path).read()
+    with open(path, "w") as fh:
+        fh.write(text.replace(old, new))
+
+
+def both(spec, *extra):
+    """(code, out) before and after the switch-on date."""
+    return (run("check", spec, "--now", BEFORE, *extra), run("check", spec, "--now", AFTER, *extra))
+
+
+def shadow_then_block(spec, needle, *extra):
+    (c1, o1), (c2, o2) = both(spec, *extra)
+    expect(c1 == 0 and "would fail from" in o1 and needle in o1, "shadow: %d %s" % (c1, o1))
+    expect(c2 == 1 and "FAIL" in o2 and needle in o2, "blocking: %d %s" % (c2, o2))
+
+
+@case
+def collaborative_spec_with_a_passing_layer_verdict_passes_both_sides_of_the_date(root):
+    spec = layered(root)
+    for code, out in both(spec):
+        expect(code == 0 and "would fail" not in out and "PASS spec" in out, out)
+
+
+@case
+def no_domains_header_is_refused(root):
+    spec = write(root, "spec.md", S_SPEC.format(ledger=LEDGER).replace("Domains: none\n", ""))
+    shadow_then_block(spec, "no `Domains:` header")
+
+
+@case
+def a_touched_domain_without_a_verdict_is_refused(root):
+    shadow_then_block(layered(root, table=False), "no `## Layer verdicts` table")
+    shadow_then_block(layered(root, "b.md", domains="storage, agents"), "domain `agents` carries no layer verdict")
+
+
+@case
+def a_failed_layer_verdict_is_refused_until_it_passes(root):
+    shadow_then_block(layered(root, verdict="fail"), "failed `storage`")
+    shadow_then_block(layered(root, "b.md", verdict="maybe"), "is `maybe`")
+    later = layered(root, "c.md", verdict="fail")
+    with open(later, "a") as fh:
+        fh.write("| storage | infra-layer | pass | infra-1 | model-e | 2026-12-02T17:00:00Z | review-2 |\n")
+    code, out = run("check", later, "--now", AFTER)
+    expect(code == 0, "a later pass of the same layer clears the domain: " + out)
+
+
+@case
+def a_verdict_of_the_wrong_layer_is_refused(root):
+    reg = write(root, "layers.json", json.dumps({"schema": "responsible-layers/1",
+                                                 "domains": {"storage": {"layer": "infra-layer"},
+                                                             "agents": {"layer": "agents-layer"}}}))
+    code, out = run("check", layered(root), "--now", AFTER, "--layers", reg)
+    expect(code == 0, out)
+    wrong = layered(root, "b.md")
+    edit(wrong, "| storage | infra-layer", "| storage | agents-layer")
+    shadow_then_block(wrong, "its responsible layer is `infra-layer`", "--layers", reg)
+    unknown = layered(root, "c.md", domains="money")
+    edit(unknown, "| storage |", "| money |")
+    shadow_then_block(unknown, "not in the layers registry", "--layers", reg)
+    # the registry is found above the spec without a flag; an unreadable one is a finding
+    write(root, ".task-pipeline/layers.json", "{not json")
+    shadow_then_block(layered(root, "d.md"), "cannot be read")
+
+
+@case
+def a_spec_written_by_one_is_refused(root):
+    one = """| role | actor | model | family |
+|---|---|---|---|
+| author | writer-1 | model-a | family-a |
+"""
+    spec = layered(root, authors=one)
+    for needle in ("1 distinct actor(s)", "1 model family", "no `researcher`", "no `thinker`",
+                   "0 reviewer(s) of another family"):
+        shadow_then_block(spec, needle)
+    gone = write(root, "b.md", open(layered(root, "c.md")).read().split("## Authors")[0])
+    shadow_then_block(gone, "no `## Authors` table")
+
+
+@case
+def reviewers_of_the_authors_family_do_not_count(root):
+    same = AUTHORS.replace("| judge-1 | model-c | family-c |", "| judge-1 | model-c | family-a |")
+    shadow_then_block(layered(root, authors=same), "1 reviewer(s) of another family")
+
+
+@case
+def one_review_round_is_refused(root):
+    spec = layered(root)
+    edit(spec, "Iterations: 2", "Iterations: 1")
+    shadow_then_block(spec, "`Iterations: 1`")
+
+
+@case
+def the_gate_refuses_the_build_on_the_same_findings(root):
+    spec = layered(root, verdict="fail")
+    code, out = run("gate", spec, "--now", BEFORE)
+    expect(code == 0 and "warn would fail" in out and "build may start" in out, out)
+    code, out = run("gate", spec, "--now", AFTER)
+    expect(code == 1 and "failed `storage`" in out, out)
 
 
 def main():
