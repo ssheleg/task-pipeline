@@ -1,6 +1,6 @@
 # Verification — task-pipeline
 
-## Shipped state — v1.121.0 (2026-12-01: W-26 and B-375 to npm; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
+## Shipped state — v1.121.1 (2026-12-02: the installer's routing step runs the installed launcher with node, never npm; order 698; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and
 `audit` finds a harness change whose reruns were fewer than 3 or whose last 2 were not clean; the W-26 cases live in

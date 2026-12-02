@@ -1,3 +1,19 @@
+## v1.121.1: the installer never starts npm for the routing block (order 698)
+
+Guards: 541 → **541** (1.121.0 brought 541; this version adds none; the new case file is a test, not a guard).
+
+`offerRouters()` in `bin/task-pipeline.js` spawned `npx --no-install sshlg-skills routers --member task-pipeline` at
+the end of every plain install. In a fresh HOME, which is how `test/install_test.sh` (4 runs) and `test/validate.py`
+(1 run) drive the installer, that was a cold npm asking the registry for the launcher and then giving up. On
+2026-12-02 about 15:18 UTC dozens of them ran at once on the Mac Studio (load 231 on 16 cores) while agents ran this
+suite in parallel (Fabric CEO order 698: «если не работает, сразу чинить»).
+
+Now the step runs the launcher's own installed copy with node (`~/.sshlg-skills/launcher/<version>-<digest>`, the
+newest with `.complete`; `SSHLG_SKILLS_LAUNCHER` names one), never npm and never the network. It prints the command
+instead when no copy is installed, when the machine's load per core is above `TASK_PIPELINE_ROUTERS_MAX_LOAD`
+(default 1.5, W), or when `TASK_PIPELINE_NO_ROUTERS` is set. Test: `test/offer_routers_test.py` (7 cases, a recording
+`npx` on PATH proves no call), in `npm test`.
+
 ## v1.121.0: W-26, the previous task runs again after a change to the system or the harness (#cycle-v2)
 
 Guards: 541 → **541** (1.120.0 brought 541; this version adds none).
