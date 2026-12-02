@@ -39,7 +39,8 @@ The full gate and freedom level remain in [stages.md](stages.md).
   sheet is approved (`visual_gate.py sheet … --require-approval` exits 0), and the last
   `review:` line per surface — how many human rounds it took — is copied into the
   acceptance file, because `.task-pipeline/run.md` does not outlive the run
-  ([`audit.md`](audit.md) → the `V→R` seam). **Where the actor branch is armed, the
+  ([`audit.md`](audit.md) → the `V→R` seam), and the art director's last verdict is an
+  accept (`visual_gate.py verdict` exits 0, [`art-director.md`](art-director.md)). **Where the actor branch is armed, the
   walk carries the `C→B` row** (the contract against the behaviour the agent tier
   executed) **and the parity matrix** ([`acceptance.md`](acceptance.md)). An absence
   becomes a **new REQ row with its check** and *then* the table is written;

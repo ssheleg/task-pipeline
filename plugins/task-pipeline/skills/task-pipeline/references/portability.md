@@ -99,6 +99,7 @@ a row pointing outside the bundle is the defect this file exists to catch.
 | The TDD iron law and the suite gate | `references/tdd.md` |
 | How the browser look is taken, and how a spec suite sits beside it | `references/browser.md` |
 | How the design review walks the test panel over the design, then the build, bounded and closed | `references/design-review.md` |
+| The art director's brief, judges and verdict | `references/art-director.md` |
 | How the pipeline applies the AI-native canon when a capability or contract changes: the actor branch, the capability map, the contract first, the proving call, the agent tester and the `agent` tier | `references/agent-surface.md`, `assets/verifier-agent.md` (the plugin also ships the agent-tester agent) |
 | The REQ coverage table, evidence rules, the closing question | `references/acceptance.md` |
 | How the host project's own conventions are read | `references/conventions.md` |

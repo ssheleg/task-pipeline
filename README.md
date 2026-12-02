@@ -188,6 +188,7 @@ and the inline fallback satisfy the same [provider contract](plugins/task-pipeli
 | 5–6 TDD | [`tdd.md`](plugins/task-pipeline/skills/task-pipeline/references/tdd.md) — the iron law, red/green/refactor, the suite gate |
 | 5, 6, 8 The browser | [`browser.md`](plugins/task-pipeline/skills/task-pipeline/references/browser.md) — the ref model both channels share, the four commands the look is made of, sessions, and the three different things *"tested in a browser"* means |
 | 3, 6 The design review | [`design-review.md`](plugins/task-pipeline/skills/task-pipeline/references/design-review.md): the `design-tester` agent walks the ten-portrait test panel through the changed scenarios over the Figma frames or mockups before build and in the recorded browser after it, judges every step on a fixed checklist, and closes everything it started (`scripts/design_gate.py`, `scripts/resource_guard.py`) |
+| 3, 10 The art director | [`art-director.md`](plugins/task-pipeline/skills/task-pipeline/references/art-director.md): a design starts from one prompt (the brief answers every typical question with the person's words or a default), three or more blind judges of other model families score each iteration, and the art director's verdict (accept, iterate with directives, reject) decides; an accept over a blocking checklist item failed or unknown is refused, and at most five iterations run (`scripts/visual_gate.py brief`, `verdict`) |
 | 0–10 The agent surface | [`agent-surface.md`](plugins/task-pipeline/skills/task-pipeline/references/agent-surface.md): when stage 0's actor branch forecasts a capability or contract change, the capability map comes first, the contract before the screens, the proving call and the `agent-tester` prove it at stage 6, a snapshot diff re-decides the forecast at stage 7, stage 8 calls the deployed surface rather than curling it, and a node with `agent_surface: public` or `internal` owes the `agent` tier (`verifier-agent`). It cites the AI-native canon (`AN-1` to `AN-10`) in its owners' files, super-ux and agent-stack, and restates none of it |
 | 7, 8 Release impact | [`release-impact.md`](plugins/task-pipeline/skills/task-pipeline/references/release-impact.md): a release in a project with users owes a card before the tag, the publish or the deploy (who is affected and how, the tracking and its watch window, the alerting and whether it ever fired, the rollback or hotfix and its decision trigger), and stage 8 watches it and acts on the trigger (`scripts/release_impact.py`) |
 | 10 Acceptance | [`acceptance.md`](plugins/task-pipeline/skills/task-pipeline/references/acceptance.md) — REQ coverage table, evidence rules, the closing question |
@@ -653,7 +654,7 @@ must say so.
 ### Held to Anthropic's own Skill authoring guidance
 
 Audited against the four Agent Skills pages. Most of it already held — `name`
-13/64 chars, `description` 292/1024 chars, `SKILL.md` 215/500 lines, all 61 references
+13/64 chars, `description` 292/1024 chars, `SKILL.md` 215/500 lines, all 62 references
 reachable from `SKILL.md` through explicit reference routes, and the bundle far under the 30 MB ceiling. What
 did not, now does:
 

@@ -152,7 +152,7 @@ of the judge reading it, and a third round mostly swaps one defect for another. 
   triple. "Look again" or "make it better" is not feedback and starts nothing — a round
   with no named defect is churn with a screenshot.
 - **The person's rounds are counted, not remembered.** Each return of the contact sheet
-  with triples is a `review:` line in the run ledger ([`../templates/run.md`](../templates/run.md)),
+  with triples is a `review:` line (an art director verdict an `art:` line) in the run ledger ([`../templates/run.md`](../templates/run.md)),
   and the sheet's `review_rounds` carries the same number
   ([`browser.md`](browser.md) → *The visual half*). Like the review cap above it is a
   measurement — a class of defect that keeps reaching the person is a rule missing from

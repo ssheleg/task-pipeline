@@ -1,5 +1,13 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.128.0 (candidate 2026-12-02: the art director, R67, board request 4a1b2e11; not tagged, not on npm; v1.122.0 to v1.127.0 are claimed by open PRs #192 to #208, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`scripts/visual_gate.py brief` and `verdict` read `docs/design/<surface>/art-director.json`
+(`templates/art-director.json`): 49 fixtures in `test/visual_gate_test.py` (`art_cases`), the `art:` ledger line in
+`test/stage_checkpoint_test.py` (`case_art_director_verdict`), and two negative self-tests,
+`test/negatives/570-an-art-director-accept-over-an-open-blocking-item.sh` and
+`test/negatives/571-the-art-director-doctrine-unrouted.sh`. No human has confirmed it on a host project yet.
+
 ## Shipped state — v1.121.0 (2026-12-01: W-26 and B-375 to npm; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and

@@ -41,7 +41,9 @@ The full gate and freedom level remain in [stages.md](stages.md).
   **The VISUAL track leaves a trace, not a fact**: a director record at
   `docs/design/<surface>/director-record.md`, whose fields the gate reads by the
   brief's `surface_class` (`python3 scripts/visual_gate.py record <file> --class <c>`);
-  a refusal is that same file saying `Mode: declined` and why.
+  a refusal is that same file saying `Mode: declined` and why. The art director's
+  one-prompt brief is written here too (`visual_gate.py brief`,
+  [`art-director.md`](art-director.md)).
 - **Spec:** write the approved design to
   `<artifacts>/specs/YYYY-MM-DD-<topic>-design.md` and commit it. Lock all
   shared contracts (types, schemas, signatures, file layout). For UI tasks the
