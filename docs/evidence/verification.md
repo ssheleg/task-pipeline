@@ -1,5 +1,12 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.121.2 (2026-12-02: README's X link is the profile; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
+
+README's link to @sshlg93 points at `https://x.com/sshlg93` instead of `x.com/intent/follow` (owner order of
+2026-12-02, relayed by the Fabric CEO); no link to the intent remains (`git grep -n 'https://x\.com/intent'` prints nothing). No skill text,
+guard or script changes. The full suite (`npm run -s test:all`) runs on the Mac Studio through its build queue; the
+command, exit code and SHA are recorded in the release PR.
+
 ## Shipped state — v1.121.1 (2026-12-02: the installer's routing step runs the installed launcher with node, never npm; order 698; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 W-26 (#212): `cycle_guard.py plan check` refuses a step marked `harness_change` that plans fewer than 3 reruns, and

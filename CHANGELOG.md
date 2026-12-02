@@ -1,3 +1,11 @@
+## v1.121.2: the X link opens the profile, not the follow dialog
+
+Guards: 541 → **541** (1.121.1 brought 541; this version adds none).
+
+- **README's link to @sshlg93 is the profile itself.** It pointed at `x.com/intent/follow`, which
+  opens X's follow dialog instead of the profile; it now points at https://x.com/sshlg93, with the
+  visible text unchanged. Owner order of 2026-12-02, relayed by the Fabric CEO. Nothing else changes.
+
 ## v1.121.1: the installer never starts npm for the routing block (order 698)
 
 Guards: 541 → **541** (1.121.0 brought 541; this version adds none; the new case file is a test, not a guard).
