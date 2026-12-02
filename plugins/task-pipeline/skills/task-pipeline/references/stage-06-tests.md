@@ -8,7 +8,8 @@ The full gate and freedom level remain in [stages.md](stages.md).
   change touched, and add edge-case + failure-path tests per DoD.
 - **Invoke:** the host test runner (see `conventions.md` → *Lint + test*); the
   built-in [`tdd.md`](tdd.md) cycle for any uncovered gap — failing test first,
-  same as stage 5.
+  same as stage 5. Studio heavy suites run in its build slot only
+  (`resource_guard.py heavy`, order 705).
 - **Where the actor branch is armed, the agent surface is proven at two levels**
   ([`agent-surface.md`](agent-surface.md) → *The agent tester*). The gate: the
   proving call through a real client (local stdio where nothing is deployed) and

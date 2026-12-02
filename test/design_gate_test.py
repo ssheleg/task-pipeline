@@ -454,6 +454,38 @@ with tempfile.TemporaryDirectory() as d:
             if p_.poll() is None:
                 p_.kill()
 
+# resource_guard.py heavy (order 705): a heavy suite on the Studio runs only in the queue's build slot
+def heavy_env(**kw):
+    e = {k: v for k, v in os.environ.items()
+         if not k.startswith(("STUDIO_", "TASK_PIPELINE_STUDIO", "RESOURCE_GUARD_"))}
+    e.update(kw)
+    return e
+
+
+def heavy(env, *pre):
+    r = subprocess.run([*pre, sys.executable, str(RG), "heavy", "--slot", "build", "--", "npm", "run", "test:all"],
+                       capture_output=True, text=True, env=env)
+    return r.returncode, r.stdout + r.stderr
+
+
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="laptop.local"))
+ok(rc == 0 and "not the Studio host" in out, f"heavy on another host goes ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="aiteam1.local"))
+ok(rc == 6 and "studio slot build -- npm run test:all" in out,
+   f"heavy on the Studio outside the slot is refused, exit 6, naming the slot command ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="laptop", STUDIO_AGENT_ON_HOST="1"))
+ok(rc == 6, f"the studio-agent's own host marker makes it the Studio ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="mybox", TASK_PIPELINE_STUDIO_HOSTS="other, mybox"))
+ok(rc == 6, f"TASK_PIPELINE_STUDIO_HOSTS names the Studio ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="aiteam1", STUDIO_SLOT_KIND="build"))
+ok(rc == 0 and "inside the Studio build slot" in out, f"the slot marker lets it run ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="aiteam1", STUDIO_SLOT_KIND="sim"))
+ok(rc == 6, f"another slot kind is not the build slot ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="aiteam1"), "sh", "-c", '"$@"; exit $?', "studio slot build --")
+ok(rc == 0 and "inside the Studio build slot" in out, f"a `studio slot build` ancestor lets it run ({rc} {out!r})")
+rc, out = heavy(heavy_env(RESOURCE_GUARD_HOSTNAME="aiteam1"), "sh", "-c", '"$@"; exit $?', "studio slot sim --")
+ok(rc == 6, f"a `studio slot sim` ancestor is not the build slot ({rc} {out!r})")
+
 if failures:
     print("FAIL: %d of %d design-review checks" % (len(failures), count))
     sys.exit(1)

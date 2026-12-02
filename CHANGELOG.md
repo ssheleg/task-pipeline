@@ -1,11 +1,11 @@
-## v1.129.0: the task's watcher, a session bound to the one watcher that keeps its task (order 687)
+## v1.129.0: the task's watcher, a session bound to the one watcher that keeps its task (order 687); heavy suites on the Studio only in the build slot (order 705)
 
-Guards: 541 → **542** (1.121.0 brought 541; this version adds 1, negative 564).
+Guards: 541 → **544** (1.121.0 brought 541; this version adds 3, negatives 564 to 566).
 
 The owner, 2026-12-02 (relayed by the Fabric CEO, order 687): every running task gets a watcher at harness level,
 independent of sessions; an order goes to the task's watcher at once, and the watcher assigns or raises a session,
-records why none existed, prioritises and regulates load. Stacked on order 677's route stage (#223), so the stage 0
-bullets do not conflict.
+records why none existed, prioritises and regulates load. Built on order 677's route stage (#223, merged as
+`96d6be1`), so the stage 0 bullets do not conflict.
 
 - `references/continuity.md`: *What a watcher may do unasked* and *Waits outlive turns* merged and tightened (no rule
   dropped); the task's watcher is the first durable trigger; new *The task's watcher*: one watcher per board task, a
@@ -17,6 +17,14 @@ bullets do not conflict.
 - `templates/run.md`: the `watcher:` line shape and a Log example; `references/progress.md` header line 4 names it.
 - `test/validate.py` G3: the two watcher clauses in continuity.md and the stage 0 binding are contractual; negative 564
   plants the loss.
+- Order 705 (the CEO, 2026-12-02, after a direct `npm test` and `test:all` of this repository on the Studio drove the
+  shared host's load to 596): `resource_guard.py heavy [--slot build] [-- <command>]` refuses a heavy suite on the
+  Studio host (`hostname` in `TASK_PIPELINE_STUDIO_HOSTS`, default `aiteam1`, or `STUDIO_AGENT_ON_HOST`) unless it
+  runs inside the queue's slot of that kind (`STUDIO_SLOT_KIND`, or a `studio slot <kind>` ancestor); exit 6 names
+  `studio slot build -- <command>`. `npm test`, `npm run test:all` and `npm run test:negatives` start with it;
+  `references/stage-06-tests.md` names it. Tests: 8 cases in `test/design_gate_test.py`; `test/validate.py` fails a
+  heavy suite without the guard; negatives 565 (the guard dropped from `test:all`) and 566 (the guard waving a direct
+  run through).
 - Prompt-lint words held at the baseline of 194901 by tightening continuity.md's intro, the merged watcher paragraphs
   and one rationalization row that restated them.
 

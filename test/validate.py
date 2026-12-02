@@ -3410,6 +3410,14 @@ if gschema is not None:
 _pkg = load_json("package.json") or {}
 _scripts = _pkg.get("scripts") or {}
 _all = _scripts.get("test:all", "")
+# Order 705 (CEO, 2026-12-02): a direct `npm run test:all` on the Studio drove the shared host's
+# load to 596. Each heavy suite starts with the guard that refuses it there outside the queue's
+# build slot; a suite that drops it runs unguarded on the next Studio session that calls it.
+for _hk in ("test", "test:all", "test:negatives"):
+    if not str(_scripts.get(_hk, "")).startswith(
+            "python3 plugins/task-pipeline/skills/task-pipeline/scripts/resource_guard.py heavy --slot build"):
+        fail(f"package.json: `{_hk}` does not start with `resource_guard.py heavy --slot build` (order 705): "
+             "a heavy suite on the Studio runs only in the queue's build slot")
 if not _all:
     fail("package.json declares no `test:all` — the full-suite claim has no command behind it")
 else:

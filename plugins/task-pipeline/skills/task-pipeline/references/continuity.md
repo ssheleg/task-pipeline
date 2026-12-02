@@ -67,17 +67,16 @@ watcher polls at the pace its wait changes** (a PR or a peer's answer every one 
 minutes, a release run while it runs, a scheduled time at that time), apart from the
 `/loop` interval, which paces items.
 
-The mode only removes *"should I continue?"* between items the operator already
-asked for.
+The mode only removes *"should I continue?"* between items already asked for.
 
 ### Waits outlive turns
 
-A watcher started inside a session (`run_in_background`, a Monitor, `/loop`, a background
-process) dies with it. **A wait that can outlive the session goes on a durable trigger**:
+A session's own watcher (`run_in_background`, a Monitor, `/loop`, a background process)
+dies with it. **A wait that can outlive the session goes on a durable trigger**:
 the task's watcher (below), else a launchd or systemd job, an `at` one-shot, a CI schedule,
 or a board row with a due time that a session-start hook surfaces. Its line (what it waits
 on, which trigger acts) goes into the handoff or the board ([`backlog.md`](backlog.md)),
-never only the chat, which no next session reads.
+never only the chat.
 
 ### The task's watcher
 
@@ -91,7 +90,7 @@ outside any session, so the task outlives its sessions. On Fabric,
 - opens subtasks as children under a watcher, and starts nothing the watcher holds for load.
 
 An unbound session on a task, or two watchers on one task, is a defect the watcher heals.
-With no task watcher the line reads `watcher: none - <reason>` and the wait rules hold.
+No task watcher: `watcher: none - <reason>`, and the wait rules hold.
 
 ## Part 1 — the loop
 
