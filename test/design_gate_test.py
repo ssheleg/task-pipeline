@@ -458,6 +458,7 @@ with tempfile.TemporaryDirectory() as d:
 def heavy_env(**kw):
     e = {k: v for k, v in os.environ.items()
          if not k.startswith(("STUDIO_", "TASK_PIPELINE_STUDIO", "RESOURCE_GUARD_"))}
+    e["RESOURCE_GUARD_ANCESTRY_STOP"] = str(os.getpid())  # this suite may itself run in a real slot
     e.update(kw)
     return e
 

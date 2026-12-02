@@ -239,8 +239,18 @@ def in_slot(kind, environ=None):
     if environ.get("STUDIO_SLOT_KIND") == kind:
         return True
     pat = re.compile(r"(\bstudio(_agent\.cli)? slot|slot_client\.py) %s\b" % re.escape(kind))
-    for pid in sorted(ancestors() - {1, os.getpid()}):
-        if pat.search(ps_field(pid, "command") or ""):
+    # RESOURCE_GUARD_ANCESTRY_STOP=<pid>: the walk stops below that pid, so a test that itself runs
+    # inside a real slot reads only the ancestors it planted.
+    stop = int(environ.get("RESOURCE_GUARD_ANCESTRY_STOP") or 0)
+    p = os.getpid()
+    for _ in range(64):
+        try:
+            p = int(ps_field(p, "ppid") or 0)
+        except ValueError:
+            break
+        if p <= 1 or p == stop:
+            break
+        if pat.search(ps_field(p, "command") or ""):
             return True
     return False
 
