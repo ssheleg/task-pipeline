@@ -1,3 +1,25 @@
+## v1.129.0: the task's watcher, a session bound to the one watcher that keeps its task (order 687)
+
+Guards: 541 → **542** (1.121.0 brought 541; this version adds 1, negative 564).
+
+The owner, 2026-12-02 (relayed by the Fabric CEO, order 687): every running task gets a watcher at harness level,
+independent of sessions; an order goes to the task's watcher at once, and the watcher assigns or raises a session,
+records why none existed, prioritises and regulates load. Stacked on order 677's route stage (#223), so the stage 0
+bullets do not conflict.
+
+- `references/continuity.md`: *What a watcher may do unasked* and *Waits outlive turns* merged and tightened (no rule
+  dropped); the task's watcher is the first durable trigger; new *The task's watcher*: one watcher per board task, a
+  `watcher:` ledger line and first board note, heartbeat while held, release with a handoff (task id, state, next
+  step, evidence), subtasks under a watcher, no start the watcher holds for load, `watcher: none - <reason>` where the
+  host has none. The full norms on Fabric (acceptance with cause classes, load against the runway, the journal in
+  `fabric-event/1`, the registry part) live in `working-with-fabric` (fabric-agent-adapter).
+- `references/stages.md` stage 0: the run is bound to its task's watcher.
+- `templates/run.md`: the `watcher:` line shape and a Log example; `references/progress.md` header line 4 names it.
+- `test/validate.py` G3: the two watcher clauses in continuity.md and the stage 0 binding are contractual; negative 564
+  plants the loss.
+- Prompt-lint words held at the baseline of 194901 by tightening continuity.md's intro, the merged watcher paragraphs
+  and one rationalization row that restated them.
+
 ## v1.121.1: the installer never starts npm for the routing block (order 698)
 
 Guards: 541 → **541** (1.121.0 brought 541; this version adds none; the new case file is a test, not a guard).
