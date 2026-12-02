@@ -76,9 +76,11 @@ MUTATIONS = [
     ("empty-evidence on a pass", 'if not t["evidence"]:', 'if False:'),
     ("the eight required keys", 'if k not in t:', 'if False:'),
     ("the verdict enum", 'if t["verdict"] not in TIER_VERDICTS:', 'if False:'),
+    # Re-anchored for verify-behind (R57): the STUCK refusal now sits between the
+    # terminal check and its die, so the plant switches the whole terminal branch off.
     ("terminal-node refusal",
-     'if node.get("status") in TERMINAL:\n        die("%s is already %s: certifying',
-     'if False:\n        die("%s is already %s: certifying'),
+     'if node.get("status") in TERMINAL:\n        if (node.get("certification") or {}).get("stuck"):',
+     'if False:\n        if (node.get("certification") or {}).get("stuck"):'),
     ("the visual tier on a flagship or product surface",
      'if sclass in VISUAL_REQUIRED and VISUAL_TIER not in reports:', 'if False:'),
     # The agent reading (references/certification.md -> *The agent reading*): owed on a
