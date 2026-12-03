@@ -1,3 +1,17 @@
+## v1.129.1: 1.129.0 as it reaches GitHub; two backlog rows reworded
+
+Guards: 544 (unchanged; no code, doctrine or test changed).
+
+**1.129.0 was never published on GitHub.** Its tag stands on our Forgejo only. The mirror that carries the default
+branch and release tags to the public GitHub repository runs an IP gate on the diff it would publish, and that diff
+held text the gate matched to a private store. 1.129.1 carries exactly 1.129.0's code and doctrine to GitHub; install
+1.129.1, not 1.129.0. The 1.129.0 tag is left where it is (a published tag is never moved).
+
+- `docs/evidence/backlog.md`: B-330 (negatives share fixed scratch paths) and B-331 (the release gate reads the
+  session's project instead of the tagged repository) are rewritten in plain words: the defect, how to check it and
+  the fix shape, with no machine paths, times, run numbers or internal ids. Both now sit at the top of the open table,
+  so the change no longer borders rows the gate holds.
+
 ## v1.129.0: the task's watcher, a session bound to the one watcher that keeps its task (order 687); heavy suites on the Studio only in the build slot (order 705)
 
 Guards: 541 → **544** (1.121.0 brought 541; this version adds 3, negatives 564 to 566).
