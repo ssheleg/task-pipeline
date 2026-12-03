@@ -1,3 +1,28 @@
+## v1.132.0: a long test run asks for the build slot itself and stops when its session is gone (B-332)
+
+Guards: 544 → **544** (unchanged; the change is a runner's lifeline and its suite, not a validator guard).
+
+A mutation run of `test/negatives.py`, started as a direct `python3` command rather than through npm, ran on the
+shared build host outside its queue's slot and went on for four hours as launchd's child after the session that
+started it had ended. It was the largest share of that host's overload. The npm scripts already open with
+`resource_guard.py heavy`; the direct command never passed that line, and nothing tied the run to its session.
+
+- `test/run_lifeline.py` (new): `admit()` calls the same `heavy()` the npm scripts use, so there is one rule and
+  one implementation; `watch()` records the run's ancestors at the start and stops the run when its parent changes
+  or a recorded ancestor is gone (the session died above a wrapper that is still alive, such as the slot client).
+  Stopping signals the run's own descendants, runs its exit handlers (which remove its copies) and exits 3. A run
+  started under pid 1, as in a container, is not an orphan: only a change counts.
+- `test/negatives.py`: asks for the slot before it locks or copies anything (exit 6 with the slot command on the
+  shared host outside the slot; a listing is never refused), and on losing its session cancels its plants and
+  removes the fixed copies and the snapshot.
+- `test/certify_mutations.py`: the same admission and lifeline; the copies alive at that moment are removed.
+- `test/lifeline_test.py` (new, in `npm test` and `npm run test:all`): 22 cases. Admission for both runners on the
+  simulated shared host inside and outside the slot and on another host; the lineage reading as pure cases; and real
+  processes for a dead parent, a dead session above a live wrapper and a live-session control.
+- `docs/evidence/backlog.md`: B-332 closed with this change; B-333 opened for the two sibling copies of the runner
+  in other family members, which have neither half yet. B-334 opened for the copy volume of a full negatives
+  run (14.7 GB in 21 minutes, measured) and its fixed copy names in the shared temporary folder.
+
 ## v1.131.0: decisions carry their origin, and a better way found is said (order 807)
 
 Guards: 544 → **544** (1.130.0 brought 544; this version adds none; the new checks are cases in `test/spec_protocol_test.py`).

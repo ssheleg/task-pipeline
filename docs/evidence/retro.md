@@ -1491,6 +1491,8 @@ three quarters of the work on this run.
 
 ## Releases that carry no stamp — stated, not stamped
 
+**`v1.132.0` carries no stamp, declared before its tag.** It makes a long test run ask for the build slot itself and stop when its session is gone (B-332: `test/run_lifeline.py`, held by `test/lifeline_test.py`). Hosted CI is off (Forgejo is primary, GitHub Actions off), so it is tagged on Forgejo after `npm test` passes in the Studio's build slot on the tagged tree; it was not a pipeline run, so there is no divergence to stamp.
+
 **`v1.131.0` carries no stamp, declared before its tag.** It makes decisions carry their origin and a better way found by research owe an `## Exceeded` block, checked at spec and plan (owner order 807, relayed by the Fabric CEO on 2026-12-03). Hosted CI is unavailable (the account's billing lock), so it is tagged from the maintainers' machine after `npm test` and `npm run test:all` pass on the tagged tree; it was not a pipeline run, so there is no divergence to stamp.
 
 **`v1.130.0` carries no stamp, declared before its tag.** It routes the spec-only tier to one step and keeps the session on the main tier, with the check that holds it (`scripts/model_policy.py`, `graph.py certify` refusing an off-policy ledger, `plan_audit.py --models`; re-cut from GitHub PR #197 as Forgejo PR #206). Hosted CI is off (Forgejo is primary, GitHub Actions off), so it is tagged on Forgejo from the maintainers' machine after `npm test` passed on the merged head; the run's divergences (the stacked PR that outlived its release train, the re-cut onto main) are recorded in the PR and its board task, so there is no further divergence to stamp here.

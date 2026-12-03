@@ -1,5 +1,14 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.132.0 (2026-12-03: a long test run asks for the build slot itself and stops when its session is gone; B-332)
+
+`test/negatives.py` and `test/certify_mutations.py` call `resource_guard.heavy()` through `test/run_lifeline.py` before they
+lock or copy anything, and watch their lineage while they run. `test/lifeline_test.py` holds both halves (22 cases,
+in `npm test` and `npm run test:all`): admission on the simulated shared host inside and outside the slot and on
+another host, the lineage reading as pure cases, and real processes for a dead parent, a dead session above a live
+wrapper and a live-session control. `npm test` runs on the Mac Studio in its build slot; the command, exit code and
+SHA are recorded in the release PR.
+
 ## Shipped state — v1.131.0 (2026-12-03: decision origin and the Exceeded block, order 807; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 `spec_protocol.py check` refuses Decisions rows without origin, by, when and why, and a better option found by research
