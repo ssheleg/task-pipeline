@@ -1,3 +1,22 @@
+## v1.130.0: the spec-only tier re-cut onto main 1.129.0 (2026-12-03)
+
+- **Objective.** Land the v1.117.0 work below (GitHub PR #197) without the stalled release train #192 to #196.
+- **Done.** Branch `feat/fable-spec-only-r2` from `origin/main` `6206a2a` (1.129.0): the cumulative diff
+  `4826d54..69bfe36` (the six commits of #197's own work, whose base `4826d54` is on main) applied with three-way
+  merge. Conflicts resolved: version surfaces and `npm test` take main's lines plus `test/model_policy_test.py`;
+  `model-tiering.md` keeps main's spend paragraph (it names the cycle's route plan); CHANGELOG, verification and this
+  file put the entry on top. Version 1.130.0: `git ls-remote --tags origin` ends at `v1.129.0` and `release/v1.129.1`
+  is another session's release.
+- **Decisions.** Re-cut instead of waiting: the train branch `release/g-19-20261128` has not moved since 2026-11-30
+  while main shipped 1.121.x and 1.129.0 on its own; GitHub Actions are off by design since the move to Forgejo
+  (order 722), so the billing wait cannot clear. #192 to #196 stay with their owner; GitHub PR #197 is superseded.
+- **Checks run.** `python3 test/validate.py` PASS, `python3 test/model_policy_test.py` 19 cases PASS,
+  `python3 test/prompt_lint.py` PASS at 194,901 words; the IP gate passes the staged change. The full `npm test` on
+  the branch head (MacBook-Pro, not the Studio) is recorded with its SHA and exit code in the PR.
+- **Next task.** Merge the Forgejo PR of `feat/fable-spec-only-r2` pinned to the gated head (CONTRIBUTING *Merging
+  while hosted CI is unavailable*), then the release of 1.130.0 by the repository's release route, the family pin in
+  sshlg-skills and `npx --yes sshlg-skills@latest update`; close GitHub PR #197 as superseded.
+
 ## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
 
 - **Closed (rerun, 2026-11-30).** The gate the entry below lists as open ran later on head `5538243`:
@@ -360,6 +379,27 @@
 - **Next task.** (Unchanged by r3.) When `release/train-115-118` lands on `main`: merge `origin/main` into this branch (no force-push),
   resolve `templates/run.md` and the version surfaces, re-run `npm test` and `npm run test:hooks`, push, and leave the
   merge and the v1.119.0 tag to the train. Then B-213 and B-214 by priority.
+## v1.117.0 (now v1.130.0): the spec-only tier for one step, the session on the main tier (2026-11-28)
+
+- **Objective.** The owner's order of 2026-11-28 (~21:05 UTC, the Fabric CEO window): a step done "with Fable" runs
+  as a subagent or one API call, the session stays on Opus; each step books the model it ran on; a check refuses
+  Fable on any step but a spec step, and on the session; a warning at the build stage.
+- **Done.** `scripts/model_policy.py` (record, stage-entry, check); `graph.py certify` refuses an off-policy ledger
+  before writing; `plan_audit.py --models` refuses a stage map on the spec-only tier; `meanings.py write` books the
+  served model; doctrine in `model-tiering.md`, `SKILL.md`, stages 2 to 5, `spec-protocol.md`, `consilium.md`. PR #197.
+  A blind unit review found no blocker; six of its seven risks are fixed, the seventh (steps with no record are not
+  named) is a board row.
+- **Decisions.** Version 1.117.0: 1.115.0, 1.115.1 and 1.116.0 are claimed by open PRs #191 to #194. The tier word
+  `fable` is built in (a tier name, not a vendor id); a host renames it in `~/.config/task-pipeline/models.json`.
+- **Checks run.** `npm test` exit 0 on the branch head (model_policy 19 cases, graph 188, spend 36, plan_audit
+  self-test 13, prompt-lint ratchet 195,098). Re-run 2026-11-29 ~20:05 UTC on `ce7dc93` (after the IP-gate wording
+  and the `certify_mutations` fixture count): `npm test` exit 0.
+- **Prerequisite, the owner's.** GitHub's billing hold: the default-branch ruleset requires CI, which cannot run (open
+  board question f7680f80); the merge is not forced with admin rights. Still on at 2026-11-29 19:30 UTC: run
+  46301284414 annotates every job "account is locked due to a billing issue"; PR #197 reads `BLOCKED`, `MERGEABLE`.
+- **Next task (superseded 2026-12-03, see the v1.130.0 entry).** When CI runs: PR #197 checks green, squash-merge, tag `v1.117.0` on the merge commit, watch the
+  release run, `npm view task-pipeline-skill version`, move the family pin in sshlg-skills, `npx --yes
+  sshlg-skills@latest update`, record the shipped state in `docs/evidence/verification.md`.
 
 ## Decision input: project brain report, public copy redacted by the IP gate (2026-11-25)
 

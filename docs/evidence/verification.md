@@ -1,5 +1,12 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.130.0 (candidate 2026-12-03: the spec-only tier, re-cut onto main 1.129.0 from GitHub PR #197 where it was v1.117.0, then main 1.129.1 merged in; tag, run and npm version are added once shipped)
+
+`scripts/model_policy.py` (record, stage-entry, check) with `test/model_policy_test.py` (19 cases over fixture
+transcripts and API answers); `graph.py certify` refuses an off-policy ledger before writing (three new cases in
+`test/graph_test.py`); `plan_audit.py --models` refuses a stage map on the spec-only tier (its self-test); `meanings.py
+write` books the served model (`test/spend_test.py`). The gate command, machine, exit code and SHA are recorded in the PR.
+
 ## Shipped state — v1.129.1 (2026-12-03: 1.129.0's code and doctrine carried to GitHub; B-330 and B-331 reworded; not on npm while its publish waits on the owner's one-time code)
 
 No skill text, guard, script or test changes from 1.129.0. The 1.129.0 tag stayed on Forgejo because the mirror's IP
