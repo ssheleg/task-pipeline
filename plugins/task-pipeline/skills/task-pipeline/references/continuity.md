@@ -1,11 +1,9 @@
 # Continuity — how a run keeps going
 
-Two rules about pacing, in one file because they are two halves of one mechanism.
-The loop is what lets a run walk a task list without asking permission between
-items. The context budget is what stops that loop from starting an item it cannot
-finish. **Neither is useful without the other**, and a run that has the first
-without the second fails in a specific, expensive way: it begins task nine with
-almost no window left, loses the middle of it, and re-derives what it already did.
+Two rules about pacing, two halves of one mechanism. The loop lets a run walk a task
+list without asking between items; the context budget stops it starting an item it cannot
+finish. **Neither is useful without the other**: a loop without the budget begins task nine
+with almost no window left, loses its middle, and re-derives what it already did.
 
 ## Contents
 
@@ -56,36 +54,43 @@ deploy. A project with no such instruction behaves as it always did.
 
 **What a watcher may do unasked.** A wait is not a stop: while a review, CI, a peer's
 answer or a release run is pending, the run starts a watcher and takes the next independent
-item (*Waits outlive turns*, below). When the wait clears, the watcher may take — **only
-where a standing instruction names that class of act** — these steps: merge under the
-repository's own integration policy, release a lease, rebase a stacked branch onto what
-landed, notify. Deploy, publish, tag and sending to people stay gated unless a *specific*
-standing authorization names them. A recorded "releases are the agent's" decision is one:
-it names the act class — the tag, and the publish its release run performs — and, when it
-names no repositories, it covers every repository its owner governs. It does not stretch to
-a deploy or a message it does not name.
+item. When the wait clears, the watcher takes only the act classes a standing instruction
+names: merge under the repository's own integration policy, release a lease, rebase a
+stacked branch, notify. Deploy, publish, tag and sending to people need a
+*specific* standing authorization. A recorded "releases are the agent's" decision is one for
+the tag and the publish its release run performs, in every repository its owner governs
+unless it names some; it does not stretch to a deploy or a message.
 
-**Work that depends on a pending change is not blocked by it**: start it on a branch
-stacked on the pending one, open its PR against that branch, and rebase or merge when the
-pending change lands. **A watcher polls at the pace its wait changes** — a PR or a peer's
-answer every one to two minutes, a release run while it runs, a scheduled time at that time
-— and that pace is separate from the loop's `/loop` interval below, which paces items, not
-waits.
+**Work that depends on a pending change is not blocked by it**: stack it on the pending
+branch, open its PR against that branch, rebase or merge once it lands. **A
+watcher polls at the pace its wait changes** (a PR or a peer's answer every one to two
+minutes, a release run while it runs, a scheduled time at that time), apart from the
+`/loop` interval, which paces items.
 
-The mode's whole content is the removal of *"should I continue?"* between items
-the operator already asked for. Anything beyond that is a different decision,
-taken separately.
+The mode only removes *"should I continue?"* between items already asked for.
 
 ### Waits outlive turns
 
-A watcher started inside a session — a background loop, a monitor, a session cron —
-dies with the session. **A wait that can outlive the session goes on a durable trigger**: a
-launchd or systemd job, an `at` one-shot, a CI schedule, or a board row with a due time that
-a session-start hook surfaces, where the host has one. Its one line — what it waits on and which trigger acts on it —
-goes into the handoff or the board ([`backlog.md`](backlog.md)), not only into the chat,
-because the chat is the one place the next session will not read. On Claude Code the
-session-bound primitives are a `run_in_background` loop, a Monitor and `/loop`; on other
-harnesses, a background process or the host's own scheduler.
+A session's own watcher (`run_in_background`, a Monitor, `/loop`, a background process)
+dies with it. **A wait that can outlive the session goes on a durable trigger**:
+the task's watcher (below), else a launchd or systemd job, an `at` one-shot, a CI schedule,
+or a board row with a due time that a session-start hook surfaces. Its line (what it waits
+on, which trigger acts) goes into the handoff or the board ([`backlog.md`](backlog.md)),
+never only the chat.
+
+### The task's watcher
+
+A wait's watcher keeps one wait; the task's watcher keeps the task: one per board task,
+outside any session, so the task outlives its sessions. On Fabric,
+`working-with-fabric` holds its norms (acceptance, subtasks, load, journal). A bound run:
+
+- writes `watcher: <watcher-id> - task <task-id>` into the ledger and its first board note;
+- renews the heartbeat while it holds the task, and releases with a handoff: task id,
+  state, next step, evidence;
+- opens subtasks as children under a watcher, and starts nothing the watcher holds for load.
+
+An unbound session on a task, or two watchers on one task, is a defect the watcher heals.
+No task watcher: `watcher: none - <reason>`, and the wait rules hold.
 
 ## Part 1 — the loop
 
@@ -445,7 +450,7 @@ checkpoint**, and the next executor continues from the last finished stage.
 |---|---|
 | "The operator obviously wants it to keep going, I'll just loop" | Default off. Silence arms nothing — the same floor deploy authorization uses. Arm from `run.loop`, the preflight answer, or a standing instruction the host carries, and cite which in the ledger. |
 | "The watcher can push the release through when CI goes green" | A watcher takes only the act classes a standing instruction names — merge, release a lease, rebase, notify. A tag or a deploy needs its own specific authorization. |
-| "My background loop will catch it tomorrow" | It dies with the session. A wait that can outlive it goes on a durable trigger, and its line goes into the handoff. |
+| "My background loop will catch it tomorrow" | It dies with the session: *Waits outlive turns*, above. |
 | "The mode is on, so I can push the deploy through" | The mode collapses check-ins, never gates or outward acts. A generic flag is not a specific authorization. |
 | "I'll tell it to keep going and it will" | On Claude Code, prose does not survive the turn boundary. Either a job is scheduled or the run stops; say which. |
 | "A one-minute interval is closest to no pause" | The interval must be longer than a typical item, or every fire lands on work already in progress and buys nothing. |

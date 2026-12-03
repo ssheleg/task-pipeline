@@ -19,9 +19,19 @@ exactly that, and prove nothing is left. Stdlib only; macOS and Linux.
         exit 0 when every recorded process is gone; 1 naming the live ones; 2 when a process
         cannot be inspected (no `ps`): never silently clean. Prints the receipt the
         design-review report carries (`resources`).
+    resource_guard.py heavy  [--slot build] [--json] [-- <the suite's command>]
+        before a heavy suite (the full test suite, the negatives, a build): on the Studio host it
+        runs only inside the Studio queue's slot of that kind (`studio slot build -- <command>`),
+        because a direct run there once drove the shared host's load to 596 (order 705, CEO,
+        2026-12-02). The host is the Studio when the first label of `hostname` is in
+        TASK_PIPELINE_STUDIO_HOSTS (comma-separated, default `aiteam1`) or STUDIO_AGENT_ON_HOST is
+        set; inside the slot when STUDIO_SLOT_KIND names the kind, or when an ancestor process is
+        `studio slot <kind>` (`studio_agent.cli slot <kind>`, `slot_client.py <kind>`). Exit 0 go
+        (another host, or inside the slot); 6 refused, printing the slot command to run instead;
+        2 when the ancestry cannot be read on the Studio (never read as inside the slot).
 
 The operator's own browser windows are never in the ledger, so they are never touched.
-Exit codes: 0 ok · 1 live processes · 2 usage · 4 wait · 5 cap reached.
+Exit codes: 0 ok · 1 live processes · 2 usage · 4 wait · 5 cap reached · 6 outside the Studio slot.
 """
 from __future__ import annotations
 
@@ -29,9 +39,11 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import tempfile
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -209,6 +221,50 @@ def ancestors():
     return out | {1}
 
 
+STUDIO_HOSTS_DEFAULT = "aiteam1"
+
+
+def studio_host(environ=None):
+    """The Studio host, by `hostname` or the studio-agent's own marker; the name is returned."""
+    environ = os.environ if environ is None else environ
+    name = (environ.get("RESOURCE_GUARD_HOSTNAME") or socket.gethostname() or "").split(".")[0].lower()
+    hosts = {h.strip().lower() for h in (environ.get("TASK_PIPELINE_STUDIO_HOSTS") or STUDIO_HOSTS_DEFAULT).split(",")
+             if h.strip()}
+    return name if (name in hosts or environ.get("STUDIO_AGENT_ON_HOST")) else None
+
+
+def in_slot(kind, environ=None):
+    """True inside the Studio queue's slot of this kind: the marker, or a `studio slot <kind>` ancestor."""
+    environ = os.environ if environ is None else environ
+    if environ.get("STUDIO_SLOT_KIND") == kind:
+        return True
+    pat = re.compile(r"(\bstudio(_agent\.cli)? slot|slot_client\.py) %s\b" % re.escape(kind))
+    # RESOURCE_GUARD_ANCESTRY_STOP=<pid>: the walk stops below that pid, so a test that itself runs
+    # inside a real slot reads only the ancestors it planted.
+    stop = int(environ.get("RESOURCE_GUARD_ANCESTRY_STOP") or 0)
+    p = os.getpid()
+    for _ in range(64):
+        try:
+            p = int(ps_field(p, "ppid") or 0)
+        except ValueError:
+            break
+        if p <= 1 or p == stop:
+            break
+        if pat.search(ps_field(p, "command") or ""):
+            return True
+    return False
+
+
+def heavy(kind, command):
+    host = studio_host()
+    if host is None:
+        return 0, "resource_guard: go · not the Studio host"
+    if in_slot(kind):
+        return 0, "resource_guard: go · inside the Studio %s slot on %s" % (kind, host)
+    return 6, ("resource_guard: refused · a heavy suite on the Studio (%s) runs only in the queue's %s slot "
+               "(order 705); run: studio slot %s -- %s" % (host, kind, kind, " ".join(command) or "<the suite>"))
+
+
 def record(path, pid, what, kind, caps):
     if int(pid) in ancestors():
         return 2, "pid %s is this process, one of its ancestors or pid 1: never recorded" % pid
@@ -294,8 +350,20 @@ def main(argv=None):
     v = sub.add_parser("verify")
     v.add_argument("ledger")
     v.add_argument("--json", action="store_true")
+    h = sub.add_parser("heavy")
+    h.add_argument("--slot", default="build", choices=("build", "sim", "emulator"))
+    h.add_argument("--json", action="store_true")
+    h.add_argument("command", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "heavy":
+            cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
+            code, msg = heavy(a.slot, cmd)
+            if a.json:
+                print(json.dumps(dict(go=code == 0, code=code, message=msg, host=studio_host())))
+            else:
+                print(msg, file=sys.stderr if code else sys.stdout)
+            return code
         if a.cmd == "check":
             res = check(a.max_load_ratio, a.min_free_gb, a.max_memory_pressure)
             if a.json:

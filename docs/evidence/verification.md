@@ -1,5 +1,9 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.129.0 (candidate 2026-12-02: the task's watcher, order 687; on #223, merged as `96d6be1`; not tagged, not on npm; v1.122.0 to v1.128.0 are claimed by open PRs, so the release order is the train's; tag, run and npm version are added once shipped)
+
+`references/continuity.md` *The task's watcher* and the stage 0 binding in `references/stages.md` are held by `test/validate.py` G3 and negative 564 (`test/negatives/564-the-task-watcher-binding-may-not-be-dropped.sh`). The Studio slot guard (order 705), `resource_guard.py heavy`, is held by 8 cases in `test/design_gate_test.py`, the `package.json` check in `test/validate.py` and negatives 565 and 566. The checks run on the PR head (`npm test`, `npm run test:all`) are recorded with their exit codes and SHA in the PR.
+
 ## Shipped state — v1.121.2 (2026-12-02: README's X link is the profile; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 README's link to @sshlg93 points at `https://x.com/sshlg93` instead of `x.com/intent/follow` (owner order of

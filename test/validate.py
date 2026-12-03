@@ -3410,6 +3410,14 @@ if gschema is not None:
 _pkg = load_json("package.json") or {}
 _scripts = _pkg.get("scripts") or {}
 _all = _scripts.get("test:all", "")
+# Order 705 (CEO, 2026-12-02): a direct `npm run test:all` on the Studio drove the shared host's
+# load to 596. Each heavy suite starts with the guard that refuses it there outside the queue's
+# build slot; a suite that drops it runs unguarded on the next Studio session that calls it.
+for _hk in ("test", "test:all", "test:negatives"):
+    if not str(_scripts.get(_hk, "")).startswith(
+            "python3 plugins/task-pipeline/skills/task-pipeline/scripts/resource_guard.py heavy --slot build"):
+        fail(f"package.json: `{_hk}` does not start with `resource_guard.py heavy --slot build` (order 705): "
+             "a heavy suite on the Studio runs only in the queue's build slot")
 if not _all:
     fail("package.json declares no `test:all` — the full-suite claim has no command behind it")
 else:
@@ -5209,10 +5217,19 @@ if os.path.isfile(_cont):
     _cn = re.sub(r"\s+", " ", open(_cont, encoding="utf-8").read())
     for _clause in ("never announce that the context is nearly spent without one "
                     "of those signals",
-                    "Claude Code only"):
+                    "Claude Code only",
+                    # Order 687: the task's watcher outlives every session, and a run
+                    # without one says so in its ledger instead of leaving the line out.
+                    "the task's watcher keeps the task",
+                    "watcher: none - <reason>"):
         if _clause not in _cn:
             fail(f"references/continuity.md: missing the contractual clause "
                  f"{_clause!r} — without it the rule degrades to a suggestion")
+_stg = os.path.join(ROOT, _SKILLDIR, "references/stages.md")
+if os.path.isfile(_stg) and "bound to its task's watcher" not in re.sub(
+        r"\s+", " ", open(_stg, encoding="utf-8").read()):
+    fail("references/stages.md: stage 0 no longer binds the run to its task's watcher "
+         "(order 687): an unbound session is the defect the watcher exists to heal")
 
 # G4. A template is COPIED somewhere else — that is what a template is. A relative
 # link inside one resolves from templates/, where the file is stored, and from

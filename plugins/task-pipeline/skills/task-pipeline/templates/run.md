@@ -76,6 +76,7 @@ hand:  <N|10> - task "<quoted>" - done <n> - surfaced <n> - decisions <n> - amb 
 holds: <stage id> - <n> (<class: what, owner>; … or "none") - enumerated <n>/8 classes, <unlooked: classes not enumerable>
 gate:  <stage id> - command "<cmd>" - exit <N> - <ISO-8601>
 owner: session <session-id> - <ISO-8601>
+watcher: <watcher-id> - task <task-id> - <ISO-8601>   (or: watcher: none - <reason>)
 event: <compact|session-end|subagent> - <detail> - session <session-id> - <ISO-8601>
 event: archived - not closed - session <session-id> - <ISO-8601>
 event: memory - <detail> - <ISO-8601>
@@ -110,7 +111,8 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
   `hand:` line**: those are judgements only the agent holds.
 - **`owner:`**: the owning session's id (`CLAUDE_CODE_SESSION_ID`); written by
   `ledger.py start`, or `own` on takeover; the last wins. `event: archived` marks an
-  open run filed by `start --archive-open`.
+  open run filed by `start --archive-open`. `watcher:` binds the run to its task's watcher
+  (`references/continuity.md`).
 
 - **`iter:`**: one line per iteration closed. The progress line's counter is
   `grep -c '^iter:'`, never a number anyone remembers.
@@ -156,6 +158,7 @@ never entered look identical from outside, and they mean opposite things.
 
 ```
 owner: session 6f1c2d3e-0000-4000-8000-000000000001 - 2026-08-10T11:10Z
+watcher: W-12 - task B-025 - 2026-08-10T11:11Z
 read:  references/grill.md
 read:  references/knowledge-sources.md
 stage: 0 Intake - gate manual - verdict pass - 2026-08-10T11:14Z
