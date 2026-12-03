@@ -37,9 +37,11 @@ mechanical, standard library only; only `research validate` calls a model:
               model families (researcher, author, thinker, two reviewers of another
               family than the author) over `Iterations:` of at least 2; else the spec is
               "written by one".
+              Decisions carry their origin and a better way found owes `## Exceeded`
+              (order 807, spec-protocol.md section 5).
     gate      SPEC [--plan PLAN] [--board FILE] [--layers FILE] [--now ISO]
               The order spec -> board -> build: the spec passes, the board rows and
-              the plan cite it.
+              the plan cite it; a spec with an `## Exceeded` block has the plan announce it.
 
 Exit 0 pass, 1 findings, 2 usage.
 """
@@ -221,6 +223,70 @@ def questions(text):
             if cls == "strategy" and TACTICAL.search(q) and not STRATEGIC.search(q):
                 warns.append("%s: reads like tactics (%s); can the agent decide it?" % (qid, TACTICAL.search(q).group(0)))
     return owner, errors, warns
+
+
+# ---------------------------------------------------------------- decision origin and «превзошли» (order 807)
+
+# Owner order 807 (2026-12-03): references/spec-protocol.md, section 5.
+ORIGINS = ("decided", "undecided")
+EXCEEDED_PARTS = ("Decided", "Found better", "How it works now")
+
+
+def decision_findings(text):
+    """Every decision names its origin: decided before this task (by whom, when, why) or undecided until now (who
+    decides it here, when, on what basis). A spec without a `## Decisions` section owes none (size S)."""
+    body = find_section(sections(text), "decisions")
+    if body is None:
+        return []
+    rows = table(body)
+    if not rows:
+        if re.search(r"\bnone\b", body, re.I):
+            return []
+        return ["`## Decisions` has no table: each decision with its origin (decision, origin, by, when, why), "
+                "or `none: <why>`"]
+    need = {"decision", "origin", "by", "when", "why"}
+    missing = need - set(rows[0])
+    if missing:
+        return ["decision origin: columns missing: %s (was it decided before, by whom, when and why)"
+                % ", ".join(sorted(missing))]
+    out = []
+    for n, r in enumerate(rows, 1):
+        name = r["decision"] or "row %d" % n
+        if r["origin"].lower() not in ORIGINS:
+            out.append("decision %r: origin %r is not decided or undecided" % (name, r["origin"]))
+            continue
+        empty = [k for k in ("by", "when", "why") if not r[k].strip()]
+        if empty:
+            out.append("decision %r: %s empty (an origin names who, when and why)" % (name, ", ".join(empty)))
+    return out
+
+
+def exceeded_body(text):
+    secs = sections(text)
+    body = find_section(secs, "exceeded")
+    return body if body is not None else find_section(secs, "превзошли")
+
+
+def exceeded_findings(text):
+    """A present `## Exceeded` block names its three parts with something after each label."""
+    body = exceeded_body(text)
+    if body is None:
+        return []
+    out = []
+    for part in EXCEEDED_PARTS:
+        m = re.search(r"^\s*[-*]?\s*(?:\*\*)?%s(?:\*\*)?\s*:\s*(\S.*)$" % re.escape(part), body, re.M | re.I)
+        if not m:
+            out.append("`## Exceeded` lacks `%s:` (what was decided, what better was found, how it works now)" % part)
+    return out
+
+
+def better_found(dossier_dir):
+    """The dossier's `## Better than decided` names a better option (present, filled and not `none`)."""
+    readme = os.path.join(dossier_dir, "README.md")
+    if not os.path.isfile(readme):
+        return False
+    body = find_section(sections(open(readme).read()), "better than decided")
+    return bool(body and body.strip() and not re.match(r"\s*none\b", body, re.I))
 
 
 # ---------------------------------------------------------------- research
@@ -689,6 +755,13 @@ def check(path, tier=None, now=None, layers=None):
             rerr, rwarn = research_check(d, tier if tier != "S" else None)
             errors += ["research: " + e for e in rerr]
             warns += ["research: " + w for w in rwarn]
+    errors += decision_findings(text)
+    errors += exceeded_findings(text)
+    if research and not research.lower().startswith("none") and os.path.isdir(d) and better_found(d) \
+            and exceeded_body(text) is None:
+        errors.append("the research found a better option than the one decided (`## Better than decided` in %s) "
+                      "and the spec has no `## Exceeded` block: what was decided, what better was found, how it "
+                      "works now (order 807)" % research)
     gerr, gwarn = collab_gates(path, text, now, layers)
     errors += gerr
     warns += gwarn
@@ -704,6 +777,9 @@ def gate(spec, plan=None, board=None, now=None, layers=None, warns=None):
         if f and slug not in open(f).read():
             errors.append("the %s %s does not cite the spec (%s): spec, then board, then build"
                           % (label, f, slug))
+    if plan and exceeded_body(open(spec).read()) is not None and exceeded_body(open(plan).read()) is None:
+        errors.append("the spec exceeds what was decided and the plan %s does not announce it: copy its "
+                      "`## Exceeded` block into the plan (order 807)" % plan)
     return errors
 
 

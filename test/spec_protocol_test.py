@@ -98,6 +98,20 @@ A test opens the file with the network off. covers: REQ-1
 """ + AUTHORS.replace("{", "{{").replace("}", "}}")
 
 
+DECISIONS = """| decision | origin | by | when | why |
+|---|---|---|---|---|
+| embed the snapshot | decided | owner | 2026-11-20 | the page must open offline (order 700) |
+| one HTML file | undecided | agent | 2026-12-03 | the smallest thing that opens with the network off |
+"""
+
+
+def medium_spec(decisions=DECISIONS):
+    m = S_SPEC.format(ledger=LEDGER).replace("Size: S", "Size: M")
+    for name in ("Contracts", "Edge cases", "Rollout"):
+        m += "\n## %s\nwritten.\n" % name
+    return m + "\n## Decisions\n" + decisions
+
+
 def sources(n, primary=2, unread=()):
     out = []
     for i in range(1, n + 1):
@@ -233,9 +247,7 @@ def an_open_decision_in_prose_fails(root):
 
 @case
 def a_medium_spec_owes_its_research(root):
-    m = S_SPEC.format(ledger=LEDGER).replace("Size: S", "Size: M")
-    for name in ("Contracts", "Edge cases", "Decisions", "Rollout"):
-        m += "\n## %s\nwritten.\n" % name
+    m = medium_spec()
     code, out = run("check", write(root, "spec.md", m))
     expect(code == 1 and "owes research" in out, out)
     dossier(root)
@@ -587,6 +599,78 @@ def the_gate_refuses_the_build_on_the_same_findings(root):
     expect(code == 0 and "warn would fail" in out and "build may start" in out, out)
     code, out = run("gate", spec, "--now", AFTER)
     expect(code == 1 and "failed `storage`" in out, out)
+
+
+@case
+def a_decision_names_its_origin(root):
+    dossier(root)
+    hdr = "Size: M\nResearch: research/export"
+    code, out = run("check", write(root, "ok.md", medium_spec().replace("Size: M", hdr)))
+    expect(code == 0, out)
+    prose = medium_spec("written.\n").replace("Size: M", hdr)
+    code, out = run("check", write(root, "prose.md", prose))
+    expect(code == 1 and "`## Decisions` has no table" in out, out)
+    nocol = medium_spec("| decision | why |\n|---|---|\n| embed | offline |\n").replace("Size: M", hdr)
+    code, out = run("check", write(root, "nocol.md", nocol))
+    expect(code == 1 and "decision origin: columns missing: by, origin, when" in out, out)
+    bad = medium_spec(DECISIONS.replace("| decided | owner | 2026-11-20 |", "| maybe | owner | 2026-11-20 |"))
+    code, out = run("check", write(root, "bad.md", bad.replace("Size: M", hdr)))
+    expect(code == 1 and "is not decided or undecided" in out, out)
+    empty = medium_spec(DECISIONS.replace("| owner | 2026-11-20 | the page must open offline (order 700) |",
+                                          "| owner |  |  |"))
+    code, out = run("check", write(root, "empty.md", empty.replace("Size: M", hdr)))
+    expect(code == 1 and "when, why empty" in out, out)
+    none = medium_spec("none: the task changes no decision\n").replace("Size: M", hdr)
+    code, out = run("check", write(root, "none.md", none))
+    expect(code == 0, out)
+
+
+EXCEEDED = """
+## Exceeded
+Decided: a live API call renders the report (order 700).
+Found better: an embedded snapshot opens offline and costs no call [S1].
+How it works now: the export embeds the snapshot; the API call is gone.
+"""
+
+
+@case
+def a_better_option_found_by_research_owes_the_exceeded_block(root):
+    d = dossier(root)
+    with open(os.path.join(d, "README.md"), "a") as fh:
+        fh.write("\n## Better than decided\nAn embedded snapshot beats the decided live call [S1].\n")
+    hdr = "Size: M\nResearch: research/export"
+    code, out = run("check", write(root, "no.md", medium_spec().replace("Size: M", hdr)))
+    expect(code == 1 and "no `## Exceeded` block" in out, out)
+    code, out = run("check", write(root, "yes.md", medium_spec().replace("Size: M", hdr) + EXCEEDED))
+    expect(code == 0, out)
+    half = EXCEEDED.replace("How it works now: the export embeds the snapshot; the API call is gone.\n", "")
+    code, out = run("check", write(root, "half.md", medium_spec().replace("Size: M", hdr) + half))
+    expect(code == 1 and "lacks `How it works now:`" in out, out)
+    ru = EXCEEDED.replace("## Exceeded", "## Превзошли")
+    code, out = run("check", write(root, "ru.md", medium_spec().replace("Size: M", hdr) + ru))
+    expect(code == 0, out)
+
+
+@case
+def nothing_better_found_owes_no_exceeded_block(root):
+    d = dossier(root)
+    with open(os.path.join(d, "README.md"), "a") as fh:
+        fh.write("\n## Better than decided\nnone: the decided option is the best found\n")
+    hdr = "Size: M\nResearch: research/export"
+    code, out = run("check", write(root, "spec.md", medium_spec().replace("Size: M", hdr)))
+    expect(code == 0, out)
+
+
+@case
+def the_plan_announces_what_the_spec_exceeded(root):
+    spec = write(root, "2026-12-03-export-design.md", S_SPEC.format(ledger=LEDGER) + EXCEEDED)
+    board = write(root, "backlog.md", "| B-1 | export, spec 2026-12-03-export-design | planned |\n")
+    plan = write(root, "plan.md", "Builds 2026-12-03-export-design.\n")
+    code, out = run("gate", spec, "--board", board, "--plan", plan)
+    expect(code == 1 and "does not announce it" in out, out)
+    plan = write(root, "plan.md", "Builds 2026-12-03-export-design.\n" + EXCEEDED)
+    code, out = run("gate", spec, "--board", board, "--plan", plan)
+    expect(code == 0, out)
 
 
 def main():

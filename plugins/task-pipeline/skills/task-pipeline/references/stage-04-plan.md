@@ -14,3 +14,4 @@ The full gate and freedom level remain in [stages.md](stages.md).
   *The loop*).
 - **Spec, then board, then build:** the plan's rows reach the board first, and
   `spec_protocol.py gate <spec> --board <backlog> --plan <plan>` passes before stage 5.
+- A spec's `## Exceeded` block opens the plan too (order 807); `gate --plan` checks it.

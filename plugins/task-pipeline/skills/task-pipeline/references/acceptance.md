@@ -96,12 +96,8 @@ Read all of them before writing anything:
 Before the coverage table, one cheaper question: **does the ledger account for every
 stage the flow declares?**
 
-A run can reach acceptance with stages that never happened and never said so. On
-2026-08-13 one closed with `0,1,2,5,6,7,8,9,10` recorded and **3 (spec) and 4 (plan)
-never stamped** — the artifacts existed, folded into the brief, but their verdicts did
-not. The status line printed `3· 4·` and 73% and was right; nothing read it. Stage 7's
-release gate could not have caught it: that gate fires before 8, 9 and 10 exist, and it
-asks only about the tests stage.
+A run can reach acceptance with stages that never happened and never said so (2026-08-13:
+stages 3 and 4 never stamped, and stage 7's gate fires too early to see it).
 
 ```bash
 bash scripts/stage-coverage.sh

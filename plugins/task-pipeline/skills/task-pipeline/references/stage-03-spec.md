@@ -4,8 +4,8 @@ The full gate and freedom level remain in [stages.md](stages.md).
 
 ## 3 — Spec — with UX track for user-facing tasks
 - **The mechanical gate:** `spec_protocol.py check <spec>` passes (sections owed by
-  its size, the classed question ledger, the research, no open decision in prose):
-  [`spec-protocol.md`](spec-protocol.md).
+  its size, the classed question ledger, the research, no open decision in prose,
+  decision origins, `## Exceeded` when owed): [`spec-protocol.md`](spec-protocol.md).
 - Model: the meanings and the final spec's review run on the spec-only tier as a
   subagent or one API call, booked by `model_policy.py record` (roles `spec`,
   `spec-review`); the session stays on the main tier ([`model-tiering.md`](model-tiering.md)).

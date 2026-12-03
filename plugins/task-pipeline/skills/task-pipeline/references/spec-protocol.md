@@ -10,6 +10,7 @@ question; `scripts/spec_protocol.py` checks each step. The order: spec, board ro
 - 2. Grill with classes
 - 3. Research with agents and other models
 - 4. Check the spec, then the board, then the build
+- 5. Decision origin and the Exceeded block
 - Rationalizations
 
 ## The loop
@@ -121,6 +122,21 @@ Iterations: 2                  # review rounds, at least 2
 | role | actor | model | family |   # researcher, author, thinker, >= 2 reviewers of another family
 # the layer is the registry's: --layers, $TASK_PIPELINE_LAYERS or .task-pipeline/layers.json
 ```
+
+## 5. Decision origin and the Exceeded block
+
+Owner order 807: know why a decision stands; do better within its meaning, and say so.
+
+```
+## Decisions
+| decision | origin | by | when | why |   # origin: decided (before) | undecided (decided here)
+## Exceeded                                # or ## Превзошли; owed when the dossier's
+Decided: <what, by whom>                   #   `## Better than decided` names a better way
+Found better: <what, with its source>
+How it works now: <the behaviour after>
+```
+
+`check` and `gate --plan` enforce both; acceptance repeats the block.
 
 ## Rationalizations
 
