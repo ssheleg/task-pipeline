@@ -13,9 +13,16 @@
 - **Checks run.** `python3 test/validate.py` PASS, `python3 test/model_policy_test.py` 19 cases PASS,
   `python3 test/prompt_lint.py` PASS at 194,901 words; the IP gate passes the staged change. The full `npm test` on
   the branch head (MacBook-Pro, not the Studio) is recorded with its SHA and exit code in the PR.
-- **Next task.** Merge the Forgejo PR of `feat/fable-spec-only-r2` pinned to the gated head (CONTRIBUTING *Merging
-  while hosted CI is unavailable*), then the release of 1.130.0 by the repository's release route, the family pin in
-  sshlg-skills and `npx --yes sshlg-skills@latest update`; close GitHub PR #197 as superseded.
+- **Released (2026-12-03).** The Fabric CEO merged Forgejo PR #206 as `e97074e` (pinned to head `7f11988`, board
+  thread f569fbad). Annotated tag `v1.130.0` (`5e3417f`) pushed to Forgejo on `e97074e`: `git diff 7f11988 e97074e`
+  is empty, so the PR head's `npm test` EXIT 0 covers the tree; `validate.py` PASS on `e97074e` with
+  `SSHLG_HUB_ROOT` on a current hub checkout (the parent checkout `~/DATA/sshlg-skills` sits on the stale
+  `waves/2026-10-11-integration` and fails the routed-trigger check). GitHub PR #197 closed as superseded.
+- **Next task.** The family pin is the hub's: board request a8b6faf0 (thread 7571fe93) asks sshlg-skills to pin
+  1.130.0 and release, after which `npx --yes sshlg-skills@latest update` brings 1.130.0 to installs (this Mac
+  reads 1.129.1 until then). GitHub receives the tag when the mirror's IP-gate hold (fabric-workspace f43a58c9)
+  clears. A Forgejo route of this project's own (narrow repo token like STU-1039, or Observatory's `forgejo.py`
+  door, dba100c4) is still missing.
 
 ## Lane L2f on PR #207: origin/main merged in, gate EXIT 0, merged (2026-11-30, #cycle-v2)
 
