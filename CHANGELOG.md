@@ -1,6 +1,6 @@
 ## v1.129.1: 1.129.0 as it reaches GitHub; two backlog rows reworded
 
-Guards: 544 (unchanged; no code, doctrine or test changed).
+Guards: 544 → **544** (unchanged; no code, doctrine or test changed).
 
 **1.129.0 was never published on GitHub.** Its tag stands on our Forgejo only. The mirror that carries the default
 branch and release tags to the public GitHub repository runs an IP gate on the diff it would publish, and that diff

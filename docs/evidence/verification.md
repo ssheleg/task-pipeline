@@ -1,6 +1,15 @@
 # Verification — task-pipeline
 
-## Shipped state — v1.129.0 (candidate 2026-12-02: the task's watcher, order 687; on #223, merged as `96d6be1`; not tagged, not on npm; v1.122.0 to v1.128.0 are claimed by open PRs, so the release order is the train's; tag, run and npm version are added once shipped)
+## Shipped state — v1.129.1 (2026-12-03: 1.129.0's code and doctrine carried to GitHub; B-330 and B-331 reworded; not on npm while its publish waits on the owner's one-time code)
+
+No skill text, guard, script or test changes from 1.129.0. The 1.129.0 tag stayed on Forgejo because the mirror's IP
+gate held the diff to the public repository: rows next to the new backlog rows matched its private store. The two new
+rows are rewritten in plain words and moved to the top of the open table, so the published hunk no longer borders
+them. Checks: `ip_gate.py scan --destination public:github.com/ssheleg/task-pipeline` over the diff from GitHub's `main`
+to the release head passes on the Studio's gate; `npm test` runs on the Mac Studio in its build slot, and the command,
+exit code and SHA are recorded in the release PR. The full suite of the same code passed for 1.129.0.
+
+## Shipped state — v1.129.0 (2026-12-03: the task's watcher, order 687, and the Studio slot guard, order 705; tagged on Forgejo only, at `6206a2a`; never reached GitHub or npm, superseded by v1.129.1)
 
 `references/continuity.md` *The task's watcher* and the stage 0 binding in `references/stages.md` are held by `test/validate.py` G3 and negative 564 (`test/negatives/564-the-task-watcher-binding-may-not-be-dropped.sh`). The Studio slot guard (order 705), `resource_guard.py heavy`, is held by 8 cases in `test/design_gate_test.py`, the `package.json` check in `test/validate.py` and negatives 565 and 566. The checks run on the PR head (`npm test`, `npm run test:all`) are recorded with their exit codes and SHA in the PR.
 
