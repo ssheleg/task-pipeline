@@ -1,5 +1,13 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.130.0 (2026-12-03: decision origin and the Exceeded block, order 807; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
+
+`spec_protocol.py check` refuses Decisions rows without origin, by, when and why, and a better option found by research
+without `## Exceeded`; `gate --plan` refuses a plan that does not repeat the block. Evidence: `test/spec_protocol_test.py`
+cases `a_decision_names_its_origin`, `a_better_option_found_by_research_owes_the_exceeded_block`,
+`nothing_better_found_owes_no_exceeded_block`, `the_plan_announces_what_the_spec_exceeded`. The full suite runs on the
+Mac Studio; the command, exit code and SHA are recorded in the release PR.
+
 ## Shipped state — v1.129.1 (2026-12-03: 1.129.0's code and doctrine carried to GitHub; B-330 and B-331 reworded; not on npm while its publish waits on the owner's one-time code)
 
 No skill text, guard, script or test changes from 1.129.0. The 1.129.0 tag stayed on Forgejo because the mirror's IP

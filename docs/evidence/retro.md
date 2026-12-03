@@ -1491,6 +1491,8 @@ three quarters of the work on this run.
 
 ## Releases that carry no stamp — stated, not stamped
 
+**`v1.130.0` carries no stamp, declared before its tag.** It makes decisions carry their origin and a better way found by research owe an `## Exceeded` block, checked at spec and plan (owner order 807, relayed by the Fabric CEO on 2026-12-03). Hosted CI is unavailable (the account's billing lock), so it is tagged from the maintainers' machine after `npm test` and `npm run test:all` pass on the tagged tree; it was not a pipeline run, so there is no divergence to stamp.
+
 **`v1.129.0` carries no stamp, declared before its tag.** It binds every task to the one watcher that keeps it (order 687: `references/continuity.md` *The task's watcher*, the stage 0 binding, negative 564) and refuses heavy suites on the Studio outside the build slot (order 705: `resource_guard.py heavy`, negatives 565 and 566). Hosted CI is off (order 754: Forgejo is primary, GitHub Actions off), so it is tagged on Forgejo from the maintainers' machine after the suite passed in the Studio's build slot on the tagged tree; this release was not a pipeline run, so there is no divergence to stamp.
 
 **`v1.121.2` carries no stamp, declared after its tag.** It changes only README's X link (the profile instead of the follow dialog; owner order of 2026-12-02, relayed by the Fabric CEO). The tag landed without this line, so this section's check went red on main; the merge of the order 687 branch found it and adds it here. No skill text, guard or script changed, so there is no divergence to stamp.

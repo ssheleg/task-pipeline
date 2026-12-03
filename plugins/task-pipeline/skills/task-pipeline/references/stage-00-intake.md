@@ -15,6 +15,8 @@ The full gate and freedom level remain in [stages.md](stages.md).
   stop and go back. The entry-from-super-ux short-circuit below is the other
   sanctioned shortening.
 - Seed the run ledger: `scripts/ledger.py start --topic <topic>` (resume: `own`).
+- Words against decisions (order 807): a request contradicting a recorded decision
+  becomes a Questions row naming both, decided by meaning.
 - **Entry-from-super-ux short-circuit (check FIRST).** task-pipeline is often
   launched *from* super-ux — its `/ux` action menu offers "execute autonomously
   via the task-pipeline plugin" once the UX chain (and often a

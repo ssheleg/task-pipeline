@@ -1,3 +1,20 @@
+## v1.130.0: decisions carry their origin, and a better way found is said (order 807)
+
+Guards: 544 → **544** (1.129.1 brought 544; this version adds none; the new checks are cases in `test/spec_protocol_test.py`).
+
+The owner's standing principle of 2026-12-03 (order 807, relayed by the Fabric CEO): know why a decision stands,
+check the operator's words against what he recorded, and when research finds a better way within the same meaning,
+do it and say so, at the plan and again at acceptance; with no open question, move on.
+
+- `spec_protocol.py check` refuses a `## Decisions` section without a table of decision, origin (`decided` or
+  `undecided`), by, when and why (`none: <why>` passes), and a spec whose research dossier names a better option in
+  `## Better than decided` without an `## Exceeded` (or `## Превзошли`) block carrying `Decided:`, `Found better:`
+  and `How it works now:`.
+- `spec_protocol.py gate --plan` refuses a plan that does not repeat the spec's `## Exceeded` block.
+- Doctrine: `references/spec-protocol.md` section 5; stage 0 checks the request against recorded decisions; stage 4
+  opens the plan with the block; stage 10 repeats it as the result.
+- Tests: `test/spec_protocol_test.py` 37 cases (4 new); the medium fixture now carries a Decisions table.
+
 ## v1.129.1: 1.129.0 as it reaches GitHub; two backlog rows reworded
 
 Guards: 544 → **544** (unchanged; no code, doctrine or test changed).
