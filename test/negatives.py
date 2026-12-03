@@ -47,6 +47,7 @@ import stat
 import shlex
 from negative_lock import acquire_scratch_lock, ScratchProcesses
 import run_lifeline
+import cheap_copy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # One file per check. The directory is the source of truth; nothing lists it.
@@ -421,6 +422,11 @@ def _main(argv, plants):
     _snap = tempfile.mkdtemp(prefix="tp-negatives-snap-")
     # An interrupted or refused run must not leave a repository copy behind.
     atexit.register(shutil.rmtree, _snap, True)
+    # B-334: every case copies the whole snapshot, eight at a time (14.7 GB written by
+    # one full run on the shared build host, 2026-12-03). The plants' `cp` now clones
+    # (APFS clonefile, Linux reflink) through a shim first on their PATH, kept in this
+    # run's folder and removed with it; no case file changes. See test/cheap_copy.py.
+    print(cheap_copy.arm(_snap), flush=True)
     _base = os.path.join(_snap, "repo")
     shutil.copytree(ROOT, _base, ignore=shutil.ignore_patterns(
         "node_modules", "graphify-out", ".git"), symlinks=True)

@@ -1,4 +1,4 @@
-## v1.132.0: a long test run asks for the build slot itself and stops when its session is gone (B-332)
+## v1.132.0: a long test run asks for the build slot itself, stops when its session is gone, and clones its copies (B-332, B-334)
 
 Guards: 544 → **544** (unchanged; the change is a runner's lifeline and its suite, not a validator guard).
 
@@ -19,9 +19,22 @@ started it had ended. It was the largest share of that host's overload. The npm 
 - `test/lifeline_test.py` (new, in `npm test` and `npm run test:all`): 22 cases. Admission for both runners on the
   simulated shared host inside and outside the slot and on another host; the lineage reading as pure cases; and real
   processes for a dead parent, a dead session above a live wrapper and a live-session control.
+- `test/cheap_copy.py` (new, B-334 first half): every negative case copies the whole run snapshot (`cp -R .`),
+  eight at a time; one full run on the shared build host wrote 14.7 GB in 21 minutes (2026-12-03). The runner now
+  puts a `cp` of its own first on the plants' PATH for the run, the host's `cp` with the clone flag (`cp -c`,
+  APFS clonefile; `cp --reflink=auto` on Linux), kept in the run's folder and removed with it. A clone shares
+  blocks until one side writes, so a copy costs metadata, not data, and a write to it never reaches the source.
+  No case file changes: some payloads search the workflow text for the literal copy paths (why B-075 kept them).
+  A probe keeps plain `cp` where no clone works, the runner prints which it uses, and
+  `TASK_PIPELINE_NEGATIVES_CLONE=0` turns it off.
+- `test/cheap_copy_test.py` (new, in `npm test` and `npm run test:all`): 17 cases. The flag per platform (never
+  GNU's unrelated `cp -c`), the probe refusing a `cp` that rejects it, the shim copying a tree with a symlink
+  and overwriting a file exactly as plain `cp` does, a write to the copy not reaching the source, the opt-out, and
+  the runner arming it in its own folder before the first plant.
 - `docs/evidence/backlog.md`: B-332 closed with this change; B-333 opened for the two sibling copies of the runner
   in other family members, which have neither half yet. B-334 opened for the copy volume of a full negatives
-  run (14.7 GB in 21 minutes, measured) and its fixed copy names in the shared temporary folder.
+  run (14.7 GB in 21 minutes, measured) and its fixed copy names in the shared temporary folder; its first half
+  (clone copies) ships here. B-335 opened: a listing of the runner waits for the family scratch lock.
 
 ## v1.131.0: decisions carry their origin, and a better way found is said (order 807)
 
