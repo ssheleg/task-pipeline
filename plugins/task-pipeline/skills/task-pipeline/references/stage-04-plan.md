@@ -3,6 +3,7 @@
 The full gate and freedom level remain in [stages.md](stages.md).
 
 ## 4 — Plan
+- Model: the main tier; `plan_audit.py --models` refuses a stage map on the spec-only tier.
 - **How it runs: [`planning.md`](planning.md)** — built into this skill →
   `<artifacts>/plans/YYYY-MM-DD-<topic>.md` (same slug as the brief and the
   spec). Zero-context tasks, exact

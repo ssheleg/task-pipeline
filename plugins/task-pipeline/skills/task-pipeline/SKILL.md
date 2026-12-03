@@ -29,7 +29,7 @@ point (same file, *What is not a stop*).
 
 Self-contained orchestrator. Runs a task through **gated stages**, each carrying its
 own built-in doctrine; no companion plugin is required. No stage advances until its
-gate passes, and the whole run uses one model, recorded before it starts.
+gate passes, and the session keeps one model, recorded before it starts.
 
 Proportional, then autonomous. Stage 0 is a gap check before it is an
 interview: the brief is built from the request, the files and the harvest, and a
@@ -184,9 +184,9 @@ repositories*.
 
 ## Model
 
-Keep the running model and record it: it writes the spec, a paid author only on the
-operator's request. A stronger tier is advice, never a hardcoded id
-(`references/model-tiering.md`). Stage-5 subagents are pinned to it.
+Keep the running model; subagents are pinned to it. The spec-only tier runs as a
+subagent or one API call, never the session; `model_policy.py` books each step and
+`certify` refuses a breach (`references/model-tiering.md`).
 
 ## Degradation
 
