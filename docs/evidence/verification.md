@@ -8,7 +8,14 @@ cases `a_decision_names_its_origin`, `a_better_option_found_by_research_owes_the
 `nothing_better_found_owes_no_exceeded_block`, `the_plan_announces_what_the_spec_exceeded`. The full suite runs on the
 Mac Studio; the command, exit code and SHA are recorded in the release PR.
 
-## Shipped state — v1.130.0 (candidate 2026-12-03: the spec-only tier, re-cut onto main 1.129.0 from GitHub PR #197 where it was v1.117.0, then main 1.129.1 merged in; tag, run and npm version are added once shipped)
+## Shipped state — v1.130.0 (2026-12-03: the spec-only tier, re-cut onto main 1.129.0 from GitHub PR #197 where it was v1.117.0, then main 1.129.1 merged in)
+
+Tagged: annotated `v1.130.0` (object `5e3417f`) on merge commit `e97074e` of Forgejo PR #206, on Forgejo and GitHub
+(`git ls-remote origin` and `git ls-remote github` both resolve `v1.130.0^{}` to `e97074e`, read 2026-12-03 18:50Z).
+Run: the hosted release workflow is off since the move to Forgejo (order 722), so there is no release run; the
+PR head's `npm test` EXIT 0 covers the tree (`git diff 7f11988 e97074e` is empty). npm: `npm view
+task-pipeline-skill version` reads `1.114.0`, so this version is not on npm. The family pin is the hub's
+(branch `pin/task-pipeline-1.130.0-r2`, `ebcc66d`, board thread 7571fe93).
 
 `scripts/model_policy.py` (record, stage-entry, check) with `test/model_policy_test.py` (19 cases over fixture
 transcripts and API answers); `graph.py certify` refuses an off-policy ledger before writing (three new cases in
