@@ -1,5 +1,12 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.130.0 (candidate 2026-12-03: the spec-only tier, re-cut onto main 1.129.0 from GitHub PR #197 where it was v1.117.0; tag, run and npm version are added once shipped)
+
+`scripts/model_policy.py` (record, stage-entry, check) with `test/model_policy_test.py` (19 cases over fixture
+transcripts and API answers); `graph.py certify` refuses an off-policy ledger before writing (three new cases in
+`test/graph_test.py`); `plan_audit.py --models` refuses a stage map on the spec-only tier (its self-test); `meanings.py
+write` books the served model (`test/spend_test.py`). The gate command, machine, exit code and SHA are recorded in the PR.
+
 ## Shipped state — v1.129.0 (candidate 2026-12-02: the task's watcher, order 687; on #223, merged as `96d6be1`; not tagged, not on npm; v1.122.0 to v1.128.0 are claimed by open PRs, so the release order is the train's; tag, run and npm version are added once shipped)
 
 `references/continuity.md` *The task's watcher* and the stage 0 binding in `references/stages.md` are held by `test/validate.py` G3 and negative 564 (`test/negatives/564-the-task-watcher-binding-may-not-be-dropped.sh`). The Studio slot guard (order 705), `resource_guard.py heavy`, is held by 8 cases in `test/design_gate_test.py`, the `package.json` check in `test/validate.py` and negatives 565 and 566. The checks run on the PR head (`npm test`, `npm run test:all`) are recorded with their exit codes and SHA in the PR.
