@@ -128,8 +128,8 @@ Every gate is **typed**: `auto` — the orchestrator verifies it itself, pass/fa
 ```
 
 Then say *"run this through the pipeline"*, *"the full cycle"*, or invoke
-`/task-pipeline <one-line task>`. Russian phrasings (*"полный цикл"*, *"прогони по
-конвейеру"*) route the same way. The skill creates a TaskList with one entry per
+`/task-pipeline <one-line task>`. Russian phrasings («полный цикл»,
+«прогони по конвейеру») route the same way. The skill creates a TaskList with one entry per
 stage and walks the gates. See [Install](#install) for the other channels.
 
 ---
