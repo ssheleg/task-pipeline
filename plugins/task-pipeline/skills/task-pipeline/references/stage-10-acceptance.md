@@ -19,6 +19,9 @@ The full gate and freedom level remain in [stages.md](stages.md).
   surfaces.
 - The acceptance report repeats the `## Exceeded` block as a result, with evidence
   (order 807).
+- Every task ends with a PDF report (owner order 2026-12-04, fabric-workspace `knowledge/authority.md`, task cycle section):
+  what was done, how, and how it works, from the acceptance file, its path in the
+  hand-back.
 - **Runs last**, after docs and wiki — those are deliverables too, and a REQ may
   name them.
 - **The ladder walk runs FIRST** ([`audit.md`](audit.md)). The REQ table can only

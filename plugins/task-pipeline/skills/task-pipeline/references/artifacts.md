@@ -80,11 +80,8 @@ because the name matched would write a run's paperwork into somebody else's fold
 the default lands on a directory like that, the resolver says so and the caller asks
 rather than writing.
 
-**`docs/superpowers/` is the name this pipeline used until 2026-08-13, and it is
-supported, not deprecated.** A project already on it keeps it — forever, with no
-warning on any run. The name was inherited from an unrelated pack whose own tests walk
-the same path; it was never a dependency on that pack, and renaming the default is what
-finally says so. Nothing migrates on its own: `npx task-pipeline migrate-artifacts`
+`docs/superpowers/`, the old default, is supported, not deprecated. A project
+already on it keeps it, with no warning on any run. Nothing migrates on its own: `npx task-pipeline migrate-artifacts`
 moves a project that wants to move, `--dry-run` first, and a project that never runs it
 is not behind.
 

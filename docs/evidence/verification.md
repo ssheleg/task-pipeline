@@ -1,5 +1,13 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.132.0 (2026-12-04: the owner's task cycle in the stages)
+
+Doctrine only, no new guard: the entry check (stage 0), *Mockups live in Figma* (design review), A/B by traffic and the
+release planned whole (stage 4), production by the direction lead's recorded decision (stage 7), the PDF report at the
+end (stage 10). Source: owner order 2026-12-04, fabric-workspace `knowledge/authority.md`, task cycle section. Evidence:
+the five reference files in the release PR; `test/validate.py` PASS on its head; the suite's command, exit code and SHA
+are recorded in the release PR.
+
 ## Shipped state — v1.131.1 (2026-12-04: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it)
 
 `ledger.py hook` and `memory-nudge.sh` write nothing into a `.task-pipeline/run.md` that git tracks and the working

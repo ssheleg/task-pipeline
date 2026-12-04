@@ -139,8 +139,8 @@ super-ux decides what the interface must **do**; `copywriting` how it
 - **Two of the three are a parallel layer, and the third is their only real dependency.**
   COPY and VISUAL both consume the UX track's scenarios; **neither consumes the other**.
   Copy is written against the brand pack and the scenarios, not against tokens; the visual
-  is built from the frame and the style pack, not from strings. Writing them in a line —
-  which this doctrine did until 2026-08-15 — teaches a run to wait for a result that never
+  is built from the frame and the style pack, not from strings. Writing them in a line
+  teaches a run to wait for a result that never
   arrives. The order is `UX → { COPY ∥ VISUAL }`, and the only thing crossing each of
   those two arrows is **the scenario set**.
 - **Their convergence needs a check, and it has a real contradiction to catch.** Both land

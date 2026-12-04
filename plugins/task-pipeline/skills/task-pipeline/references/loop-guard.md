@@ -48,11 +48,9 @@ sub-agents that ran at once in it. `waves.py finish` charges the peak against
 `run.finish.maxAgents` (2 by default), so a loop that tries to escape its round budget by
 spawning wider is stopped by the same verdict ([`finish-line.md`](finish-line.md)).
 
-**This ledger was required here from the day the file shipped and written by no run
-until 2026-08-10.** The detection below calls itself mechanical; with no ledger it had
-no input at all, so the guard sat on rung 1 while every reader took it for rung 3
-([`gates.md`](gates.md) → *Axis B*). It is now seeded at stage 0 and named in that
-stage's gate — which is the whole difference between a rule and a rule that runs.
+**The ledger is seeded at stage 0 and named in that stage's gate.** The detection below
+is mechanical only with it; without it the guard has no input
+([`gates.md`](gates.md) → *Axis B*).
 
 ## Detection — any one of these trips the guard
 
@@ -89,10 +87,9 @@ end ([`learned.md`](learned.md) rule 39).
 ## The review loop: a cap that stops, and says why
 
 The caps above govern loops that **edit**. A review loop does both: the reader finds,
-the run fixes, the reader reads again. It had no cap at all until 2026-08-10, and this
-repository's own run stamps say what that cost — **ten rounds, ten, eight, four,
-three** — against a stated ceiling of two re-entries per stage. Nothing tripped,
-because a review round was named in no cap.
+the run fixes, the reader reads again. Uncapped, runs here
+took ten rounds, ten, eight, four, three against a ceiling of two
+re-entries per stage.
 
 **A flat cap would have been the wrong fix.** Every one of those runs recorded *"none
 from my probes"* beside its count: the reader was still finding real defects on round

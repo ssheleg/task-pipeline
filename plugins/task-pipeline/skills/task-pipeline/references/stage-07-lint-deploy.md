@@ -26,3 +26,8 @@ The full gate and freedom level remain in [stages.md](stages.md).
   `<artifacts>/specs/YYYY-MM-DD-<topic>-release-impact.md`, answer its four sections, link
   the runbook's rollback rather than copy it, and run `python3 scripts/release_impact.py
   check <card.md> --pipeline pipeline.json` to exit 0 ([`release-impact.md`](release-impact.md)).
+- Production (owner order 2026-12-04, fabric-workspace `knowledge/authority.md`, task cycle section) waits for the direction
+  lead's recorded decision, the lead per product named in the operator's records;
+  dev, test and a notice to everyone involved go first. Other approvals only where
+  the project's automation mode asks; otherwise act at once. No lead recorded:
+  production held, the operator asked.

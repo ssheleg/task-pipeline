@@ -86,6 +86,10 @@ The full gate and freedom level remain in [stages.md](stages.md).
   irreversible act still needs its go ([`continuity.md`](continuity.md) → *The limit, before
   the capability*); an absent operator is not one. This is input
   expansion, not design.
+- The entry check (owner order 2026-12-04, fabric-workspace `knowledge/authority.md`, task cycle section), part of the gap check:
+  the brief states that the context is enough, the task is understood and the
+  resources (access, accounts, data, design, budget) are verified. A gap is closed
+  or recorded as a prerequisite with its owner; never a silent start.
 - **Phase 1 — harvest the knowledge sources before any question** (full flow)
   ([`knowledge-sources.md`](knowledge-sources.md)). Before the first question:
   query what the project already knows about this task — code, **the code graph**
