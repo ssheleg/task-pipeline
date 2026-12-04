@@ -104,7 +104,8 @@ read:  references/<file>.md            # hook-appended, deduped, UNATTESTED (no 
 - **`event:`**: written by `hooks/run-lifecycle.sh`: `compact` (a compaction,
   told from nothing happening), `session-end` (ended short of acceptance, what
   `checkup` looks for), `subagent` (one finished; checks the `hand:` count). Only the session the last `owner:` line names writes them,
-  with its id; an unowned ledger is written as before, attributed. Nothing after
+  with its id; an unowned one as before, attributed, unless only inherited
+  (tracked, unchanged here: no run in it). Nothing after
   acceptance: a `stage:` row with `verdict pass` and `accept`, `- stage: 10
   acceptance ✓` or `- [x] 10 acceptance` (the mark is the verdict; `✗`, fail, skip or
   rejected on the line wins). Parser: `scripts/ledger.py`. **It never writes a

@@ -27,8 +27,8 @@ point (same file, *What is not a stop*).
 
 **Terms.** *Node*: a unit of work. *REQ*: a row of the request. *Brief*: stage 0's locked task. *Run ledger*: the run's task list.
 
-Self-contained orchestrator. Runs a task through **gated stages**, each carrying its
-own built-in doctrine; no companion plugin is required. No stage advances until its
+Self-contained orchestrator. Runs a task through **gated stages**, each with its
+own doctrine; no companion plugin is required. No stage advances until its
 gate passes, and the session keeps one model, recorded before it starts.
 
 Proportional, then autonomous. Stage 0 is a gap check before it is an

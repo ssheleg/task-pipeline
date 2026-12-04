@@ -27,6 +27,12 @@ here=${BASH_SOURCE[0]}
 case "$here" in */*) here=${here%/*} ;; *) here=. ;; esac
 TP_SCRIPTS="$here/../skills/task-pipeline/scripts"
 [ -d "$TP_SCRIPTS" ] || TP_SCRIPTS=
+# Reached through a link, `$here` is the link's directory: try the plugin root, as
+# run-lifecycle.sh does. Still nothing: TP_SCRIPTS stays empty and nothing is imported,
+# since an empty entry on sys.path is the working directory, where a host project's own
+# `ledger.py` or `stage_checkpoint.py` would answer for the plugin's (blind review, 2026-12-04).
+[ -n "$TP_SCRIPTS" ] || { [ -d "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/task-pipeline/scripts" ] \
+  && TP_SCRIPTS="$CLAUDE_PLUGIN_ROOT/skills/task-pipeline/scripts"; }
 TP_SCRIPTS="$TP_SCRIPTS" \
 python3 - "$ledger" <<'PY' 2>/dev/null || true
 import hashlib, json, os, re, sys
@@ -48,6 +54,8 @@ here = os.path.dirname(ledger)
 # the marker it writes and the pointer below. Unimportable: no key, so the marker is not
 # honoured and the nudge behaves as before (never blocks).
 try:
+    if not os.environ.get("TP_SCRIPTS"):
+        raise ImportError("no plugin scripts directory")
     sys.path.insert(0, os.environ["TP_SCRIPTS"])
     import pathlib
     from stage_checkpoint import run_key, marker_for_this_run
@@ -62,8 +70,28 @@ try:
         sys.exit(0)
 except (OSError, ValueError, AttributeError, TypeError):
     pass  # no marker, or one that cannot be read: nudge as before, never block
+# A ledger this tree only inherited (byte for byte HEAD's: a dispatch worktree, a fresh
+# clone) has no run under way, so there is nothing to remind, and a marker written beside
+# it kept the copy dirty (2026-12-04). Markers live in the git dir, keyed by the ledger's
+# folder, out of `git status`; finding it starts no process. The marker is read first, so
+# a stage line already answered (or already found inherited) costs no git call; only a
+# first sighting pays one `git ls-tree`. ledger.py is loaded by file from the plugin's
+# scripts, never by name: a host project's own `ledger.py` must not answer for it.
+# Unloadable: markers beside the ledger and no inherited check, as before.
+markers, tp_ledger = here, None
+try:
+    import importlib.util
+    if not os.environ.get("TP_SCRIPTS"):
+        raise ImportError("no plugin scripts directory")
+    spec = importlib.util.spec_from_file_location(
+        "tp_ledger", os.path.join(os.environ["TP_SCRIPTS"], "ledger.py"))
+    tp_ledger = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tp_ledger)
+    markers = tp_ledger.marker_dir(here)
+except Exception:
+    tp_ledger = None
 line = lines[last_stage]
-mark = os.path.join(here, ".memory-nudged")
+mark = os.path.join(markers, "memory-nudged" if markers != here else ".memory-nudged")
 key = hashlib.sha256(line.encode()).hexdigest()[:16]
 try:
     if open(mark).read().strip() == key:
@@ -71,9 +99,17 @@ try:
 except OSError:
     pass
 try:
+    quiet = tp_ledger is not None and tp_ledger.inherited(ledger)
+except Exception:
+    quiet = False
+if quiet and markers == here:
+    sys.exit(0)  # no git dir found for the marker: write nothing into the tree
+try:
     open(mark, "w").write(key + "\n")
 except OSError:
     pass
+if quiet:
+    sys.exit(0)  # remembered in the git dir: the next call for this line costs no git
 sid = re.match(r"^stage:\s*(\S+)", line).group(1)
 msg = (f"task-pipeline: stage {sid}'s gate returned and no workflow-memory line follows it. "
        "With Observatory's tools: `scripts/stage_checkpoint.py emit` → observatory_checkpoint_write "
@@ -81,7 +117,7 @@ msg = (f"task-pipeline: stage {sid}'s gate returned and no workflow-memory line 
        "`stage_checkpoint.py record --unavailable \"<why>\" --for-run`. (references/continuity.md, Part 3)")
 # Once per run, keyed by the ledger's `Run:` line: where the tools come from.
 run_id = this_run or hashlib.sha256(ledger.encode()).hexdigest()[:16]
-pointer = os.path.join(here, ".memory-pointer")
+pointer = os.path.join(markers, "memory-pointer" if markers != here else ".memory-pointer")
 try:
     shown = open(pointer).read().strip() == run_id
 except OSError:

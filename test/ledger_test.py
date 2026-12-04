@@ -453,6 +453,125 @@ def d3_a_tracked_ledger_is_refused_with_the_note():
        "--allow-tracked did not let a host that commits its ledgers start")
 
 
+# --- L2: an inherited ledger takes no hook line (dispatch copies, 2026-12-04) -----
+#
+# Switchboard removes a dispatch worktree only when `git status --porcelain` is empty.
+# Hosts that track `.task-pipeline/run.md` (the layout before v1.119.0, no `owner:` line)
+# had every dispatch session's end appended to the committed ledger, so no copy was
+# ever clean: 29 copies and 5 GB on the Studio (docs/evidence/plans/
+# 2026-12-04-dispatch-ledger-inherited.md).
+
+NUDGE = ROOT / "plugins" / "task-pipeline" / "hooks" / "memory-nudge.sh"
+LEGACY = HEAD + "\n## Log\n\n" + OPEN   # unowned, open, its last line a returned gate
+
+
+def committed(text):
+    d = project(text)
+    git(d, "init", "-q")
+    git(d, "add", "-f", ".task-pipeline/run.md")
+    git(d, "commit", "-qm", "the host commits its ledger")
+    return d
+
+
+def porcelain(d):
+    return subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=str(d),
+                          capture_output=True, text=True, check=True).stdout
+
+
+def append(d, text):
+    with (d / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def l2_an_inherited_ledger_takes_no_event():
+    for payload in (SUB, END, COMPACT, dict(END, session_id=OTHER),
+                    {k: v for k, v in END.items() if k != "session_id"}):
+        d = committed(LEGACY)
+        out = hook(d, payload)
+        ok(out == LEGACY, f"an inherited ledger took {payload['hook_event_name']}: {added(LEGACY, out)!r}")
+        ok(porcelain(d) == "", f"the copy reads dirty after {payload['hook_event_name']}: {porcelain(d)!r}")
+
+
+def l2_a_changed_tracked_ledger_still_takes_events():
+    """A run in progress here has already appended to the committed ledger: its events
+    are evidence, and the copy rightly stays dirty until the run commits them."""
+    for staged in (False, True):
+        d = committed(LEGACY)
+        append(d, "stage: 4 plan - gate auto - verdict pass - 2026-11-29T10:02:00Z\n")
+        if staged:
+            git(d, "add", ".task-pipeline/run.md")
+        for payload in (SUB, END, COMPACT):
+            before = ledger(d)
+            line = added(before, hook(d, payload))
+            ok(line.startswith("event: ") and ("- session %s - " % ME) in line,
+               f"a changed tracked ledger lost {payload['hook_event_name']} (staged={staged}): {line!r}")
+
+
+def l2_an_owned_tracked_ledger_still_takes_events():
+    d = committed(OWNED + OPEN)
+    line = added(OWNED + OPEN, hook(d, END))
+    ok(line.startswith("event: session-end") and ME in line,
+       f"the owner's end on its committed ledger was dropped: {line!r}")
+    d = committed(OWNED + OPEN)
+    ok(hook(d, dict(END, session_id=OTHER)) == OWNED + OPEN, "another session wrote to an owned ledger")
+
+
+def l2_an_ignored_ledger_is_written_as_before():
+    for ignore in (True, False):
+        d = project(LEGACY)
+        git(d, "init", "-q")
+        (d / ".gitignore").write_text(".task-pipeline/\n" if ignore else "other\n", encoding="utf-8")
+        git(d, "add", ".gitignore")
+        git(d, "commit", "-qm", "x")
+        line = added(LEGACY, hook(d, END))
+        ok(line.startswith("event: session-end") and ME in line,
+           f"an {'ignored' if ignore else 'untracked'} unowned ledger was not written: {line!r}")
+
+
+def l2_a_hidden_change_is_still_a_change():
+    """skip-worktree or assume-unchanged keep `git status` quiet while a live run appends:
+    the content is compared with HEAD's blob, so the run keeps its lines (blind review)."""
+    for flag in ("--skip-worktree", "--assume-unchanged"):
+        d = committed(LEGACY)
+        git(d, "update-index", flag, ".task-pipeline/run.md")
+        append(d, "stage: 4 plan - gate auto - verdict pass - 2026-11-29T10:02:00Z\n")
+        before = ledger(d)
+        line = added(before, hook(d, END))
+        ok(line.startswith("event: session-end") and ME in line, f"{flag} hid a live run: {line!r}")
+
+
+def l2_a_slow_git_never_costs_the_line():
+    """SessionEnd hooks share 1.5 s. A git that hangs reads as doubt, and doubt writes."""
+    d = committed(LEGACY)
+    shim = pathlib.Path(tempfile.mkdtemp(prefix="tp-slowgit-"))
+    _TREES.append(shim)
+    (shim / "git").write_text("#!/bin/sh\nsleep 3\n", encoding="utf-8")
+    (shim / "git").chmod(0o755)
+    env = dict(env_for(d), PATH="%s:%s" % (shim, os.environ.get("PATH", "")))
+    t0 = datetime.datetime.now()
+    r = subprocess.run(["bash", str(HOOK)], input=json.dumps(END), env=env, capture_output=True, text=True,
+                       timeout=60)
+    took = (datetime.datetime.now() - t0).total_seconds()
+    ok(r.returncode == 0 and took < 1.5, f"a slow git held the hook {took:.2f}s")
+    ok(added(LEGACY, ledger(d)).startswith("event: session-end"), "a slow git lost the line")
+
+
+def l2_a_dispatch_worktree_stays_clean():
+    """The defect end to end: a worktree of a repository that commits an unowned ledger,
+    a session that never ran that pipeline, every lifecycle event and a memory nudge."""
+    base = committed(LEGACY)
+    wt = pathlib.Path(tempfile.mkdtemp(prefix="tp-dispatch-")) / "copy"
+    _TREES.append(wt.parent)
+    git(base, "worktree", "add", "-q", "-b", "dispatch-x", str(wt))
+    for payload in (SUB, COMPACT, END):
+        hook(wt, dict(payload, session_id=OTHER))
+    r = subprocess.run(["bash", str(NUDGE)], input='{"tool_name":"Bash"}', env=env_for(wt),
+                       capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0 and r.stdout.strip() == "", f"the nudge spoke for an inherited run: {r.stdout[:120]!r}")
+    ok(ledger(wt) == LEGACY, f"the copy's ledger changed: {added(LEGACY, ledger(wt))!r}")
+    ok(porcelain(wt) == "", f"the dispatch copy reads dirty: {porcelain(wt)!r}")
+
+
 def d3_check_counts_runs_in_one_file():
     one = OWNED + OPEN
     d = project(one)
@@ -731,7 +850,11 @@ def main():
                  tp3_two_runs_two_ledgers, tp3_a_same_day_topic_gets_its_own_file,
                  tp3_an_open_linked_run_is_refused_then_filed_in_place, tp3_a_pointer_to_a_missing_run,
                  tp3_the_template_carries_no_em_dash, tp3_both_separators_parse,
-                 tp3_the_checkpoint_follows_the_run_pointer, tp3_only_the_run_pointer_is_a_pointer):
+                 tp3_the_checkpoint_follows_the_run_pointer, tp3_only_the_run_pointer_is_a_pointer,
+                 l2_an_inherited_ledger_takes_no_event, l2_a_changed_tracked_ledger_still_takes_events,
+                 l2_an_owned_tracked_ledger_still_takes_events, l2_an_ignored_ledger_is_written_as_before,
+                 l2_a_hidden_change_is_still_a_change, l2_a_slow_git_never_costs_the_line,
+                 l2_a_dispatch_worktree_stays_clean):
         case()
     print(f"PASS: ledger.py and run-lifecycle.sh - {CASES} cases")
 
@@ -767,6 +890,9 @@ class LedgerSuite(unittest.TestCase):
 
     def test_no_em_dash_in_the_template(self):
         tp3_the_template_carries_no_em_dash()
+
+    def test_a_dispatch_worktree_stays_clean(self):
+        l2_a_dispatch_worktree_stays_clean()
 
     def test_every_case(self):
         main()
