@@ -1,5 +1,5 @@
 ---
-description: "task-pipeline: run a substantial task through a disciplined, gated delivery cycle — an intake grill that expands the request into a checkable requirement list, then docs→brainstorm→spec→plan→build→tests→lint/deploy→post-deploy→docs/wiki→acceptance. Apply when the user asks to 'run this through the pipeline' / 'прогони по конвейеру', asks for 'the full cycle' / 'полный цикл', or starts any substantial feature/fix/build."
+description: "task-pipeline: run a substantial task through a disciplined, gated delivery cycle — an intake grill that expands the request into a checkable requirement list, then docs→brainstorm→spec→plan→build→tests→lint/deploy→post-deploy→docs/wiki→acceptance. Apply when the user asks to 'run this through the pipeline' / «прогони по конвейеру», asks for 'the full cycle' / «полный цикл», or starts any substantial feature/fix/build."
 alwaysApply: false
 ---
 
@@ -236,7 +236,7 @@ not authorize an outward, irreversible action — stage 7 stops and asks.
    run per wave with a close pass after each — verify, one fix round, docs,
    re-measure, re-cut — and 9–10 close the release. No wave builds a shape a later
    wave undoes. **Around the waves runs the release iteration** ("release iteration" /
-   "итерация релиза"): module dossiers integrated into one canvas, questions in batches,
+   «итерация релиза»): module dossiers integrated into one canvas, questions in batches,
    each node verified as it lands, one clean round ending it unless it is R3 or a
    flagship surface (R1 on one blind tier; the ceiling parks a churning node), a
    wave's stage 7 integrated without tagging, one release gated and verified as
@@ -678,7 +678,7 @@ answer in the chat. In any phrasing.
 **Not** for a question, an explanation, mapping code for a person to read, a typo or a
 one-line edit. **Reading is not the test**: an audit, a bug hunt and a PR review all
 begin by reading and all three end in the tree. The operator opts out of a qualifying
-task by saying "без пайплайна" or "quick"; when they do, say out loud that the cycle
+task by saying «без пайплайна» or "quick"; when they do, say out loud that the cycle
 was skipped at their request.
 
 A borderline case is named, not silently chosen: state which route you are taking and

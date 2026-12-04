@@ -130,7 +130,7 @@ Owner order 807: know why a decision stands; do better within its meaning, and s
 ```
 ## Decisions
 | decision | origin | by | when | why |   # origin: decided (before) | undecided (decided here)
-## Exceeded                                # or ## Превзошли; owed when the dossier's
+## Exceeded                                # or «## Превзошли»; owed when the dossier's
 Decided: <what, by whom>                   #   `## Better than decided` names a better way
 Found better: <what, with its source>
 How it works now: <the behaviour after>

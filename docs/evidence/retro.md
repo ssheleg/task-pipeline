@@ -44,6 +44,16 @@ row goes — the cap is not negotiable, ranking is.
 
 ## Recent log — narrative entries, uncapped and queried rather than read (newest first)
 
+### 2026-12-04 · `fix/dispatch-ledger-inherited` · main was red on arrival, and a `;` pushed a red commit
+
+Three divergences. **Main was red before the run started**: #210 left README's conformance
+figures and SKILL.md's headroom bound failing, so no release could pass until the run fixed
+both. **The Studio's stop crane refused the build slot** under 25 GB free; the suite ran as
+the chain without its wrapper, said so in the PR. **A docs commit went to main with
+`validate.py` red**: the shell joined validate, commit and push with `;`, so the push did not
+wait for the verdict. Fixed forward by this stamp. Owned by stage 9: chain the push on the
+check (`&&`), never `;`.
+
 ### 2026-10-20 · `feat/diet-1020` · the shell and the scratch space were both shared instruments
 
 - **Symptom:** two measuring commands failed under zsh (`--include=*.py`: no matches found;
@@ -2021,6 +2031,7 @@ without the cap the countable thing grows inside a section read in full.
 
 | Date | Topic | Commit | Verdict | Retro |
 |---|---|---|---|---|
+| 2026-12-04 | `fix/dispatch-ledger-inherited` / a copy that only inherited its ledger stays clean; main was red on arrival | `a014673` | 1.131.1 · tag v1.131.1 · chain exit 0 | 1 entry · 8 standing · prune: not reviewed |
 | 2026-10-20 | `feat/diet-1020` / proportional run, reading diet, anti-loop, retro budget | `4e9a90a` | 1.98.0 · A-E shipped · test:all green | 1 entry · 8 standing · prune: 0 retired |
 | 2026-09-07 | `rel/audit-wave` / the family audit's wave, and the stamp gate that refused its own absence | `ebcc882` | moved: retro/2026-Q4.md sha256:6376edea4289 | · |
 | 2026-09-06 | `fix/release-stamp-names-the-tag` / a stamp names the tag, and the plants broke CI silently | `e2ffe91` | moved: retro/2026-Q4.md sha256:c780fbf773db | · |
@@ -2030,4 +2041,3 @@ without the cap the countable thing grows inside a section read in full.
 | 2026-09-01 | `rel/v1823` / the release protocol is two merges, and their order is written down | `9e2ab3e` | moved: retro/2026-Q4.md sha256:f6612565bdc1 | · |
 | 2026-09-01 | `feat/verdicts` / the second axis of blindness, and a version taken from under another run | `7fb185a` | moved: retro/2026-Q4.md sha256:1c03db779eb2 | · |
 | 2026-09-01 | `b113-derived-anchors` / the census was blind four ways, and the loop guard caught the fix restating its own lesson | `6577e8a` | moved: retro/2026-Q4.md sha256:fd80d4a97acf | · |
-| 2026-08-31 | `wave3-doctrine-pack` / one home per rule, and the boundaries said out loud | `8b916c2` | moved: retro/2026-Q4.md sha256:9ca48dad0a87 | · |

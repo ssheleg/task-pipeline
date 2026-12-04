@@ -36,6 +36,45 @@ started it had ended. It was the largest share of that host's overload. The npm 
   run (14.7 GB in 21 minutes, measured) and its fixed copy names in the shared temporary folder; its first half
   (clone copies) ships here. B-335 opened: a listing of the runner waits for the family scratch lock.
 
+## v1.131.1: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it
+
+Guards: 544 → **544** (1.131.0 brought 544; this version adds none; the new checks are cases in `test/ledger_test.py`
+and `test/memory_nudge_test.py`).
+
+The Observatory disk repair on the Mac Studio (2026-12-03) found 29 `dispatch-*` worktrees holding 5 GB, and the copies
+of that day alone about 20 GB. Switchboard removes a dispatch copy only when `git status --porcelain` is empty. Four
+host repositories track `.task-pipeline/run.md` from before v1.119.0, with no `owner:` line, and v1.119.0 kept writing
+an unowned ledger so `checkup` would still see abandoned legacy runs. So every dispatch session's end appended
+`event: session-end ... run not closed` to a run it never took part in, and `memory-nudge.sh` left two untracked
+markers beside it: no copy was ever clean, and the line was false evidence of an abandoned run.
+
+- `ledger.py hook` writes nothing into a ledger this working tree only **inherited**: byte for byte HEAD's blob for
+  that path (`ledger.inherited`: one `git ls-tree`, the file's blob id computed in Python, so `skip-worktree` cannot
+  hide a live run; 1 s timeout inside the 1.5 s `SessionEnd` budget; asked only for an unowned ledger; the whole hook
+  about 0.05 s). A tracked ledger this tree already changed, an owned one, an untracked or ignored one and
+  one outside git are written as before, so no run's evidence is lost: a real run keeps its copy dirty until the run
+  commits or archives its ledger.
+- `memory-nudge.sh` is silent on an inherited ledger, and keeps its markers in the git dir
+  (`<git dir>/task-pipeline/<hash of the ledger's folder>/`, per worktree, gone with it, found without a process);
+  outside a checkout, beside the ledger as before. It reads the marker before asking git, and loads `ledger.py` by
+  file from the plugin (or `CLAUDE_PLUGIN_ROOT`), never off the working directory, so a host's own `ledger.py` or
+  `stage_checkpoint.py` cannot answer for the plugin's.
+- Decision and the options weighed: `DEC-0008`, `docs/evidence/plans/2026-12-04-dispatch-ledger-inherited.md`.
+- A blind unit review of the first cut found the shared marker (two ledgers in one checkout nudged on every
+  switch), the 2 s timeout over the budget, `skip-worktree` hiding a live run and the working-directory import; each
+  has its case and its fix here.
+- Tests: `test/ledger_test.py` seven new cases, end to end in `l2_a_dispatch_worktree_stays_clean` (a
+  `git worktree add` copy of a repository that commits an unowned ledger, every lifecycle event and a nudge, then
+  `git status --porcelain` empty); `test/memory_nudge_test.py` the inherited and marker cases. Both were run red
+  against v1.131.0 first.
+
+Two checks were already red on main after #210 and blocked any release, so they are fixed here: README's conformance
+sentence states the measured `description` (294) and `SKILL.md` lines (214), and `SKILL.md` is back under its
+16,650-byte headroom bound (`test/audit_regressions/diet_proportional.py`) by four words, with no change of meaning.
+
+Copies already left dirty by earlier versions carry only that one line and the two markers; this version does not
+touch them.
+
 ## v1.131.0: decisions carry their origin, and a better way found is said (order 807)
 
 Guards: 544 → **544** (1.130.0 brought 544; this version adds none; the new checks are cases in `test/spec_protocol_test.py`).

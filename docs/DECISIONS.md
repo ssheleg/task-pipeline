@@ -9,13 +9,43 @@ this repository did not — the same gap `B-009` found for open questions, and i
 surfaced the same way: a status vocabulary (`Resolved→DEC-####`) pointing at a file
 that was not there.
 
-**Next free ID:** `DEC-0008`
+**Next free ID:** `DEC-0009`
 
 Reading *"Next free ID"* is **not** reserving it — a second agent reading it in the
 same minute gets the same answer. Reserve it, then write.
 
 **To change your mind:** add a new entry, edit **only the status line** of the old
 one, leave its body intact. Never renumber. Never delete.
+
+---
+
+### DEC-0008: the hooks write only into a ledger a run is using here; generated markers live in the git dir
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+- **Context:** Switchboard removes a `dispatch-*` worktree only when `git status --porcelain` is empty. Four host
+  repositories track `.task-pipeline/run.md` from before v1.119.0, unowned, and `ledger.py hook` wrote an unowned
+  ledger for every session, so each dispatch session's end dirtied its copy; `memory-nudge.sh` added two untracked
+  markers. 29 copies held 5 GB on the Studio (Observatory disk repair, 2026-12-03).
+- **Options:** (A) move a dispatch copy's ledger outside the working tree: every reader learns a second location,
+  nothing in a hook payload tells a dispatch session from another, and a real run there would lose its record with the
+  worktree. (B1) `.git/info/exclude` for `run.md`: exclude rules never apply to a tracked file. (B2) write only into a
+  ledger a run is using here, and keep generated files out of the tree.
+- **Decision:** B2. A ledger whose bytes are HEAD's blob for its path is *inherited*: no run is under way in it, since
+  every stage appends a line, so the lifecycle hook and the memory nudge write nothing to it. The content is compared
+  (`git ls-tree HEAD`, one process, 1 s timeout) rather than asked of `git status`, which `skip-worktree` hides. A changed, owned,
+  untracked or ignored ledger, or one outside git, is written as before: real evidence keeps its copy dirty until the
+  run commits or archives it. Markers live under `<git dir>/task-pipeline/<hash of the ledger's folder>/`. Any git doubt reads as not
+  inherited, so the hook errs towards writing.
+- **Gives up:** an unowned legacy run whose ledger was committed mid-run gets no `session-end` line while its tree is
+  clean; `checkup` still reads it open. A checkout that converts line endings or runs a clean filter on the ledger
+  reads it as changed and is written as before, so such a copy still stays dirty (B-336).
+- **Consequences / affects:** `scripts/ledger.py` (`inherited`, `marker_dir`, `cmd_hook`), `hooks/memory-nudge.sh`,
+  `hooks/run-lifecycle.sh` header, `templates/run.md` (`event:`); `test/ledger_test.py` (`l2_*`),
+  `test/memory_nudge_test.py`. `gate-observer.sh` and `release-gate.sh` keep writing: they record an act the session
+  made, which the release gate relies on.
+- **Source:** run `2026-12-03-dispatch-ledger-inherited`, `docs/evidence/plans/2026-12-04-dispatch-ledger-inherited.md` · v1.131.1
+- **Id allocation:** by hand under lease `dispatch-ledger-inherited`, computed from the committed file.
 
 ---
 

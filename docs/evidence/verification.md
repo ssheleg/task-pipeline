@@ -11,6 +11,22 @@ wrapper and a live-session control. `test/negatives.py` makes every case's copy 
 before and after is measured in the release PR. `npm test` runs on the Mac Studio in its build slot; the command, exit code and
 SHA are recorded in the release PR.
 
+## Shipped state — v1.131.1 (2026-12-04: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it)
+
+`ledger.py hook` and `memory-nudge.sh` write nothing into a `.task-pipeline/run.md` that git tracks and the working
+tree has not changed, and the nudge's markers live in the git dir (DEC-0008). Evidence: `test/ledger_test.py` cases
+`l2_an_inherited_ledger_takes_no_event`, `l2_a_changed_tracked_ledger_still_takes_events`,
+`l2_an_owned_tracked_ledger_still_takes_events`, `l2_an_ignored_ledger_is_written_as_before`,
+`l2_a_hidden_change_is_still_a_change`, `l2_a_slow_git_never_costs_the_line`, `l2_a_dispatch_worktree_stays_clean`; `test/memory_nudge_test.py` (inherited, marker, two-ledger and linked-hook cases).
+Each new case ran red before its fix.
+
+Tagged: annotated `v1.131.1` (object `ad145cb`) on merge commit `a014673` of Forgejo PR #211; `git ls-remote origin`
+resolves `v1.131.1^{}` to `a014673` (read 2026-12-04). `git diff bd8a97f a014673` is empty, so the PR head's chain
+(exit 0 on `ba09f95`, docs-only `bd8a97f` on top, `validate.py` PASS) covers the tree. Forgejo release 4240. Checked on
+real data: a sparse clone of `kira-agent`'s committed unowned ledger, SessionEnd with the v1.131.0 hook gives
+` M .task-pipeline/run.md`; with v1.131.1, `git status --porcelain` is empty. The suite ran on the Mac Studio as the `npm test` chain without the build-slot wrapper, because the
+Studio's stop crane refuses the slot under 25 GB free; the command, exit code and SHA are in the release PR.
+
 ## Shipped state — v1.131.0 (2026-12-03: decision origin and the Exceeded block, order 807; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 `spec_protocol.py check` refuses Decisions rows without origin, by, when and why, and a better option found by research
@@ -19,7 +35,14 @@ cases `a_decision_names_its_origin`, `a_better_option_found_by_research_owes_the
 `nothing_better_found_owes_no_exceeded_block`, `the_plan_announces_what_the_spec_exceeded`. The full suite runs on the
 Mac Studio; the command, exit code and SHA are recorded in the release PR.
 
-## Shipped state — v1.130.0 (candidate 2026-12-03: the spec-only tier, re-cut onto main 1.129.0 from GitHub PR #197 where it was v1.117.0, then main 1.129.1 merged in; tag, run and npm version are added once shipped)
+## Shipped state — v1.130.0 (2026-12-03: the spec-only tier, re-cut onto main 1.129.0 from GitHub PR #197 where it was v1.117.0, then main 1.129.1 merged in)
+
+Tagged: annotated `v1.130.0` (object `5e3417f`) on merge commit `e97074e` of Forgejo PR #206, on Forgejo and GitHub
+(`git ls-remote origin` and `git ls-remote github` both resolve `v1.130.0^{}` to `e97074e`, read 2026-12-03 18:50Z).
+Run: the hosted release workflow is off since the move to Forgejo (order 722), so there is no release run; the
+PR head's `npm test` EXIT 0 covers the tree (`git diff 7f11988 e97074e` is empty). npm: `npm view
+task-pipeline-skill version` reads `1.114.0`, so this version is not on npm. The family pin is the hub's
+(branch `pin/task-pipeline-1.130.0-r2`, `ebcc66d`, board thread 7571fe93).
 
 `scripts/model_policy.py` (record, stage-entry, check) with `test/model_policy_test.py` (19 cases over fixture
 transcripts and API answers); `graph.py certify` refuses an off-policy ledger before writing (three new cases in
