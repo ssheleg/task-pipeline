@@ -1,5 +1,16 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.132.0 (2026-12-03: a long test run asks for the build slot itself, stops when its session is gone, and clones its copies; B-332, B-334)
+
+`test/negatives.py` and `test/certify_mutations.py` call `resource_guard.heavy()` through `test/run_lifeline.py` before they
+lock or copy anything, and watch their lineage while they run. `test/lifeline_test.py` holds both halves (22 cases,
+in `npm test` and `npm run test:all`): admission on the simulated shared host inside and outside the slot and on
+another host, the lineage reading as pure cases, and real processes for a dead parent, a dead session above a live
+wrapper and a live-session control. `test/negatives.py` makes every case's copy a clone through
+`test/cheap_copy.py` (B-334, first half); `test/cheap_copy_test.py` holds it (17 cases), and the write volume
+before and after is measured in the release PR. `npm test` runs on the Mac Studio in its build slot; the command, exit code and
+SHA are recorded in the release PR.
+
 ## Shipped state — v1.131.2 (2026-12-04: the last four living Russian lines leave the system text (order 72185b98))
 
 Comment and test-source text only; no behaviour changes. Evidence: `python3 tools/lang/cyrillic_scan.py check .` printed

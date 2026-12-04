@@ -46,6 +46,8 @@ import sys
 import stat
 import shlex
 from negative_lock import acquire_scratch_lock, ScratchProcesses
+import run_lifeline
+import cheap_copy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # One file per check. The directory is the source of truth; nothing lists it.
@@ -345,6 +347,16 @@ def _main(argv, plants):
     # corrupting the first, and says so instead of producing a number nobody can trust.
     # The shared helper binds physical /tmp across owners and TMPDIR settings.
     # Old runner versions and direct plant invocation do not participate.
+    # B-332: the npm scripts ask `resource_guard.py heavy` first, and a direct
+    # `python3 test/negatives.py` skipped that line, ran on the shared build host outside
+    # its queue's slot and outlived its session by four hours (2026-12-03). The runner
+    # now asks the same guard itself, before it locks or copies anything. A listing
+    # plants nothing and is never refused.
+    if not listing:
+        _code, _msg = run_lifeline.admit(["python3", "test/negatives.py", *argv[1:]])
+        if _code:
+            print(_msg)
+            return _code
     try:
         _lock = plants.hold(acquire_scratch_lock())
     except (OSError, RuntimeError) as exc:
@@ -388,7 +400,17 @@ def _main(argv, plants):
         return 0
 
     # A leftover copy from an interrupted run would make the next one lie.
-    sweep([path for _, script in tests for path in copy_dirs_of(script)])
+    _copies = [path for _, script in tests for path in copy_dirs_of(script)]
+    sweep(_copies)
+
+    # B-332: a run whose session died stops itself rather than planting for hours as
+    # launchd's child. The watcher cancels the plants (their process groups), removes
+    # the fixed copies and the snapshot (registered below with atexit), and exits 3.
+    def _orphan_cleanup():
+        plants.cancel()
+        sweep(_copies)
+
+    run_lifeline.watch(before=_orphan_cleanup)
 
     # Every test does `cp -R .` — from the CURRENT WORKING DIRECTORY. Run with cwd=ROOT
     # that is the live tree, so editing a file mid-run hands some tests a half-written
@@ -400,6 +422,11 @@ def _main(argv, plants):
     _snap = tempfile.mkdtemp(prefix="tp-negatives-snap-")
     # An interrupted or refused run must not leave a repository copy behind.
     atexit.register(shutil.rmtree, _snap, True)
+    # B-334: every case copies the whole snapshot, eight at a time (14.7 GB written by
+    # one full run on the shared build host, 2026-12-03). The plants' `cp` now clones
+    # (APFS clonefile, Linux reflink) through a shim first on their PATH, kept in this
+    # run's folder and removed with it; no case file changes. See test/cheap_copy.py.
+    print(cheap_copy.arm(_snap), flush=True)
     _base = os.path.join(_snap, "repo")
     shutil.copytree(ROOT, _base, ignore=shutil.ignore_patterns(
         "node_modules", "graphify-out", ".git"), symlinks=True)

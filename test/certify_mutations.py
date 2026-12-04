@@ -32,9 +32,13 @@ import subprocess
 import sys
 import tempfile
 
+import run_lifeline
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRAPH_REL = "plugins/task-pipeline/skills/task-pipeline/scripts/graph.py"
 EXPECTED_FIXTURES = 43
+# The copies alive right now, so a run that lost its session removes them (B-332).
+LIVE_COPIES = set()
 
 # (name, the source to disable, what to replace it with). Each disables exactly one
 # rule; the fixture that must notice is named in the output when it does.
@@ -98,6 +102,7 @@ MUTATIONS = [
 def run_suite(mutated_source=None):
     """Run graph_test.py in a fresh copy. Returns (red fixtures, how many ran)."""
     tmp = pathlib.Path(tempfile.mkdtemp())
+    LIVE_COPIES.add(tmp)
     tree = tmp / "repo"
     shutil.copytree(ROOT, tree,
                     ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__"))
@@ -110,13 +115,26 @@ def run_suite(mutated_source=None):
            if l.strip().startswith(("FAIL", "CRASH")) and "certify:" in l]
     ran = sum(1 for l in out.splitlines() if "certify:" in l)
     shutil.rmtree(tmp, ignore_errors=True)
+    LIVE_COPIES.discard(tmp)
     return red, ran
+
+
+def _remove_live_copies():
+    for tmp in list(LIVE_COPIES):
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main():
     only = None
     if "-k" in sys.argv:
         only = sys.argv[sys.argv.index("-k") + 1]
+    # B-332: on the shared build host this runs only inside its queue's slot, and it
+    # stops itself when the session that started it is gone (test/run_lifeline.py).
+    code, msg = run_lifeline.admit(["python3", "test/certify_mutations.py", *sys.argv[1:]])
+    if code:
+        print(msg, file=sys.stderr)
+        return code
+    run_lifeline.watch(before=_remove_live_copies)
     source = (ROOT / GRAPH_REL).read_text(encoding="utf-8")
 
     red, ran = run_suite()
