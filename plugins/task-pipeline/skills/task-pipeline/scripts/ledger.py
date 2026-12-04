@@ -42,6 +42,7 @@ Standard library only, and nothing slow at import: `SessionEnd` hooks share a
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -208,6 +209,95 @@ def tracked(path):
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0
+
+
+def _git(args, cwd, timeout=1.0):
+    """One git call that never takes the index lock (`GIT_OPTIONAL_LOCKS=0`): a hook runs
+    beside the session's own git commands. None when git is absent or slower than one
+    second, well inside the 1.5 s `SessionEnd` budget, so doubt still has time to write."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    try:
+        return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def inherited(path):
+    """True when the ledger is byte for byte the file HEAD commits: this working tree
+    only checked it out and no run is under way in it, since every stage appends a line
+    (a Switchboard `dispatch-*` worktree, a fresh clone). A hook line there is false
+    evidence and makes the copy read dirty, so Switchboard never removes it (29 copies,
+    5 GB on the Studio, 2026-12-03: task-pipeline
+    `docs/evidence/plans/2026-12-04-dispatch-ledger-inherited.md`).
+
+    The content is compared with HEAD's blob rather than asked of `git status`, which
+    `skip-worktree` and `assume-unchanged` keep quiet while a live run appends. One
+    process (`git ls-tree`), never the index. The real file is asked about, so a pointer
+    link reads as its run. Any doubt (no git, outside a checkout, not in HEAD, a timeout,
+    an eol or clean filter that changes the bytes) reads False: the hook writes as before."""
+    real = os.path.realpath(path)
+    if not os.path.isfile(real):
+        return False
+    r = _git(["ls-tree", "HEAD", "--", os.path.basename(real)], os.path.dirname(real))
+    if r is None or r.returncode != 0:
+        return False
+    parts = r.stdout.split(None, 3)            # <mode> blob <object id>\t<name>
+    if len(parts) < 4 or parts[1] != "blob" or "\n" in r.stdout.strip():
+        return False
+    oid = parts[2]
+    algo = {40: hashlib.sha1, 64: hashlib.sha256}.get(len(oid))
+    try:
+        with open(real, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return False
+    return algo is not None and algo(b"blob %d\0" % len(data) + data).hexdigest() == oid
+
+
+def _git_dir(folder):
+    """The git dir holding `folder`, found by walking up for `.git` (a folder, or the file
+    a worktree or submodule leaves); no process. None outside a checkout or under an
+    explicit `GIT_DIR`."""
+    if os.environ.get("GIT_DIR"):
+        return None
+    d = os.path.realpath(folder)
+    while True:
+        dot = os.path.join(d, ".git")
+        if os.path.isdir(dot):
+            return dot
+        if os.path.isfile(dot):
+            try:
+                with open(dot, encoding="utf-8") as fh:
+                    line = fh.read().strip()
+            except OSError:
+                return None
+            if not line.startswith("gitdir:"):
+                return None
+            g = line[len("gitdir:"):].strip()
+            return g if os.path.isabs(g) else os.path.normpath(os.path.join(d, g))
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def marker_dir(folder):
+    """Where a hook keeps its generated once-only markers for the ledger in `folder`:
+    `<git dir>/task-pipeline/<folder key>/` (per worktree, gone with it, never in
+    `git status`; keyed by the ledger's folder so two projects in one checkout keep their
+    own), or `folder` itself outside a checkout. An untracked marker beside the ledger
+    kept a dispatch copy dirty as surely as a changed ledger did."""
+    gd = _git_dir(folder)
+    if gd and os.path.isdir(gd):
+        key = hashlib.sha256(os.path.realpath(folder).encode()).hexdigest()[:12]
+        here = os.path.join(gd, "task-pipeline", key)
+        try:
+            os.makedirs(here, exist_ok=True)
+            return here
+        except OSError:
+            pass
+    return folder
 
 
 def read_lines(path):
@@ -482,6 +572,11 @@ def cmd_hook(args):
         # still in flight. Going silent there would blind `checkup` to every abandoned
         # run already under way (the review of this change, 2026-11-29), so the line is
         # written as before, now attributed. `ledger.py own` makes the run strict.
+        # Except a ledger this tree only inherited (committed, unchanged here): no run is
+        # under way in it, and a line would keep a dispatch copy dirty forever
+        # (2026-12-04, `inherited`). Asked only here, so an owned run pays no git call.
+        if who is None and inherited(path):
+            return 0
         sid = sid or "unknown"
         if kind == "compact":
             detail = clean(data.get("trigger") or "unknown")

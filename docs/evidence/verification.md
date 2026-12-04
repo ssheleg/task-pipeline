@@ -1,5 +1,15 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.131.1 (2026-12-04: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it)
+
+`ledger.py hook` and `memory-nudge.sh` write nothing into a `.task-pipeline/run.md` that git tracks and the working
+tree has not changed, and the nudge's markers live in the git dir (DEC-0008). Evidence: `test/ledger_test.py` cases
+`l2_an_inherited_ledger_takes_no_event`, `l2_a_changed_tracked_ledger_still_takes_events`,
+`l2_an_owned_tracked_ledger_still_takes_events`, `l2_an_ignored_ledger_is_written_as_before`,
+`l2_a_hidden_change_is_still_a_change`, `l2_a_slow_git_never_costs_the_line`, `l2_a_dispatch_worktree_stays_clean`; `test/memory_nudge_test.py` (inherited, marker, two-ledger and linked-hook cases).
+Each new case ran red before its fix. The suite ran on the Mac Studio as the `npm test` chain without the build-slot wrapper, because the
+Studio's stop crane refuses the slot under 25 GB free; the command, exit code and SHA are in the release PR.
+
 ## Shipped state — v1.131.0 (2026-12-03: decision origin and the Exceeded block, order 807; tagged from the maintainers' machine while hosted CI is under the account's billing lock)
 
 `spec_protocol.py check` refuses Decisions rows without origin, by, when and why, and a better option found by research

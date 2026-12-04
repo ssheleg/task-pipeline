@@ -1,3 +1,19 @@
+## v1.131.1: a copy that only inherited a committed run ledger stays clean (2026-12-04)
+
+- **Objective.** The Fabric CEO's task from the Observatory disk repair (Mac Studio, 2026-12-03): Switchboard never
+  removed `dispatch-*` worktrees because task-pipeline's hooks dirtied an inherited `.task-pipeline/run.md`.
+- **Done.** Branch `fix/dispatch-ledger-inherited`, Forgejo PR #211. `ledger.inherited` (bytes equal HEAD's blob)
+  silences `ledger.py hook` and `memory-nudge.sh` on an unowned inherited ledger; nudge markers moved to the git dir.
+  Design and the options weighed: DEC-0008, `docs/evidence/plans/2026-12-04-dispatch-ledger-inherited.md`. Also
+  fixed two checks red on main since #210 (README figures, SKILL.md headroom).
+- **Checks run.** Tests first (each new case red before its fix); two blind unit review rounds (round 1: five
+  findings fixed; round 2: pass, one risk filed as B-336). The `npm test` chain ran without the build-slot wrapper,
+  because the Studio's stop crane refuses the slot under 25 GB free; exit code and SHA in PR #211.
+- **Open.** B-336 (eol or clean-filter hosts). Copies already dirty from earlier versions keep their one line and two
+  markers; cleaning them is the Observatory disk repair's or Switchboard's act, not this repository's.
+- **Next task.** After the tag: the hub pins 1.131.1 (`sshlg-skills`), then `npx --yes sshlg-skills@latest update`
+  brings it to installs on the Studio.
+
 ## v1.130.0: the spec-only tier re-cut onto main 1.129.0 (2026-12-03)
 
 - **Objective.** Land the v1.117.0 work below (GitHub PR #197) without the stalled release train #192 to #196.

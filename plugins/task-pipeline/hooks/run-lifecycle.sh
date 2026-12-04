@@ -51,7 +51,11 @@
 #     event: <kind> - <detail> - session <session-id> - <ISO-8601>
 #
 # A ledger with no owner line (seeded before ownership existed) is written as
-# before, attributed, so `checkup` still sees its abandoned runs. Ownership, closure (`stage:` with `verdict pass`,
+# before, attributed, so `checkup` still sees its abandoned runs, unless this working
+# tree only INHERITED it: git tracks it and this tree has not changed it (a Switchboard
+# `dispatch-*` worktree, a fresh clone). No run is under way there, and the line kept
+# every such copy dirty, so Switchboard never removed one (29 copies, 5 GB on the
+# Studio, 2026-12-03; task-pipeline DEC-0008). Ownership, closure (`stage:` with `verdict pass`,
 # the list form `- stage: 10 acceptance ✓`, a ticked `- [x] 10 acceptance`) and the
 # current run (the file's last `Run:` header on) are parsed in one place,
 # `scripts/ledger.py`, which this hook calls; the parser and the tool that seeds the

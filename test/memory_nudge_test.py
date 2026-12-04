@@ -149,6 +149,61 @@ def main():
                             capture_output=True, text=True, timeout=60)
         ok(r2.returncode == 0 and r2.stdout.strip() == "",
            f"started as `bash {argv0}`, the hook honours the run marker (got {r2.stdout.strip()[:80]!r})")
+    # Dispatch copies (2026-12-04, docs/evidence/plans/2026-12-04-dispatch-ledger-inherited.md):
+    # a worktree that only inherited a committed ledger is not running that pipeline. No
+    # reminder, and no file: an untracked marker kept Switchboard from removing the copy.
+    def git(d, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=str(d),
+                       check=True, capture_output=True)
+
+    def porcelain(d):
+        return subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=str(d),
+                              capture_output=True, text=True, check=True).stdout
+
+    inh = project(HEAD + STAGE)
+    git(inh, "init", "-q")
+    git(inh, "add", "-f", ".task-pipeline/run.md")
+    git(inh, "commit", "-qm", "the host commits its ledger")
+    ok(hook(inh) == "", "an inherited ledger (tracked, unchanged) is not nudged")
+    ok(porcelain(inh) == "", f"an inherited ledger's nudge left files: {porcelain(inh)!r}")
+    # Once this tree changes it, a run is under way here: nudged as before.
+    with (inh / ".task-pipeline" / "run.md").open("a", encoding="utf-8") as f:
+        f.write("stage: 4 Plan — gate manual — verdict pass — 2026-10-12T11:00Z\n")
+    ok("stage 4" in hook(inh), "a tracked ledger this tree changed is nudged")
+    # A live run's markers stay out of `git status`: they live in the git dir, per worktree.
+    live = project(HEAD + STAGE)
+    git(live, "init", "-q")
+    (live / ".gitignore").write_text(".task-pipeline/run.md\n", encoding="utf-8")
+    git(live, "add", ".gitignore")
+    git(live, "commit", "-qm", "x")
+    ok("stage 3" in hook(live), "a live run in a checkout is nudged")
+    ok(porcelain(live) == "", f"the nudge's markers show in git status: {porcelain(live)!r}")
+    ok(not list((live / ".task-pipeline").glob(".memory-*")), "markers still written into the working tree")
+    ok(hook(live) == "", "the marker in the git dir still holds: once per stage line")
+    # Two ledgers in one checkout (sibling projects) keep their own markers (blind review:
+    # a,a,b,a,b spoke on every switch when the git-dir marker was one file).
+    mono = pathlib.Path(tempfile.mkdtemp(prefix="tp-nudge-mono-"))
+    _TREES.append(mono)
+    git(mono, "init", "-q")
+    for sub in ("a", "b"):
+        (mono / sub / ".task-pipeline").mkdir(parents=True)
+        (mono / sub / ".task-pipeline" / "run.md").write_text(HEAD + STAGE, encoding="utf-8")
+    (mono / ".gitignore").write_text("run.md\n", encoding="utf-8")
+    spoke = [hook(mono / s) != "" for s in ("a", "a", "b", "a", "b")]
+    ok(spoke == [True, False, True, False, False], f"two ledgers in one checkout share a marker: {spoke}")
+    ok(porcelain(mono) == "?? .gitignore\n", f"the markers show in git status: {porcelain(mono)!r}")
+    # Reached through a link outside the plugin, the hook finds no scripts: it must not
+    # run a project's own ledger.py in their place.
+    host = project(HEAD + STAGE)
+    (host / "ledger.py").write_text("print('HOST-LEDGER-RAN')\ninherited = lambda p: True\n", encoding="utf-8")
+    elsewhere = pathlib.Path(tempfile.mkdtemp(prefix="tp-nudge-link-"))
+    _TREES.append(elsewhere)
+    (elsewhere / "nudge.sh").symlink_to(HOOK)
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    r3 = subprocess.run(["bash", str(elsewhere / "nudge.sh")], input='{"tool_name":"Bash"}', cwd=str(host),
+                        env=dict(env, CLAUDE_PROJECT_DIR=str(host)), capture_output=True, text=True, timeout=60)
+    ok(r3.returncode == 0 and "HOST-LEDGER-RAN" not in r3.stdout,
+       f"a project's own ledger.py answered for the plugin's: {r3.stdout[:120]!r}")
     print(f"PASS: memory-nudge.sh — {CASES} cases")
 
 
