@@ -546,9 +546,9 @@ def rule_problems(p):
         bad("W-3", f"{len(token_roles)} token roles ({', '.join(sorted(token_roles))}) outnumber "
                    f"budget.token_roles {budget.get('token_roles')}")
 
-    # W-26 (cycle v2 spec D-105; the owner, 2026-11-30 ~16:02 UTC via the Fabric CEO: «когда мы ... улучшаем
-    # какую-то систему или харнесс, мы сразу же применяем и пробуем по новой предыдущую задачу ... как можно меньше
-    # прогонов, но не меньше трёх»): a step that changes the system or the harness plans at least 3 reruns of the
+    # W-26 (cycle v2 spec D-105; the owner, 2026-11-30 ~16:02 UTC via the Fabric CEO: when a project improves a
+    # system or the harness, the previous task runs again at once on the new version, with as few runs as possible
+    # but no fewer than three; his verbatim words are in CHANGELOG v1.121.0): a step that changes the system or the harness plans at least 3 reruns of the
     # previous task on the new version, each naming that task (the same input).
     for s in steps:
         if s.get("harness_change"):
