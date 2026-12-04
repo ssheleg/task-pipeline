@@ -646,7 +646,8 @@ def a_better_option_found_by_research_owes_the_exceeded_block(root):
     half = EXCEEDED.replace("How it works now: the export embeds the snapshot; the API call is gone.\n", "")
     code, out = run("check", write(root, "half.md", medium_spec().replace("Size: M", hdr) + half))
     expect(code == 1 and "lacks `How it works now:`" in out, out)
-    ru = EXCEEDED.replace("## Exceeded", "## Превзошли")
+    # The same section under its Russian heading (Prevzoshli); escaped so no Cyrillic sits in the source.
+    ru = EXCEEDED.replace("## Exceeded", "## \u041f\u0440\u0435\u0432\u0437\u043e\u0448\u043b\u0438")
     code, out = run("check", write(root, "ru.md", medium_spec().replace("Size: M", hdr) + ru))
     expect(code == 0, out)
 

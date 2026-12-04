@@ -1,3 +1,15 @@
+## v1.131.2: the last four living Russian lines leave the system text (order 72185b98)
+
+Guards: 544 → **544** (this version adds none).
+
+- **`scripts/cycle_guard.py`:** the W-26 comment carries the owner's rule of 2026-11-30 as an English paraphrase and
+  points at CHANGELOG v1.121.0, where his words stay verbatim. The scanner reads a code comment line by line, so a
+  quote opened on one line and closed two lines later left the middle line unquoted.
+- **`test/spec_protocol_test.py`:** the Russian `Exceeded` heading the parser must accept is written with `\u` escapes;
+  the string the test builds is byte-identical, and no Cyrillic sits in the source.
+- `python3 tools/lang/cyrillic_scan.py check .` goes from 4 lines to exit 0. This closes the family's English-docs row
+  for this repository: the translation PR #195 of 2026-11-30 was overtaken by `main`, which already carried the rest.
+
 ## v1.131.1: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it
 
 Guards: 544 → **544** (1.131.0 brought 544; this version adds none; the new checks are cases in `test/ledger_test.py`

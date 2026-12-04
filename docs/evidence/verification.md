@@ -1,5 +1,12 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.131.2 (2026-12-04: the last four living Russian lines leave the system text (order 72185b98))
+
+Comment and test-source text only; no behaviour changes. Evidence: `python3 tools/lang/cyrillic_scan.py check .` printed
+4 lines on `main` at `5f7b450` (`cycle_guard.py:549-551`, `test/spec_protocol_test.py:649`) and exits 0 on this tree;
+`python3 test/spec_protocol_test.py` PASS, 37 cases, including `the_plan_announces_what_the_spec_exceeded`, which
+builds the Russian heading from the escaped string.
+
 ## Shipped state — v1.131.1 (2026-12-04: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it)
 
 `ledger.py hook` and `memory-nudge.sh` write nothing into a `.task-pipeline/run.md` that git tracks and the working
