@@ -7,7 +7,13 @@ tree has not changed, and the nudge's markers live in the git dir (DEC-0008). Ev
 `l2_an_inherited_ledger_takes_no_event`, `l2_a_changed_tracked_ledger_still_takes_events`,
 `l2_an_owned_tracked_ledger_still_takes_events`, `l2_an_ignored_ledger_is_written_as_before`,
 `l2_a_hidden_change_is_still_a_change`, `l2_a_slow_git_never_costs_the_line`, `l2_a_dispatch_worktree_stays_clean`; `test/memory_nudge_test.py` (inherited, marker, two-ledger and linked-hook cases).
-Each new case ran red before its fix. The suite ran on the Mac Studio as the `npm test` chain without the build-slot wrapper, because the
+Each new case ran red before its fix.
+
+Tagged: annotated `v1.131.1` (object `ad145cb`) on merge commit `a014673` of Forgejo PR #211; `git ls-remote origin`
+resolves `v1.131.1^{}` to `a014673` (read 2026-12-04). `git diff bd8a97f a014673` is empty, so the PR head's chain
+(exit 0 on `ba09f95`, docs-only `bd8a97f` on top, `validate.py` PASS) covers the tree. Forgejo release 4240. Checked on
+real data: a sparse clone of `kira-agent`'s committed unowned ledger, SessionEnd with the v1.131.0 hook gives
+` M .task-pipeline/run.md`; with v1.131.1, `git status --porcelain` is empty. The suite ran on the Mac Studio as the `npm test` chain without the build-slot wrapper, because the
 Studio's stop crane refuses the slot under 25 GB free; the command, exit code and SHA are in the release PR.
 
 ## Shipped state — v1.131.0 (2026-12-03: decision origin and the Exceeded block, order 807; tagged from the maintainers' machine while hosted CI is under the account's billing lock)

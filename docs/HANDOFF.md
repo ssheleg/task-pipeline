@@ -9,6 +9,8 @@
 - **Checks run.** Tests first (each new case red before its fix); two blind unit review rounds (round 1: five
   findings fixed; round 2: pass, one risk filed as B-336). The `npm test` chain ran without the build-slot wrapper,
   because the Studio's stop crane refuses the slot under 25 GB free; exit code and SHA in PR #211.
+- **Released (2026-12-04).** PR #211 merged as `a014673` on green checks; annotated tag `v1.131.1` (`ad145cb`) on
+  Forgejo, release 4240. Real-data check on `kira-agent`'s committed ledger: v1.131.0 dirties, v1.131.1 stays clean.
 - **Open.** B-336 (eol or clean-filter hosts). Copies already dirty from earlier versions keep their one line and two
   markers; cleaning them is the Observatory disk repair's or Switchboard's act, not this repository's.
 - **Next task.** After the tag: the hub pins 1.131.1 (`sshlg-skills`), then `npx --yes sshlg-skills@latest update`
