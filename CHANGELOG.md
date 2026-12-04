@@ -1,4 +1,4 @@
-## v1.132.0: the owner's task cycle in the stages (entry check, Figma, A/B by traffic, the release planned whole, production by the direction lead, a PDF report)
+## v1.133.0: the owner's task cycle in the stages (entry check, Figma, A/B by traffic, the release planned whole, production by the direction lead, a PDF report)
 
 Guards: 544 → **544** (this version adds none; the six rules are doctrine).
 
@@ -25,6 +25,56 @@ section said until a date); the rules they sat beside are unchanged, and the bas
 
 Doctrine only: no mechanical check yet. A plan-template section and an acceptance item for the PDF are the candidates
 for one.
+
+## v1.132.0: a long test run asks for the build slot itself, stops when its session is gone, and clones its copies (B-332, B-334)
+
+Guards: 544 → **544** (unchanged; the change is a runner's lifeline and its suite, not a validator guard).
+
+A mutation run of `test/negatives.py`, started as a direct `python3` command rather than through npm, ran on the
+shared build host outside its queue's slot and went on for four hours as launchd's child after the session that
+started it had ended. It was the largest share of that host's overload. The npm scripts already open with
+`resource_guard.py heavy`; the direct command never passed that line, and nothing tied the run to its session.
+
+- `test/run_lifeline.py` (new): `admit()` calls the same `heavy()` the npm scripts use, so there is one rule and
+  one implementation; `watch()` records the run's ancestors at the start and stops the run when its parent changes
+  or a recorded ancestor is gone (the session died above a wrapper that is still alive, such as the slot client).
+  Stopping signals the run's own descendants, runs its exit handlers (which remove its copies) and exits 3. A run
+  started under pid 1, as in a container, is not an orphan: only a change counts.
+- `test/negatives.py`: asks for the slot before it locks or copies anything (exit 6 with the slot command on the
+  shared host outside the slot; a listing is never refused), and on losing its session cancels its plants and
+  removes the fixed copies and the snapshot.
+- `test/certify_mutations.py`: the same admission and lifeline; the copies alive at that moment are removed.
+- `test/lifeline_test.py` (new, in `npm test` and `npm run test:all`): 22 cases. Admission for both runners on the
+  simulated shared host inside and outside the slot and on another host; the lineage reading as pure cases; and real
+  processes for a dead parent, a dead session above a live wrapper and a live-session control.
+- `test/cheap_copy.py` (new, B-334 first half): every negative case copies the whole run snapshot (`cp -R .`),
+  eight at a time; one full run on the shared build host wrote 14.7 GB in 21 minutes (2026-12-03). The runner now
+  puts a `cp` of its own first on the plants' PATH for the run, the host's `cp` with the clone flag (`cp -c`,
+  APFS clonefile; `cp --reflink=auto` on Linux), kept in the run's folder and removed with it. A clone shares
+  blocks until one side writes, so a copy costs metadata, not data, and a write to it never reaches the source.
+  No case file changes: some payloads search the workflow text for the literal copy paths (why B-075 kept them).
+  A probe keeps plain `cp` where no clone works, the runner prints which it uses, and
+  `TASK_PIPELINE_NEGATIVES_CLONE=0` turns it off.
+- `test/cheap_copy_test.py` (new, in `npm test` and `npm run test:all`): 17 cases. The flag per platform (never
+  GNU's unrelated `cp -c`), the probe refusing a `cp` that rejects it, the shim copying a tree with a symlink
+  and overwriting a file exactly as plain `cp` does, a write to the copy not reaching the source, the opt-out, and
+  the runner arming it in its own folder before the first plant.
+- `docs/evidence/backlog.md`: B-332 closed with this change; B-333 opened for the two sibling copies of the runner
+  in other family members, which have neither half yet. B-334 opened for the copy volume of a full negatives
+  run (14.7 GB in 21 minutes, measured) and its fixed copy names in the shared temporary folder; its first half
+  (clone copies) ships here. B-335 opened: a listing of the runner waits for the family scratch lock.
+
+## v1.131.2: the last four living Russian lines leave the system text (order 72185b98)
+
+Guards: 544 → **544** (this version adds none).
+
+- **`scripts/cycle_guard.py`:** the W-26 comment carries the owner's rule of 2026-11-30 as an English paraphrase and
+  points at CHANGELOG v1.121.0, where his words stay verbatim. The scanner reads a code comment line by line, so a
+  quote opened on one line and closed two lines later left the middle line unquoted.
+- **`test/spec_protocol_test.py`:** the Russian `Exceeded` heading the parser must accept is written with `\u` escapes;
+  the string the test builds is byte-identical, and no Cyrillic sits in the source.
+- `python3 tools/lang/cyrillic_scan.py check .` goes from 4 lines to exit 0. This closes the family's English-docs row
+  for this repository: the translation PR #195 of 2026-11-30 was overtaken by `main`, which already carried the rest.
 
 ## v1.131.1: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it
 

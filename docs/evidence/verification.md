@@ -1,12 +1,30 @@
 # Verification — task-pipeline
 
-## Shipped state — v1.132.0 (2026-12-04: the owner's task cycle in the stages)
+## Shipped state — v1.133.0 (2026-12-04: the owner's task cycle in the stages)
 
 Doctrine only, no new guard: the entry check (stage 0), *Mockups live in Figma* (design review), A/B by traffic and the
 release planned whole (stage 4), production by the direction lead's recorded decision (stage 7), the PDF report at the
 end (stage 10). Source: owner order 2026-12-04, fabric-workspace `knowledge/authority.md`, task cycle section. Evidence:
 the five reference files in the release PR; `test/validate.py` PASS on its head; the suite's command, exit code and SHA
 are recorded in the release PR.
+
+## Shipped state — v1.132.0 (2026-12-03: a long test run asks for the build slot itself, stops when its session is gone, and clones its copies; B-332, B-334)
+
+`test/negatives.py` and `test/certify_mutations.py` call `resource_guard.heavy()` through `test/run_lifeline.py` before they
+lock or copy anything, and watch their lineage while they run. `test/lifeline_test.py` holds both halves (22 cases,
+in `npm test` and `npm run test:all`): admission on the simulated shared host inside and outside the slot and on
+another host, the lineage reading as pure cases, and real processes for a dead parent, a dead session above a live
+wrapper and a live-session control. `test/negatives.py` makes every case's copy a clone through
+`test/cheap_copy.py` (B-334, first half); `test/cheap_copy_test.py` holds it (17 cases), and the write volume
+before and after is measured in the release PR. `npm test` runs on the Mac Studio in its build slot; the command, exit code and
+SHA are recorded in the release PR.
+
+## Shipped state — v1.131.2 (2026-12-04: the last four living Russian lines leave the system text (order 72185b98))
+
+Comment and test-source text only; no behaviour changes. Evidence: `python3 tools/lang/cyrillic_scan.py check .` printed
+4 lines on `main` at `5f7b450` (`cycle_guard.py:549-551`, `test/spec_protocol_test.py:649`) and exits 0 on this tree;
+`python3 test/spec_protocol_test.py` PASS, 37 cases, including `the_plan_announces_what_the_spec_exceeded`, which
+builds the Russian heading from the escaped string.
 
 ## Shipped state — v1.131.1 (2026-12-04: a copy that only inherited a committed run ledger stays clean, so Switchboard can remove it)
 
