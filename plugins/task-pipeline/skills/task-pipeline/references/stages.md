@@ -41,9 +41,7 @@ verdict its gate wrote to `.task-pipeline/run.md`, and from nothing else: a rail
 written from memory is a summary that is confidently wrong exactly where it is trusted
 at a glance.
 
-The checklist below is what that rail summarises. This section said *"copy it, tick
-it"* until 2026-08-10 — an instruction with no gate behind it, which is the same
-failure it was written to prevent, one level up.
+The checklist below is what that rail summarises. 
 
 ```
 Pipeline progress

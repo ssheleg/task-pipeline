@@ -1,3 +1,31 @@
+## v1.133.0: the owner's task cycle in the stages (entry check, Figma, A/B by traffic, the release planned whole, production by the direction lead, a PDF report)
+
+Guards: 544 → **544** (this version adds none; the six rules are doctrine).
+
+The owner set one cycle for every task of the harness on 2026-12-04 (fabric-workspace `knowledge/authority.md`, the
+task cycle section). Each rule now sits in the stage that owns it:
+
+- Stage 0 (`stage-00-intake.md`): **the entry check** inside the gap check, so the short path runs it too: the context
+  is enough, the task is understood, the resources (access, accounts, data, design, budget) are available and verified;
+  a gap is closed or recorded as a prerequisite with its owner, never a silent start.
+- Design review (`design-review.md` → *Mockups live in Figma*): a task with a design has its mockups in Figma, found
+  through the owner's admin access (Figma MCP, the web API as the fallback); a missing frame or a refused access is a finding
+  with its gate, never a skipped step.
+- Stage 4 (`stage-04-plan.md`): **A/B by traffic**, decided by the strategist, product and analyst roles, naming the
+  traffic it read (no traffic, no A/B test); **the release planned whole**, post-release support included, also when
+  the run does not roll out.
+- Stage 7 (`stage-07-lint-deploy.md`): **production by the direction lead's recorded decision**; dev, test and a notice
+  to everyone involved go first; other approvals only where the project's automation mode asks for them.
+- Stage 10 (`stage-10-acceptance.md`): **every task ends with a PDF report** (what, how, how it works), the acceptance
+  file staying the record.
+
+To keep `prompt_lint.py`'s word ratchet from rising, history sentences that changed no rule were cut from
+`retrospective.md`, `loop-guard.md`, `stages.md`, `spec.md`, `exposure.md`, `gates.md` and `artifacts.md` (what a
+section said until a date); the rules they sat beside are unchanged, and the baseline is lowered to the new totals.
+
+Doctrine only: no mechanical check yet. A plan-template section and an acceptance item for the PDF are the candidates
+for one.
+
 ## v1.132.0: a long test run asks for the build slot itself, stops when its session is gone, and clones its copies (B-332, B-334)
 
 Guards: 544 → **544** (unchanged; the change is a runner's lifeline and its suite, not a validator guard).

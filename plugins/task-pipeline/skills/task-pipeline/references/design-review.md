@@ -10,6 +10,7 @@ is [`../../../agents/design-tester.md`](../../../agents/design-tester.md); its g
 
 - When it is owed
 - The test panel
+- Mockups live in Figma
 - The two passes and their gates
 - The budget, and where findings go
 - Degradation
@@ -34,6 +35,13 @@ it. `python3 scripts/design_gate.py panel docs/ux/test-panel.md` gates it.
 
 A portrait marked `hypothesis` chooses what to test, never what to build: the super-ux rule
 that a synthetic persona is never evidence still holds.
+
+## Mockups live in Figma
+
+A task with a design has its mockups in Figma (owner order 2026-12-04, fabric-workspace `knowledge/authority.md`, task cycle section). Find them through the owner's admin access
+to every organisation (Figma MCP, else the web API with a project-scoped token), record the
+door and the file key, and validate the design and the build against them. A missing frame or
+a refused access is a finding with its gate, never a skipped step.
 
 ## The two passes and their gates
 
