@@ -20,13 +20,16 @@ on 2026-10-20 across ~50 projects the floor ran from ~3k to ~76k tokens, one of 
         loses its `Because` cell; a standing instruction written as
         a numbered list item keeps its bold rule and its `*(Retire ...)*` trigger; the
         oldest run stamps past the cap of ten rotate out whole, and rotation leaves one
-        `Rotated out:` line per archive quarter, merging any earlier ones. Without --write it prints the
+        `Rotated out:` line per archive quarter, merging any earlier ones: the new block holds
+        only the newly rotated stamps and one `Continues:` line naming each earlier block by
+        its sha256, so no stamp is archived twice (B-316). Without --write it prints the
         plan and writes nothing. Exit 0 when the floor is then within budget, 1 when a
         row is still over (an instruction too long to shorten by moving its story:
         rewrite it by hand), 2 could not measure.
     retro_budget.py verify  [--retro PATH]
         every `sha256:` pointer in the floor resolves to an archive block whose text
-        hashes to it. Exit 0, or 1 naming each pointer that does not.
+        hashes to it, and so does every `Continues:` link that block chains to.
+        Exit 0, or 1 naming each pointer or link that does not.
 
 Standard library only, like every script this skill ships.
 """
@@ -315,6 +318,72 @@ def block(kind, label, text):
 
 ROTATED = re.compile(r"^Rotated out: ([0-9]+) oldest run stamps, verbatim in (\S+) sha256:([0-9a-f]{12,64})$")
 ARCHIVED = re.compile(r"<!-- sha256:([0-9a-f]{64}) -->\n(.*?)\n(?=\n#{2,3} |\Z)", re.S)
+# B-316: a later rotation names the quarter's earlier blocks instead of copying them again.
+# Copying them was lossless but not append-only in substance: on a floor that had rotated
+# 63 stamps, one more rotation wrote all 63 a second time, and the duplicate hid a planted
+# defect of the project's own self-check. A link names the block by its full sha256, in
+# the same archive file, and `verify` follows every link.
+CONTINUES = re.compile(r"^Continues: ([0-9]+) oldest run stamps, verbatim above sha256:([0-9a-f]{64})$", re.M)
+
+
+def continues_line(count, text):
+    return "Continues: %d oldest run stamps, verbatim above sha256:%s" % (count, digest(text))
+
+
+def chain_problems(arch, text, seen=None):
+    """The `Continues:` links of `text` (and of the blocks they name, recursively) that do
+    not resolve to a block of `arch` whose text hashes to them."""
+    seen = set() if seen is None else seen
+    bad = []
+    for _, full in CONTINUES.findall(text):
+        if full in seen:
+            continue
+        seen.add(full)
+        found = None
+        for m in ARCHIVED.finditer(arch):
+            if m.group(1) == full and digest(m.group(2)) == full:
+                found = m.group(2)
+                break
+        if found is None:
+            bad.append(full)
+        else:
+            bad.extend(chain_problems(arch, found, seen))
+    return bad
+
+
+def resolved_text(path, short):
+    """The text a rotation pointer proves: its block with every `Continues:` link replaced
+    by the block it names, recursively. None when the pointer or a link does not resolve."""
+    try:
+        arch = read(path)
+    except Unmeasurable:
+        return None
+
+    def expand(text, seen):
+        out = []
+        for line in text.split("\n"):
+            c = CONTINUES.match(line)
+            if not c:
+                out.append(line)
+                continue
+            full = c.group(2)
+            if full in seen:
+                return None
+            hit = None
+            for m in ARCHIVED.finditer(arch):
+                if m.group(1) == full and digest(m.group(2)) == full:
+                    hit = m.group(2)
+                    break
+            if hit is None:
+                return None
+            inner = expand(hit, seen | {full})
+            if inner is None:
+                return None
+            out.append(inner)
+        return "\n".join(out)
+
+    top = archived_text(path, short)
+    return None if top is None else expand(top[1], set())
 
 
 def rotation_lines(lines, span, rel=None):
@@ -330,7 +399,7 @@ def rotation_lines(lines, span, rel=None):
 
 def earlier_rotations(lines, span, rel, path):
     """The rotation lines into `rel` whose archive block still hashes: ([(offset, line
-    index, text)], summed stamp count). A line that does not resolve is named and left as
+    index, text, stamp count)], summed stamp count). A line that does not resolve is named and left as
     its own line, never merged away unproved."""
     earlier, count = [], 0
     for k, n, short in rotation_lines(lines, span, rel):
@@ -339,7 +408,7 @@ def earlier_rotations(lines, span, rel, path):
             print("migrate: the rotation line sha256:%s does not resolve in %s; "
                   "it stays as its own line" % (short, rel))
             continue
-        earlier.append((prior[0], k, prior[1]))
+        earlier.append((prior[0], k, prior[1], n))
         count += n
     return earlier, count
 
@@ -455,16 +524,16 @@ def cmd_migrate(a):
                 if all((r, r + 1) in rotated for r in range(k + 2, j)):
                     moved.append((k, k + 2, [], None, None))   # archived above, with its rows
             # B-246: one pointer line per archive, not one per rotation. Earlier rotations
-            # into the same archive are re-archived with this one as a single block, and
-            # their lines give way to one line naming it. The archive stays append-only:
-            # the earlier blocks remain, only the floor stops pointing at them.
+            # into the same archive are named by this one's block, and their lines give way
+            # to one line naming it. B-316: named by a `Continues:` link, never copied
+            # again; the earlier blocks remain where they are, append-only.
             earlier, count = earlier_rotations(lines, m["spans"][STAMPS], rel, archive)
             count += len(rotated)
             merged.add(rel)
-            for _, k, _ in earlier:
+            for _, k, _, _ in earlier:
                 moved.append((k, k + 1, [], None, None))
             if earlier:
-                text = "\n".join([t for _, _, t in sorted(earlier)] + [text])
+                text = "\n".join([continues_line(n, t) for _, _, t, n in sorted(earlier)] + ["", text])
             h, b = block("stamps", "%d oldest rotated" % count, text)
             for sp in rotated:
                 moved.append((sp[0], sp[1], [], None, None))
@@ -472,8 +541,9 @@ def cmd_migrate(a):
                           % (count, rel, h[:12]), b, "%d oldest run stamps rotated" % len(rotated)))
     # B-246: a floor that already holds several rotation lines for one archive (written
     # before 1.101.0, or into a quarter this run does not rotate into) gets one line per
-    # archive on this run too: the earlier blocks are re-archived as one, in their own
-    # quarter's file, and their lines give way to the line naming it.
+    # archive on this run too: one block in their own quarter's file names the earlier
+    # blocks by `Continues:` links (B-316, never a second copy), and their lines give way
+    # to the line naming it.
     base = os.path.dirname(os.path.abspath(a.retro))
     for other, group in sorted(rotation_lines(lines, m["spans"][STAMPS]).items()):
         # Only an archive a floor pointer can prove (`retro/YYYY-QN.md`) is written to.
@@ -484,8 +554,8 @@ def cmd_migrate(a):
         if len(earlier) < 2:
             continue
         h, b = block("stamps", "%d oldest rotated" % count,
-                     "\n".join(t for _, _, t in sorted(earlier)))
-        for _, k, _ in earlier:
+                     "\n".join(continues_line(n, t) for _, _, t, n in sorted(earlier)))
+        for _, k, _, _ in earlier:
             moved.append((k, k + 1, [], None, None))
         note = "Rotated out: %d oldest run stamps, verbatim in %s sha256:%s" % (count, other, h[:12])
         label = "%d rotation lines merged" % len(earlier)
@@ -655,13 +725,17 @@ def verify(retro):
         if arch is None:
             bad.append("sha256:%s points at %s, which does not exist" % (short, rel))
             continue
-        ok = False
+        ok = None
         for m in ARCHIVED.finditer(arch):
             if m.group(1).startswith(short) and digest(m.group(2)) == m.group(1):
-                ok = True
+                ok = m.group(2)
                 break
-        if not ok:
+        if ok is None:
             bad.append("sha256:%s has no block in %s whose text hashes to it" % (short, rel))
+            continue
+        for full in chain_problems(arch, ok):
+            bad.append("sha256:%s continues to sha256:%s, which has no block in %s whose "
+                       "text hashes to it" % (short, full[:12], rel))
     return bad
 
 

@@ -248,9 +248,9 @@ def _():
         assert not lost, "lines lost by the second rotation: %r" % lost[:3]
         sys.path.insert(0, str(SK / "scripts"))
         import retro_budget as rb
-        block = rb.archived_text(arch, ptr[0][2])
-        assert block and "run 0**" in block[1] and "run 5**" in block[1] and "(one)" in block[1], \
-            "the pointed block does not hold every rotated stamp of the quarter"
+        block = rb.resolved_text(arch, ptr[0][2])
+        assert block and "run 0**" in block and "run 5**" in block and "(one)" in block, \
+            "the pointer does not prove every rotated stamp of the quarter"
         assert len(after) <= len(first) + len(newer) - 2 * len("- **2026-09-0X — run X** (base `abc000X`). ") , \
             "the floor grew by a pointer line"
         code, out = run("verify", "--retro", p)
@@ -282,6 +282,54 @@ def _():
         after = pathlib.Path(p).read_text(encoding="utf-8")
         assert old in after and len(re.findall(r"^Rotated out: ", after, re.M)) == 2, \
             "an unprovable pointer was dropped instead of kept"
+
+
+# B-316 (Fabric board finding aef6efd4, sheleg-design, 2026-11-23): on a floor that had
+# rotated 63 stamps, one more rotation printed `64 oldest rotated` and copied the 63 into
+# the quarter's archive a second time. A later rotation moves only its own stamps and
+# names the earlier block by a `Continues:` link.
+@case("B-316: a later rotation archives only its own stamps and links the earlier block")
+def _():
+    sys.path.insert(0, str(SK / "scripts"))
+    import retro_budget as rb
+    with tempfile.TemporaryDirectory() as d:
+        p = write(d, legacy())
+        arch = os.path.join(d, "retro", "2026-Q4.md")
+        code, out = run("migrate", "--retro", p, "--archive", arch, "--write")
+        assert code == 0, out
+        first = pathlib.Path(p).read_text(encoding="utf-8")
+        before = pathlib.Path(arch).read_text(encoding="utf-8")
+        short = re.search(r"^Rotated out: 6 oldest run stamps, verbatim in \S+ sha256:(\w+)$", first, re.M)
+        assert short, "the first rotation left no pointer for six stamps"
+        block = rb.archived_text(arch, short.group(1))
+        earlier = [l for l in block[1].split("\n") if l.startswith(("- **2026-", "| 2026-"))]
+        assert len(earlier) == 6, "the first rotation did not archive six stamps: %r" % earlier
+        grown = plant(first, "- **2026-09-14 — run 13**",
+                      "- **2026-09-21 — run 21** (base `abc0021`). newer.\n\n- **2026-09-14 — run 13**")
+        pathlib.Path(p).write_text(grown, encoding="utf-8")
+        code, out = run("migrate", "--retro", p, "--archive", arch, "--write")
+        assert code == 0, out
+        after = pathlib.Path(p).read_text(encoding="utf-8")
+        archived = pathlib.Path(arch).read_text(encoding="utf-8")
+        assert archived.startswith(before), "the archive was rewritten, not appended to"
+        twice = [l for l in earlier if archived.count(l) != 1]
+        assert not twice, "an already archived stamp was archived again: %r" % twice[:2]
+        ptr = re.findall(r"^Rotated out: (\d+) oldest run stamps, verbatim in (\S+) sha256:(\w+)$", after, re.M)
+        assert len(ptr) == 1 and ptr[0][0] == "7", "one line naming all 7 rotated stamps, got %r" % ptr
+        top = rb.archived_text(arch, ptr[0][2])
+        assert top and "run 4**" in top[1] and "run 0**" not in top[1], \
+            "the new block does not hold just the newly rotated stamp: %r" % (top and top[1][:300])
+        assert rb.CONTINUES.search(top[1]), "the new block does not link the earlier one"
+        whole = rb.resolved_text(arch, ptr[0][2])
+        assert whole and all(l in whole for l in earlier) and "run 4**" in whole, \
+            "the pointer no longer proves every rotated stamp"
+        code, out = run("verify", "--retro", p)
+        assert code == 0, out
+        # Negative control: an earlier block edited after it was linked breaks the chain,
+        # and verify names the link, not just the pointer.
+        pathlib.Path(arch).write_text(plant(archived, "run 0** (base", "run 0** (BASE"), encoding="utf-8")
+        code, out = run("verify", "--retro", p)
+        assert code == 1 and "continues to sha256:" in out, out
 
 
 @case("B-244: loose prune prose moves only when the floor is over budget")
@@ -648,8 +696,11 @@ def _():
         assert [(n, rel) for n, rel, _ in ptr] == [("2", "retro/2026-Q3.md"), ("3", "retro/2026-Q4.md")], ptr
         for n, rel, short in ptr:
             q = rel[len("retro/"):-3]
-            block = rb.archived_text(os.path.join(d, rel), short)
-            assert block and all(s in block[1] for s in texts[q]), "the %s block lost a stamp" % q
+            block = rb.resolved_text(os.path.join(d, rel), short)
+            assert block and all(s in block for s in texts[q]), "the %s block lost a stamp" % q
+            arch_text = pathlib.Path(d, rel).read_text(encoding="utf-8")
+            assert all(arch_text.count(s) == 1 for s in texts[q]), \
+                "the %s merge archived a stamp a second time (B-316)" % q
         code, out = run("verify", "--retro", p)
         assert code == 0, out
         once = (pathlib.Path(p).read_bytes(), pathlib.Path(arch).read_bytes())

@@ -204,9 +204,10 @@ narrative are how a capped list grows anyway.
   `- **date: title**` items is read the same way: the item keeps its bold rule and its
   `*(Retire ...)*` trigger, a stamp keeps its title, stamps past the cap rotate out by date,
   and, over budget, the Run stamps section's loose prune paragraphs move. Rotation keeps
-  **one `Rotated out:` line per archive**: a later rotation re-archives the quarter's
-  earlier rotated stamps with its own as one block and the line names that block, so a
-  floor that rotates every run does not grow by a line per run. A floor that already
+  **one `Rotated out:` line per archive**: a later rotation archives only its own stamps,
+  in a block whose `Continues:` line names the quarter's earlier block by its sha256, and
+  the line names the new block, so a floor that rotates every run does not grow by a line
+  per run and no stamp is archived twice; `verify` follows every link. A floor that already
   holds several lines for one quarter has them merged on the next `migrate --write`,
   each in its own quarter's archive. A line whose block no longer hashes stays as its
   own line.

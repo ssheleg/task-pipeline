@@ -1,5 +1,14 @@
 # Verification — task-pipeline
 
+## Shipped state — v1.134.0 (2026-12-05: a later rotation archives only its own stamps and links the earlier block; B-316)
+
+`scripts/retro_budget.py migrate --write` no longer copies already archived stamps again: a later rotation's block holds
+its own stamps and a `Continues:` link per earlier block, and `verify` follows every link. Evidence:
+`test/audit_regressions/diet_retro_budget.py`, case `B-316: a later rotation archives only its own stamps and links the
+earlier block`, red on `main` `c33d946` (`an already archived stamp was archived again`) and green on this tree with
+the whole suite (`all green`), its negative control included. `npm test` runs on the Mac Studio in its build slot; the
+command, exit code and SHA are recorded in the release PR.
+
 ## Shipped state — v1.133.0 (2026-12-04: the owner's task cycle in the stages)
 
 Doctrine only, no new guard: the entry check (stage 0), *Mockups live in Figma* (design review), A/B by traffic and the
