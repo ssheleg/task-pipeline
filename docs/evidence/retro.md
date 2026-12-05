@@ -1501,6 +1501,10 @@ three quarters of the work on this run.
 
 ## Releases that carry no stamp — stated, not stamped
 
+**`v1.134.0` carries no stamp, declared before its tag.** It makes a later rotation of `retro_budget.py migrate --write` archive only its own stamps and name the quarter's earlier block by a `Continues:` sha256 link, so no stamp is archived twice (B-316, Fabric board finding aef6efd4 from sheleg-design; held by `test/audit_regressions/diet_retro_budget.py`). Hosted CI is off (Forgejo is primary, GitHub Actions off), so it is tagged on Forgejo after `npm test` passes in the Studio's build slot on the tagged tree; it was a backlog fix, not a pipeline run, so there is no divergence to stamp.
+
+**`v1.133.0` carries no stamp, declared after its tag by the next release (`v1.134.0`).** It put the owner's task cycle into the stages (PR #214, doctrine only). It reached `main` and its tag without a line here (`retro.md` at `c33d946` names it nowhere), so the validator check above fired on the first branch cut from that `main`; this line, merged with `v1.134.0`, is the declaration it lacked.
+
 **`v1.132.0` carries no stamp, declared before its tag.** It makes a long test run ask for the build slot itself and stop when its session is gone (B-332: `test/run_lifeline.py`, held by `test/lifeline_test.py`). Hosted CI is off (Forgejo is primary, GitHub Actions off), so it is tagged on Forgejo after `npm test` passes in the Studio's build slot on the tagged tree; it was not a pipeline run, so there is no divergence to stamp.
 
 **`v1.131.2` carries no stamp, declared after its tag by the next release (`v1.132.0`).** It moved the last four Russian lines out of a code comment and a test source (order 72185b98, PR #212) and changed no behaviour. It reached `main` without a run stamp and without a line here (`retro.md` at `cba90f3` names it nowhere), so the validator check above fired on the first merge of that `main`; this line, merged with `v1.132.0`, is the declaration it lacked.

@@ -1,3 +1,26 @@
+## v1.134.0: a later rotation archives only its own stamps and links the earlier block (B-316)
+
+Guards: 544 → **544** (unchanged; the fix is in `retro_budget.py` and its regression suite, not a validator guard).
+
+On a floor whose stamps had already rotated (a `Rotated out: 63 oldest …` line over a table of eleven rows),
+`retro_budget.py migrate --write` printed `64 oldest rotated` and copied the 63 earlier stamps into the quarter's
+archive a second time. `verify` passed, and the duplicate hid a planted defect of sheleg-design's own self-check
+(Fabric board finding aef6efd4, 2026-11-23; reverted there in sheleg-design PR #68). The cause was the B-246 rule
+for one pointer line per archive, which kept that line by re-archiving the earlier blocks with each new rotation.
+
+- `scripts/retro_budget.py`: a later rotation writes a block with only its own stamps and one
+  `Continues: N oldest run stamps, verbatim above sha256:<64 hex>` line per earlier block. The floor still holds
+  one `Rotated out:` line per archive, with the total count. The legacy merge of several lines for one quarter
+  names the earlier blocks the same way. `verify` follows every link and names a link that does not resolve;
+  `resolved_text()` returns everything a pointer proves.
+- `test/audit_regressions/diet_retro_budget.py`: the new case rotates six stamps, then one more. It checks that
+  the archive is appended to and not rewritten, that each earlier stamp appears exactly once, that the new block
+  holds only the new stamp and links the earlier one, and that the pointer still proves all seven. A negative
+  control edits the earlier block after it was linked; `verify` must fail and name the link. The case is red on
+  `main` (`an already archived stamp was archived again`) and green here. The B-246 cases now prove the stamps
+  through the chain, and the legacy-merge case also checks that no stamp is archived twice.
+- `references/retrospective.md`: the rotation sentence says what the archive now holds.
+
 ## v1.133.0: the owner's task cycle in the stages (entry check, Figma, A/B by traffic, the release planned whole, production by the direction lead, a PDF report)
 
 Guards: 544 → **544** (this version adds none; the six rules are doctrine).
